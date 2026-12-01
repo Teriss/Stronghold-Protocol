@@ -67,6 +67,7 @@ import { createStudio } from './studio/index.js';
 import { MIME, COMPRESSIBLE, acceptsGzip, pickEncoding, parseRange } from './http/files.js';
 import { BUILD_INPUTS, computeBuildTag, buildTag, resetBuildTag } from './http/buildTag.js';
 import { createRequestHandler } from './http/routes.js';
+import { createRemoteHost, normalizeRemoteTarget } from './http/remoteHost.js';
 import { createTrafficCounter } from './http/traffic.js';
 import { createAssetIndex } from './http/assetIndex.js';
 import { createManifestViews } from './http/assetViews.js';
@@ -132,6 +133,10 @@ export async function startServer(opts = {}) {
     throw new Error(`Invalid SP_BOT_STRATEGY_SEATS: ${cause.message}. Unset SP_BOT_STRATEGY_SEATS to use SP_BOT_STRATEGY for every seat.`, { cause });
   }
   const { port, host } = listenAddress(opts);
+  const initialConnect = opts.connect !== undefined
+    ? (opts.connect ? String(opts.connect).trim() : null)
+    : (process.env.SP_CONNECT ? String(process.env.SP_CONNECT).trim() : null);
+  if (initialConnect) normalizeRemoteTarget(initialConnect);
   const { publicDir, dataDir, sharedDir, packsDir, pluginsDir } = serveDirs(opts);
   const simDir = path.join(ROOT, 'server', 'sim');
 
@@ -203,10 +208,17 @@ export async function startServer(opts = {}) {
   resetBuildTag();
   buildTag(ROOT, { servedVersionDirs: versions.servedDirs() });
 
+  let actualPortRef = null;
+  const remoteHost = createRemoteHost({
+    publicDir, dataDir, sharedDir, simDir, serveStatic, assetIndex, content, visual, versions,
+    getListenPort: () => actualPortRef,
+    fetch: opts.fetch,
+    log,
+  });
   const traffic = createTrafficCounter();
-  const server = http.createServer(createRequestHandler({ serveStatic, csp: process.env.SP_CSP === 'off' ? null : siteCsp(publicDir), health: { startedAt, network, registry, lobby, content, traffic, assetIndex, views, trusted:trustedRuntime?.health, versions, versionHosts }, log, trustProxy: network.opts.trustProxy, studio, serverEmotes, trustedRuntime }));
+  const server = http.createServer(createRequestHandler({ serveStatic, csp: process.env.SP_CSP === 'off' ? null : siteCsp(publicDir), health: { startedAt, network, registry, lobby, content, traffic, assetIndex, views, trusted:trustedRuntime?.health, versions, versionHosts }, log, trustProxy: network.opts.trustProxy, studio, serverEmotes, trustedRuntime, remoteHost }));
   server.on('clientError', answerClientError);
-  const wss = attachWebSocket(server, { network, log, traffic });
+  const wss = attachWebSocket(server, { network, log, traffic, remoteHost });
 
   // The address actually bound. The default may fall back to IPv4; the returned host and url follow that.
   let boundHost;
@@ -250,6 +262,7 @@ export async function startServer(opts = {}) {
     }
   } catch (e) {
     network.close(); // stop heartbeat/sweep timers of the half-built server
+    remoteHost.close();
     hosts.close();
     versionHosts?.close();
     assetIndex?.close();
@@ -266,7 +279,30 @@ export async function startServer(opts = {}) {
 
   const addr = server.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+  actualPortRef = actualPort;
   const url = `http://${displayHost(boundHost)}:${actualPort}`;
+
+  if (initialConnect) {
+    try {
+      await remoteHost.connect(initialConnect);
+    } catch (e) {
+      if (e?.code === 'SELF_TARGET' || e instanceof RangeError) {
+        remoteHost.close();
+        network.close();
+        hosts.close();
+        versionHosts?.close();
+        assetIndex?.close();
+        studio?.close();
+        eventLoop?.close();
+        await simPool?.close();
+        await trustedRuntime?.close();
+        await new Promise((resolve) => server.close(() => resolve()));
+        throw e;
+      }
+      log.warn(`[remote] host ${initialConnect} not reachable yet (${e?.message || e}); relay armed and will retry when opened`);
+      await remoteHost.connect(initialConnect, { skipProbe: true });
+    }
+  }
 
   let closing = null;
   async function close() {
@@ -278,6 +314,7 @@ export async function startServer(opts = {}) {
       // after the lobby: every room is gone, so no rehearsal can still be waiting on a thread
       try { await simPool?.close(); } catch (e) { log.error('[shutdown] simulation pool', e); }
       eventLoop?.close();
+      remoteHost.close();
       network.close();
       assetIndex?.close();
       studio?.close();
@@ -292,7 +329,7 @@ export async function startServer(opts = {}) {
     return closing;
   }
 
-  return { port: actualPort, host: boundHost, url, server, wss, lobby, network, registry, packs, content, visual, contents, hosts, versions, versionHosts, traffic, assetIndex, views, studio, eventLoop, simPool, close };
+  return { port: actualPort, host: boundHost, url, server, wss, lobby, network, registry, packs, content, visual, contents, hosts, versions, versionHosts, traffic, assetIndex, views, studio, eventLoop, simPool, remoteHost, close };
 }
 
 /**
@@ -320,5 +357,29 @@ export function roomCodeFromArgv(argv = process.argv.slice(2)) {
   return null;
 }
 
+/**
+ * The `--connect <host>` / `--connect=<host>` argument of this process entry, or null when absent.
+ * @param {string[]} [argv]
+ * @returns {string | null}
+ */
+export function connectFromArgv(argv = process.argv.slice(2)) {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--connect') {
+      const v = argv[i + 1];
+      if (v == null || v.startsWith('-') || !v.trim()) throw new RangeError('--connect needs a host address (e.g. 192.168.1.5:3000)');
+      normalizeRemoteTarget(v);
+      return v.trim();
+    }
+    if (a.startsWith('--connect=')) {
+      const v = a.slice('--connect='.length);
+      if (!v.trim()) throw new RangeError('--connect needs a host address (e.g. 192.168.1.5:3000)');
+      normalizeRemoteTarget(v);
+      return v.trim();
+    }
+  }
+  return null;
+}
+
 // `node server/index.js` / npm start: listen, print the banner, stop on SIGINT / SIGTERM (http/boot.js).
-if (isProcessEntry(import.meta.url)) runMain(() => startServer({ roomCode: roomCodeFromArgv() }));
+if (isProcessEntry(import.meta.url)) runMain(() => startServer({ roomCode: roomCodeFromArgv(), connect: connectFromArgv() }));

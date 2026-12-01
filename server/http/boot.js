@@ -72,6 +72,9 @@ export function printBanner(srv) {
   console.log(`\n  卫戍协议：盟约 · Stronghold Protocol: Alliance v${APP_VERSION}`);
   if (DEV_BUILD) console.log('  ! 开发版（dev 分支）：不稳定，请勿用于公开服务器 · development build — unstable, not for public servers');
   console.log(`  Local:   ${srv.url}`);
+  if (srv.remoteHost?.isActive?.()) {
+    console.log(`  Remote:  ${srv.remoteHost.target()}  (已连接房主 · 本地资源优先复用 / local-first relay)`);
+  }
   if (srv.host === '0.0.0.0' || srv.host === '::') {
     for (const u of lanUrls(srv.port)) console.log(`  LAN:     ${u}`);
   }

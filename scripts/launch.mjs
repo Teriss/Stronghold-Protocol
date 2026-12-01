@@ -2,7 +2,7 @@
 // scripts/launch.mjs — cross-platform "prepare + start + open the browser", used by scripts/start-windows.bat,
 // scripts/start-windows.ps1 and scripts/start.sh (docs/DEPLOY.md).
 //
-//   node scripts/launch.mjs [--port 3000] [--host ::] [--no-open] [--no-setup] [--scripts sandbox] [--test-mode 1] [--room-code ARK1] [setup options…]
+//   node scripts/launch.mjs [--port 3000] [--host ::] [--no-open] [--no-setup] [--scripts sandbox] [--test-mode 1] [--room-code ARK1] [--connect host:3000] [setup options…]
 //
 //   1. If our server already answers on the port, just open the browser (double-clicking twice is harmless).
 //   2. An update package extracted over the folder (UPDATE.json) is finished (server/update.js; the server does it too,
@@ -45,6 +45,7 @@ const { c, mark } = await import('../tools/setup.mjs');
 const { probePort, classifyAddresses, hostUrl, KIND_LABEL } = await import('../tools/doctor.mjs');
 const { applyPendingUpdate, UPDATE_FILE } = await import('../server/update.js');
 const { parseTestModeEnv, testModeGate, unrecognizedTestMode } = await import('../server/testMode.js');
+const { normalizeRemoteTarget } = await import('../server/http/remoteHost.js');
 
 /** The values --scripts takes: off, or a mode server/plugins/policy.js reads from SP_PLUGIN_SCRIPTS. */
 export const SCRIPT_MODES = Object.freeze(['off', 'sandbox', 'trusted', 'trusted-force']);
@@ -54,7 +55,7 @@ export const TEST_MODE_FLAGS = Object.freeze(['off', '1', 'force']);
 const ROOM_CODE_RE = new RegExp(`^[A-Z0-9]{${ROOM_CODE_LEN}}$`);
 
 export function parseArgs(argv) {
-  const o = { port: Number(process.env.PORT) || 3000, host: process.env.HOST || '::', open: !/^(1|true|yes)$/i.test(process.env.SP_NO_BROWSER || ''), setup: true, setupArgs: [], help: false, scripts: undefined, testMode: undefined, roomCode: undefined };
+  const o = { port: Number(process.env.PORT) || 3000, host: process.env.HOST || '::', open: !/^(1|true|yes)$/i.test(process.env.SP_NO_BROWSER || ''), setup: true, setupArgs: [], help: false, scripts: undefined, testMode: undefined, roomCode: undefined, connect: undefined };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const [k, v] = a.split('=');
@@ -66,6 +67,7 @@ export function parseArgs(argv) {
     else if (k === '--scripts') o.scripts = val() ?? '';
     else if (k === '--test-mode') o.testMode = v !== undefined ? v : argv[i + 1] && !argv[i + 1].startsWith('-') ? argv[++i] : '1';
     else if (k === '--room-code') o.roomCode = v !== undefined ? v : argv[i + 1] && !argv[i + 1].startsWith('-') ? argv[++i] : '';
+    else if (k === '--connect') o.connect = v !== undefined ? v : argv[i + 1] && !argv[i + 1].startsWith('-') ? argv[++i] : '';
     else if (a === '-h' || a === '--help') o.help = true;
     else if (a === '--game') o.setupArgs.push(a, argv[++i] ?? '');
     else o.setupArgs.push(a);
@@ -151,7 +153,16 @@ async function main() {
     console.error(`${mark.err} --room-code 只接受 ${ROOM_CODE_LEN} 位字母或数字（例如 ARK1），不传则随机（固定同盟密钥） · --room-code takes ${ROOM_CODE_LEN} letters or digits; omit it for a random key`);
     return 2;
   }
-  const localUrl = `http://localhost:${o.port}`;
+  let parsedConnect = null;
+  if (o.connect !== undefined) {
+    try {
+      parsedConnect = normalizeRemoteTarget(o.connect);
+    } catch {
+      console.error(`${mark.err} --connect 需要有效的房主地址（例如 192.168.1.5:3000 或 http://192.168.1.5:3000/?room=ARK1） · --connect needs a valid host address`);
+      return 2;
+    }
+  }
+  const localUrl = `http://localhost:${o.port}${parsedConnect?.roomCode ? `/?room=${parsedConnect.roomCode}` : ''}`;
 
   const before = await probePort(o.port, o.host);
   if (before.state === 'ours') {
@@ -159,6 +170,7 @@ async function main() {
     if (o.scripts !== undefined) console.log(c.warn(`  --scripts ${o.scripts} 不会改变正在运行的服务器：先停止它（关掉它的窗口），再重新启动。`));
     if (o.testMode !== undefined) console.log(c.warn(`  --test-mode ${o.testMode} 不会改变正在运行的服务器：先停止它（关掉它的窗口），再重新启动。`));
     if (o.roomCode !== undefined) console.log(c.warn(`  --room-code 不会改变正在运行的服务器：先停止它（关掉它的窗口），再重新启动。`));
+    if (o.connect !== undefined) console.log(c.warn(`  --connect 不会改变正在运行的服务器：可在页面中点击「连接房主」切换，或先停止它再重新启动。`));
     if (fs.existsSync(path.join(ROOT, UPDATE_FILE))) {
       console.log(c.warn(`  解压过的更新包还没有应用：正在运行的仍是旧版本。先停止它（关掉它的窗口；开机自启用 install-service-windows.ps1 -Restart），再重新启动即可。`));
     }
@@ -185,6 +197,7 @@ async function main() {
   const serverArgs = [path.join(ROOT, 'server', 'index.js')];
   // one instance only: the child reads this argument at startup; nothing is written to the environment or to disk
   if (o.roomCode) serverArgs.push('--room-code', String(o.roomCode).trim().toUpperCase());
+  if (parsedConnect) serverArgs.push('--connect', parsedConnect.origin);
   const child = spawn(process.execPath, serverArgs, { cwd: ROOT, env, stdio: 'inherit' });
   const forward = (sig) => { if (child.exitCode === null) { try { child.kill(sig); } catch { /* gone */ } } };
   // SIGINT reaches the server straight from the terminal (same process group / console); forwarding it too would make

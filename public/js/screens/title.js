@@ -28,6 +28,7 @@
 import { ReleaseNotesButton } from '../ui/releaseNotes.js';
 import { ResumeMatchButton } from '../ui/resumeMatch.js';
 import { ResourceManagerButton } from '../ui/resourceManager.js';
+import { RemoteHostTitleButton } from '../ui/remoteHost.js';
 import { useEffect, useMemo, useState } from '../../vendor/hooks.module.js';
 import { NAME_MAX_LEN, APP_VERSION, DEV_BUILD } from '../../../shared/constants.js';
 import { html, Button, Icon, MicroLabel, TextField, PingPill } from '../ui/components.js';
@@ -314,6 +315,7 @@ export function TitleScreen() {
       </div>
       <div class="title-assets">
         <${ResourceManagerButton} />
+        <${RemoteHostTitleButton} />
       </div>
     </main>
 
