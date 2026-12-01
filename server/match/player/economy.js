@@ -4,7 +4,7 @@
 // Installed on PlayerState.prototype by server/match/PlayerState.js (a method container: never instantiated; `this` is
 // the player state).
 
-import { ERR, PHASE, layerGainRoom } from '../../../shared/constants.js';
+import { BOND_LAYER_CAP, ERR, PHASE, layerGainRoom } from '../../../shared/constants.js';
 import { ruleOption } from '../../../shared/plugins/rules.js';
 import { freeSlot } from '../board.js';
 import { computeBonds } from '../bondsMeta.js';
@@ -57,6 +57,27 @@ export class PlayerEconomy {
     }
     this.m.dispatch(this, 'onLayers', { bondId, from: before, to: before + add, reason });
     return add;
+  }
+
+  /**
+   * Direct bond layer update (prep-side, e.g. percentage multiplier commands that can both raise and lower layers).
+   * Clamps to 0..BOND_LAYER_CAP and returns the signed delta applied.
+   */
+  setLayers(bondId, value, { requireActive = false, reason = '' } = {}) {
+    if (!this.gd.bond(bondId) || (this.gd.regulationLayers && this.gd.bond(bondId).noStack) || !Number.isFinite(value)) return 0;
+    if (requireActive && !(this.bonds[bondId] && this.bonds[bondId].active)) return 0;
+    const before = this.layers[bondId] || 0;
+    const cap = BOND_LAYER_CAP > 0 ? BOND_LAYER_CAP : Infinity;
+    const after = Math.max(0, Math.min(cap, Math.round(value)));
+    const delta = after - before;
+    if (delta === 0) return 0;
+    this.layers[bondId] = after;
+    this.recompute();
+    if (delta > 0 && [PHASE.ROUND_START, PHASE.SP_DRAFT, PHASE.PREP].includes(this.m.phase)) {
+      this.m.sendTo(this.playerId, { t: 'm.layer', playerId: this.playerId, bondId, add: delta });
+    }
+    this.m.dispatch(this, 'onLayers', { bondId, from: before, to: after, reason });
+    return delta;
   }
 
   /** Effective price of a shop slot after onPrice modifiers (never negative). */

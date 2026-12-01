@@ -2968,5 +2968,6 @@
   "导入失败：这份存档由更新版本的客户端导出，请先升级客户端": "Import failed: this save was exported by a newer client version, please update first",
   "即将导入存档（新增 {added} 条对局记录、{loadout} 项干员调配、{diy} 个自选名额、{skins} 套皮肤）。对局记录会与本机记录合并；干员调配、持有、自选编队、皮肤、名片与设置将被覆盖。": "About to import save ({added} new match records, {loadout} loadout entries, {diy} custom roster slots, {skins} outfits). Match records will be merged with local records; operator loadout, ownership, custom roster, outfits, seat card and settings will be overwritten.",
   "已导入存档：新增 {added} 条对局记录，配置与设置已生效。": "Save imported: {added} new match records added; loadouts and settings applied.",
-  "配置与设置已导入，但对局记录写入失败（存储空间可能已满）。": "Loadouts and settings were imported, but saving match records failed (storage may be full)."
+  "配置与设置已导入，但对局记录写入失败（存储空间可能已满）。": "Loadouts and settings were imported, but saving match records failed (storage may be full).",
+  "【{bond}】层数 ×{pct}%（{from} → {to}）": "[{bond}] Layers ×{pct}% ({from} → {to})"
 }

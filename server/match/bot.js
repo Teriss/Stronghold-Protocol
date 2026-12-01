@@ -4822,7 +4822,8 @@ export function botUseCommand(m, ps, battleMarks = false) {
   if (!view?.usable || !view.targets.length) return false;
   const keys = new Set(skill.buffs.map(b => b.key));
   const mark = ['skill_mark_char_inst_tag', 'skill_mark_pos_grow_use_cnt', 'skill_add_pos_effect_enemy',
-    'skill_mark_shop_equip_tag', 'skill_layer_limit_grow_round', 'skill_garr_event_extra_exec'].some(k => keys.has(k));
+    'skill_mark_shop_equip_tag', 'skill_layer_limit_grow_round', 'skill_garr_event_extra_exec',
+    'skill_act_bond_next_prep_mul_layer'].some(k => keys.has(k));
   if (mark !== battleMarks) return false;
   // [ASSUMED] Avoid irreversible health/sale commands and paying for shop equipment the bot cannot buy this prep.
   if (keys.has('skill_drop_hp_to_low_gain_coin') || keys.has('skill_sell_char_bond_layer')) return false;

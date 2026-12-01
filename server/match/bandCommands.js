@@ -5,6 +5,7 @@
 
 import { ERR } from '../../shared/constants.js';
 import { fieldTile, inField, tileKey } from './board.js';
+import { pieceBonds as bondsOfPiece } from './bondsMeta.js';
 import { bandMetaHandler } from '../sim/content/bands/meta.js';
 import { commandPlan, commandPassive } from './bandCommandEffects.js';
 import { OK, fail } from './player/common.js';
@@ -82,8 +83,10 @@ export function beginCommandPrep(ps) {
   for (const state of Object.values(ps.command.records)) {
     if (state.round !== ps.m.round) { state.round = ps.m.round; state.used = 0; }
   }
-  // [ASSUMED] Marks last through this round's normal battle and its 联防, then expire; chests persist until touched.
-  ps.commandMarks = (ps.commandMarks || []).filter(mark => mark.persistent || mark.round === ps.m.round);
+  // [ASSUMED] Marks last through this round's normal battle and its 联防, then expire; chests persist until touched,
+  // and delayed next-prep marks stay until onPrepStart resolves them.
+  ps.commandMarks = (ps.commandMarks || []).filter(mark => mark.persistent || mark.round === ps.m.round
+    || (mark.nextPrepBondMul && !mark.prepStartApplied));
 }
 
 /** Apply a validated battle receipt before the next field is built (a touched chest never reappears in 联防). */
@@ -106,6 +109,11 @@ export function commandTargets(ps, skill = commandSkill(ps)) {
       if (has('skill_trigger_garr_event') || has('skill_garr_event_extra_exec')) {
         const buff = buffs.find(b => ['skill_trigger_garr_event', 'skill_garr_event_extra_exec'].includes(b.key));
         if (!(ps.gd.chess(p.id)?.garrisonIds || []).some(id => ps.gd.garrison(id)?.eventType === paramsOf(buff).event)) return false;
+      }
+      if (has('skill_act_bond_next_prep_mul_layer')) {
+        const active = bondsOfPiece(ps.gd, p, ps.m.rules)
+          .filter(id => ps.bonds[id]?.active && !(ps.gd.regulationLayers && ps.gd.bond(id)?.noStack));
+        if (!active.length) return false;
       }
       return true;
     }).map(p => ({ uid: p.uid }));

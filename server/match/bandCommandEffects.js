@@ -1,6 +1,7 @@
 // Preparation effects of 规程 commands. Official keys/blackboards select behaviour; no reused band ids.
 import { paramsOf, openSkillChangeDraft, reconcileCommandChests } from './bandCommands.js';
 import { pieceBonds as bondsOfPiece } from './bondsMeta.js';
+import { msg, dn } from '../../shared/i18n.js';
 
 const slotsOf = ps => ps.shop.slots.flatMap((s, i) => s?.kind === 'chess' && !s.sold ? [i] : []);
 const mark = (ps, data) => (ps.commandMarks ||= []).push({ id: ps.m.nextUid(), round: ps.m.round, ...data });
@@ -43,6 +44,22 @@ export function commandPlan(ps, skill, target, ctx) {
       case 'skill_act_bond_grow_garr_cnt': {
         const active = bondsOfPiece(ps.gd, piece, ps.m.rules).filter(id => ps.bonds[id]?.active);
         return active.length ? { apply: () => { for (const id of active) ps.addLayers(id, p.initial_count, { requireActive: true, reason: 'command' }); } } : null;
+      }
+      case 'skill_act_bond_next_prep_mul_layer': {
+        const active = [...new Set(bondsOfPiece(ps.gd, piece, ps.m.rules)
+          .filter(id => ps.bonds[id]?.active && !(ps.gd.regulationLayers && ps.gd.bond(id)?.noStack)))];
+        if (!active.length) return null;
+        const minPct = Math.round((Number.isFinite(p.min_ratio) ? p.min_ratio : 0.5) * 100);
+        const maxPct = Math.round((Number.isFinite(p.max_ratio) ? p.max_ratio : 1.5) * 100);
+        const lo = Math.max(0, Math.min(minPct, maxPct));
+        const hi = Math.max(lo, Math.max(minPct, maxPct));
+        return {
+          apply: () => mark(ps, {
+            uid: piece.uid,
+            nextPrepDue: ps.prepsEnded + 1,
+            nextPrepBondMul: { bonds: active, minPct: lo, maxPct: hi },
+          }),
+        };
       }
       case 'skill_upgrade_char':
         return { apply: () => ps.promote(piece) };
@@ -144,6 +161,22 @@ export const commandPassive = {
     reconcileCommandChests(ps, ev.unite?.perPlayer?.[ps.playerId]);
   },
   onPrepStart(ps, s, ctx) {
+    for (const m of ps.commandMarks || []) {
+      if (!m.nextPrepBondMul || m.prepStartApplied || ps.prepsEnded < m.nextPrepDue) continue;
+      const { bonds, minPct, maxPct } = m.nextPrepBondMul;
+      for (const bondId of bonds) {
+        const before = ps.layers[bondId] || 0;
+        const pct = minPct + ctx.rng.int(maxPct - minPct + 1);
+        const targetLayers = Math.round((before * pct) / 100);
+        const delta = ps.setLayers(bondId, targetLayers, { reason: 'command' });
+        const after = ps.layers[bondId] || 0;
+        if (delta !== 0 || before > 0) {
+          const name = ps.gd.bond(bondId)?.name || bondId;
+          ctx.toast(msg('【{bond}】层数 ×{pct}%（{from} → {to}）', { bond: dn(name), pct, from: before, to: after }), 'info');
+        }
+      }
+      m.prepStartApplied = true;
+    }
     for (const p of buffs(s, 'prep_start_random_equip_in_round')) if (ctx.round === p.round) {
       // [ASSUMED] Normal equipment pool at exactly the current shop tier (official text).
       const id = ctx.rollItem({ tier: ps.shop.level });
