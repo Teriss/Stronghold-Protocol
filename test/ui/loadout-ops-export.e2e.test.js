@@ -144,6 +144,32 @@ describe('loadout export includes DIY-only cultivation (real server, headless Ch
     });
   }
 
+  test('skin-only import persists and enables export, and legacy imports respect the saved skins', { timeout: 90000 }, async () => {
+    const c = await open('skin-only');
+    try {
+      const skins = { [KALTS]: 'char_003_kalts@boc#6' };
+      const savedSkins = () => c.page.evaluate(() => JSON.parse(localStorage.getItem('sp.pref.skins')));
+      assert.equal(await disabled(c, 'loadout-export'), true);
+      await importText(c, JSON.stringify({ kind: 'stronghold.loadout', v: 2, skins }));
+      assert.deepEqual(await savedSkins(), skins);
+      const payload = JSON.parse(await exportText(c));
+      assert.deepEqual(payload.skins, skins);
+      assert.deepEqual(payload.byChar, {});
+      assert.equal(payload.count, 0);
+      await c.page.reload({ waitUntil: 'domcontentloaded' });
+      await c.click('.lobby-screen [data-testid="loadout-open"]');
+      assert.deepEqual(await savedSkins(), skins);
+      const { skins: ignored, ...legacy } = payload;
+      assert.deepEqual(ignored, skins);
+      await importText(c, JSON.stringify({ ...legacy, byChar: { char_498_inside: { skill: 0 } } }));
+      assert.deepEqual(await savedSkins(), skins);
+      const loadout = await saved(c);
+      await importText(c, JSON.stringify({ ...payload, skins: {} }));
+      assert.deepEqual(await savedSkins(), {});
+      assert.deepEqual(await saved(c), loadout, 'skin-only import leaves skills and cultivation in place');
+    } finally { await c.close(); }
+  });
+
   test('defaults, clearing a pick and normal reset preserve the existing scopes', { timeout: 90000 }, async () => {
     let c;
     try {

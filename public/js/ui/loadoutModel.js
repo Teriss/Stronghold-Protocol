@@ -22,7 +22,8 @@
 // build ignores (v === 2) and an older build on the same origin (a rollback, builds side by side) still reads, so its
 // 干员调配 does not look reset.
 
-import { loadoutOptions, checkLoadout, checkLoadoutOps, resolveLoadout, MODULE_NONE, LOADOUT_LIMITS } from '../../../shared/protocol.js';
+import { loadoutOptions, checkLoadout, checkLoadoutOps, resolveLoadout, MODULE_NONE, LOADOUT_LIMITS,
+  isCharId, isSkinId, isSkinSelection, SKIN_LIMITS } from '../../../shared/protocol.js';
 import { isPotential, isCultivate, POTENTIAL_DEFAULT, CULTIVATE_DEFAULT } from '../../../shared/potential.js';
 import { t, N_ } from '../../../shared/i18n.js';
 
@@ -251,8 +252,7 @@ export function sanitizeOps(ops, isOperator, changesWithPotential = null) {
 // ---- export / import ----------------------------------------------------------------------------------------------
 
 /**
- * `kind` of an exported loadout envelope: what a downloaded file / a copied payload carries. `entries` is exactly
- * `room.loadout.entries`, i.e. what `setEntries` + the sync already accept.
+ * `kind` of an exported loadout envelope: what a downloaded file / a copied payload carries.
  */
 export const LOADOUT_EXPORT_KIND = 'stronghold.loadout';
 
@@ -261,11 +261,11 @@ export const LOADOUT_IMPORT_MAX_BYTES = 256 * 1024;
 
 /**
  * Portable payload of a loadout, as downloaded / copied by 导出 — v2 (DESIGN §35.23): the choices by operator
- * (`byChar`, every version's), with the per-operator 潜能 / 练度 (`ops`, 0.2.2).
+ * (`byChar`, every version's), with per-operator 潜能 / 练度 (`ops`) and skin selections (`skins`).
  * @param {Record<string, any>} byChar the stored choices by charId
- * @param {{ now?: number, ops?: Record<string, any> }} [o]
+ * @param {{ now?: number, ops?: Record<string, any>, skins?: Record<string, string> }} [o]
  */
-export function exportPayload(byChar, { now = Date.now(), ops = {} } = {}) {
+export function exportPayload(byChar, { now = Date.now(), ops = {}, skins = {} } = {}) {
   const clean = {};
   for (const [id, e] of Object.entries(byChar || {})) if (isObj(e)) clean[id] = { ...e };
   const cleanOps = {};
@@ -277,6 +277,7 @@ export function exportPayload(byChar, { now = Date.now(), ops = {} } = {}) {
     count: Object.keys(clean).length,
     byChar: clean,
     ops: cleanOps,
+    skins: Object.fromEntries(Object.entries(skins).filter(([id, skin]) => isCharId(id) && isSkinId(skin)).slice(0, SKIN_LIMITS.entries)),
   };
 }
 
@@ -292,10 +293,12 @@ export function serializeExport(byChar, opts) {
  * chess / skills / modules this build does not have. `__proto__` / `constructor` keys are skipped (see parseStored).
  * A payload with `ops` (0.2.2) brings the per-operator 潜能 / 练度 too (`ops` in the result — absent when the payload has
  * none: an older export leaves the current settings alone); a payload of settings only imports.
+ * Skin choices are optional too. An explicit empty map restores default skins, even in a skin-only import.
  * A v2 payload (DESIGN §35.23) gives `byChar` (choices by operator) instead of `entries`; a v1 one gives `entries` by
  * 第二期下半's chess ids (the caller maps them: ui/loadoutSync.js).
  * @param {any} input payload object or serialised text
- * @returns {{ ok: true, entries?: Record<string, any>, byChar?: Record<string, any>, ops?: Record<string, any> } | { ok: false, error: string }}
+ * @returns {{ ok: true, entries?: Record<string, any>, byChar?: Record<string, any>, ops?: Record<string, any>,
+ *   skins?: Record<string, string> } | { ok: false, error: string }}
  */
 export function parseImport(input) {
   let raw = input;
@@ -312,14 +315,20 @@ export function parseImport(input) {
   const kind = typeof raw.kind === 'string' ? raw.kind : null;
   if (kind && kind !== LOADOUT_EXPORT_KIND) return { ok: false, error: t('这不是干员调配的数据') };
   const ops = isObj(raw.ops) ? parseStoredOps(raw) : null;
+  const settings = ops ? { ops } : {};
+  if (Object.hasOwn(raw, 'skins')) {
+    if (!isSkinSelection(raw.skins)) return { ok: false, error: t('无法识别的格式') };
+    settings.skins = { ...raw.skins };
+  }
+  const hasSettings = !!settings.skins || !!(ops && Object.keys(ops).length);
   if (v === 2) {
     const byChar = parseStoredByChar(raw);
-    if (!Object.keys(byChar).length && !(ops && Object.keys(ops).length)) return { ok: false, error: t('里面没有有效的调配条目') };
-    return ops ? { ok: true, byChar, ops } : { ok: true, byChar };
+    if (!Object.keys(byChar).length && !hasSettings) return { ok: false, error: t('里面没有有效的调配条目') };
+    return { ok: true, byChar, ...settings };
   }
   const entries = parseStored(raw);
-  if (!Object.keys(entries).length && !(ops && Object.keys(ops).length)) return { ok: false, error: t('里面没有有效的调配条目') };
-  return ops ? { ok: true, entries, ops } : { ok: true, entries };
+  if (!Object.keys(entries).length && !hasSettings) return { ok: false, error: t('里面没有有效的调配条目') };
+  return { ok: true, entries, ...settings };
 }
 
 // ---- options & choices ---------------------------------------------------------------------------------------------

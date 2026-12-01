@@ -327,6 +327,13 @@ and the 1:2 tile crops to the top exactly as it already does for a skin that shi
 while the record has any of the three; an operator the composed manifest does not hold at all (not even a 默认 tile
 exists) gets no section rather than an empty grid.
 
+## 导出 / 导入皮肤选择
+
+干员调配的 JSON 文件和剪贴板内容包含 `skins: { [charId]: skinId }`，即本浏览器保存的皮肤选择，
+覆盖各版本和自选干员。只有皮肤选择时也可以导出。导入会用文件中的选择替换当前选择，
+空对象会恢复全部默认皮肤。旧文件没有 `skins` 字段时会保留当前选择。
+文件只携带皮肤 ID，在当前插件中暂不可用的皮肤仍会保存，显示时使用默认外观。
+
 ## New files
 
 | Path | What |

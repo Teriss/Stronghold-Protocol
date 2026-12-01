@@ -46,7 +46,7 @@ test('parseStored: tolerant of junk, keeps structurally valid entries; toStored 
 test('exportPayload / serializeExport: versioned envelope (v2: by operator), entries copied; parseImport round trip', () => {
   const entries = { char_101_sora: { skill: 0 }, char_350_surtr: { module: SWIRE_ALT } };
   const p = exportPayload(entries, { now: Date.UTC(2026, 9, 3, 4, 5, 6) });
-  assert.deepEqual(Object.keys(p).sort(), ['byChar', 'count', 'exportedAt', 'kind', 'ops', 'v'], 'exactly the envelope (0.2.2: + the 潜能 / 练度 ops; 0.3.2: byChar), no unused field');
+  assert.deepEqual(Object.keys(p).sort(), ['byChar', 'count', 'exportedAt', 'kind', 'ops', 'skins', 'v']);
   assert.deepEqual(p.ops, {}, 'no settings: an empty map (an import then resets the settings to the defaults)');
   assert.equal(p.kind, LOADOUT_EXPORT_KIND);
   assert.equal(p.v, LOADOUT_VERSION);
@@ -62,6 +62,19 @@ test('exportPayload / serializeExport: versioned envelope (v2: by operator), ent
   assert.equal(back.ok, true);
   assert.deepEqual(back.byChar, entries);
   assert.equal('entries' in back, false, 'a v2 payload gives byChar (the caller maps it to the data on screen)');
+});
+
+test('loadout skin selections round trip independently of skills and the installed skin catalogue', () => {
+  const skins = { char_101_sora: 'char_101_sora@winter#1', char_x_other: 'plugin+style.1' };
+  const result = parseImport(serializeExport({}, { now: 0, skins: { ...skins, char_x_bad: 'invalid skin' } }));
+  assert.deepEqual(result, { ok: true, byChar: {}, ops: {}, skins });
+  assert.deepEqual(parseImport(serializeExport({}, { now: 0 })).skins, {}, 'an explicit empty selection restores defaults');
+  const legacy = parseImport({ v: 2, byChar: { char_101_sora: { skill: 0 } } });
+  assert.equal(legacy.ok, true);
+  assert.equal(Object.hasOwn(legacy, 'skins'), false, 'legacy data does not replace skins');
+  for (const invalid of [null, [], { chess_char_1_01_a: 'outfit' }, { char_101_sora: 'invalid skin' }, JSON.parse('{"__proto__":"skin"}')]) {
+    assert.equal(parseImport({ v: 2, byChar: { char_101_sora: { skill: 0 } }, skins: invalid }).ok, false);
+  }
 });
 
 test('parseImport: accepts the envelope, the stored form, a bare map and text; refuses junk, newer data and hostile keys', () => {
