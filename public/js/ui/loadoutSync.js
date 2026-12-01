@@ -51,7 +51,7 @@ import { skinsStore, SKINS_KEY, SKINS_SYNC_KEY, SKINS_PREF, parseStoredSkins } f
 import { cardStore, CARD_KEY, CARD_SYNC_KEY, cardOperators } from './seatArt.js';
 import { CARD_ROSTER, parseCardRoster } from '../../../shared/cardRoster.js';
 import { needsContent, serverDefaultVersion } from '../versions.js';
-import { DEFAULT_VERSION } from '../../../shared/versions.js';
+import { DEFAULT_VERSION, VERSIONS } from '../../../shared/versions.js';
 import { toast } from './toasts.js';
 import { t, N_ } from '../../../shared/i18n.js';
 
@@ -442,6 +442,63 @@ export function applyDiyImport(picks, data, kitted) {
   setDiyPicks(clean);
   const applied = Object.keys(clean).length;
   return { applied, dropped: Math.max(0, asked - applied) };
+}
+
+const ALL_DIY_PREF_KEYS = [...new Set(VERSIONS.map((v) => diyPrefKey(v.id)))];
+
+/**
+ * Restore loadout, ownership and multi-version 自选编队 picks from a full save backup (ui/saveBackup.js).
+ * Operates directly on operator-keyed v2 stores (so it works even before chess.json is loaded on the title screen),
+ * persists to localStorage and updates `loadoutStore` so views and server syncs pick up the change automatically.
+ * @param {{
+ *   loadout?: { byChar?: Record<string, any> | null, entries?: Record<string, any> | null, ops?: Record<string, any> } | null,
+ *   ownership?: { notOwnedChars?: string[] | null, notOwned?: string[] | null } | null,
+ *   diy?: Record<string, Record<string, any>> | null,
+ * }} bundle
+ */
+export function applySavedLoadoutBundle({ loadout = null, ownership = null, diy = null } = {}) {
+  const patch = {};
+  let needsMigrate = false;
+  if (loadout && typeof loadout === 'object') {
+    const ops = parseStoredOps({ ops: loadout.ops });
+    if (loadout.byChar && typeof loadout.byChar === 'object') {
+      const byChar = parseStored({ entries: loadout.byChar });
+      storeLoadout(byChar, ops);
+      patch.byChar = byChar;
+      patch.ops = ops;
+    } else if (loadout.entries && typeof loadout.entries === 'object') {
+      const entries = parseStored({ entries: loadout.entries });
+      savePref(LOADOUT_PREF, toStoredV1(entries, ops));
+      patch.entries = entries;
+      patch.byChar = null;
+      patch.ops = ops;
+      needsMigrate = true;
+    }
+  }
+  if (ownership && typeof ownership === 'object') {
+    if (Array.isArray(ownership.notOwnedChars)) {
+      const chars = cleanIds(ownership.notOwnedChars);
+      storeOwnership(chars);
+      patch.notOwnedChars = chars;
+    } else if (Array.isArray(ownership.notOwned)) {
+      const list = cleanIds(ownership.notOwned);
+      savePref(OWNERSHIP_PREF, toStoredOwnershipV1(list));
+      patch.notOwned = list;
+      patch.notOwnedChars = null;
+      needsMigrate = true;
+    }
+  }
+  if (diy && typeof diy === 'object') {
+    for (const key of ALL_DIY_PREF_KEYS) {
+      const picks = cleanPicks(diy[key]);
+      try { savePref(key, toStoredDiy(picks)); } catch { /* private mode: the session keeps it */ }
+    }
+    const curKey = diyPrefKey(loadoutStore.get().diyVersion);
+    patch.diy = cleanPicks(diy[curKey]);
+  }
+  if (Object.keys(patch).length) loadoutStore.set(patch);
+  refreshViews();
+  if (needsMigrate) void migrateSettings();
 }
 
 /**

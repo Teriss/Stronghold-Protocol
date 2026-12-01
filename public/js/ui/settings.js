@@ -66,6 +66,11 @@ import { askPersistStorage, importSupport, storagePersisted } from '../assetCach
 import { assetImport, pruneImportedAssets } from '../assetPack.js';
 import { cosmetics } from '../cosmetics.js';
 import { applyCursor } from './cursor.js';
+import { loadStats } from './stats.js';
+import {
+  SAVE_BACKUP_MAX_BYTES, buildSaveBackup, parseSaveBackup, applySaveBackup,
+  exportSaveFilename, downloadSaveFile, readSaveFile,
+} from './saveBackup.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -522,6 +527,108 @@ function StorageSection() {
   </section>`;
 }
 
+/**
+ * 存档备份 (ui/saveBackup.js): one-click export / import of all browser-local save data (callsign, match statistics,
+ * operator loadout / ownership / multi-version DIY / skins / seat card, and settings) as a single JSON file.
+ */
+function SaveBackupSection() {
+  const fileRef = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null); // { text: string, warn?: boolean } | null
+
+  const doExport = () => {
+    try {
+      const payload = buildSaveBackup();
+      downloadSaveFile(exportSaveFilename(), JSON.stringify(payload));
+      const records = payload.data.stats?.records?.length || 0;
+      const loadout = Object.keys(payload.data.loadout?.byChar || payload.data.loadout?.entries || {}).length;
+      const text = t('已导出存档（含 {records} 条对局记录、{loadout} 项干员调配）', { records, loadout });
+      setNote({ text });
+      toast(text, 'success');
+    } catch (err) {
+      const text = describeError(err);
+      setNote({ text, warn: true });
+      toast(text, 'error');
+    }
+  };
+
+  const doFile = async (e) => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = ''; // allow re-picking the same file
+    if (!file || busy) return;
+    if (file.size > SAVE_BACKUP_MAX_BYTES) {
+      const text = t('存档文件过大，无法导入');
+      setNote({ text, warn: true });
+      toast(text, 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      let raw;
+      try {
+        raw = JSON.parse(await readSaveFile(file));
+      } catch {
+        const text = t('导入失败：不是有效的存档备份文件');
+        setNote({ text, warn: true });
+        toast(text, 'error');
+        return;
+      }
+      const res = parseSaveBackup(raw, loadStats());
+      if (!res.ok) {
+        const text = res.code === 'save-newer-version'
+          ? t('导入失败：这份存档由更新版本的客户端导出，请先升级客户端')
+          : t('导入失败：不是有效的存档备份文件');
+        setNote({ text, warn: true });
+        toast(text, 'error');
+        return;
+      }
+      const { summary } = res;
+      const ok = await confirmDialog({
+        title: t('导入存档'),
+        micro: 'IMPORT SAVE',
+        okText: t('确认导入'),
+        text: t('即将导入存档（新增 {added} 条对局记录、{loadout} 项干员调配、{diy} 个自选名额、{skins} 套皮肤）。对局记录会与本机记录合并；干员调配、持有、自选编队、皮肤、名片与设置将被覆盖。', {
+          added: summary.statsAdded,
+          loadout: summary.loadoutCount,
+          diy: summary.diyCount,
+          skins: summary.skinsCount,
+        }),
+      });
+      if (!ok) return;
+      const { statsSaved } = applySaveBackup(res.parsed);
+      if (statsSaved) {
+        const text = t('已导入存档：新增 {added} 条对局记录，配置与设置已生效。', { added: summary.statsAdded });
+        setNote({ text });
+        toast(text, 'success');
+      } else {
+        const text = t('配置与设置已导入，但对局记录写入失败（存储空间可能已满）。');
+        setNote({ text, warn: true });
+        toast(text, 'warn');
+      }
+    } catch (err) {
+      const text = describeError(err);
+      setNote({ text, warn: true });
+      toast(text, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return html`<section class="set-storage" aria-labelledby="set-save-title" data-testid="save-backup-section">
+    <${SetHead} id="set-save-title" title=${t('存档备份')} micro="SAVE BACKUP">
+      <span class="set-storage__actions">
+        <${Button} variant="ghost" size="sm" data-testid="save-export" disabled=${busy} onClick=${doExport}>${t('导出存档')}<//>
+        <${Button} variant="ghost" size="sm" data-testid="save-import" disabled=${busy} loading=${busy}
+          onClick=${() => fileRef.current?.click()}>${t('导入存档')}<//>
+        <input ref=${fileRef} type="file" accept="application/json,.json" hidden onChange=${doFile} />
+      </span>
+    <//>
+    <p class="set-hint">${t('将博士代号、对局统计、干员调配、持有、自选编队、皮肤、名片与游戏设置打包为单个文件，便于跨浏览器或换地址迁移。不含大型素材包、主题包与自定义背景。')}</p>
+    ${note ? html`<p class=${cx('set-keys__note', note.warn && 'is-warn')} role="status" aria-live="polite"
+      data-testid="save-backup-note">${note.text}</p>` : null}
+  </section>`;
+}
+
 /** A settings block title uses the same typography as a setting label. `children` are its actions. */
 function SetHead({ id, title, micro, children }) {
   return html`<div class="set-keys__head">
@@ -728,6 +835,9 @@ export function SettingsModal({ open, onClose }) {
     ` },
     { id: 'uiPlugins', category: 'appearance', render: () => html`
       <${UiPluginSection} />
+    ` },
+    { id: 'saveBackup', category: 'resources', render: () => html`
+      <${SaveBackupSection} />
     ` },
     { id: 'storage', category: 'resources', render: () => html`
       <${StorageSection} />

@@ -466,6 +466,25 @@ export function highestBondRecord(records) {
   return best;
 }
 
+const statsListeners = new Set();
+
+/**
+ * Subscribe to successful `saveStats` writes (e.g. a full save backup import while the lobby is shown).
+ * @param {() => void} fn
+ * @returns {() => void} unsubscribe
+ */
+export function onStatsChange(fn) {
+  if (typeof fn !== 'function') return () => {};
+  statsListeners.add(fn);
+  return () => { statsListeners.delete(fn); };
+}
+
+function notifyStatsChange() {
+  for (const fn of statsListeners) {
+    try { fn(); } catch { /* ignore */ }
+  }
+}
+
 /**
  * Persist the envelope. Never overwrites an envelope of a newer build. Compacts and trims to the budget first; a write
  * the browser refuses (quota — other keys share it) is retried with half the history, down to a handful of records.
@@ -480,6 +499,7 @@ export function saveStats(stats) {
       const ls = globalThis.localStorage;
       if (!ls) return false; // no storage at all (disabled by the browser)
       ls.setItem(FULL_KEY, JSON.stringify({ v: STATS_VERSION, records: recs }));
+      notifyStatsChange();
       return true;
     } catch { /* quota or storage disabled — fall through to shrinking */ }
     if (recs.length <= 8) return false; // a small history that still does not fit is foreign quota pressure

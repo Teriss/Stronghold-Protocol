@@ -2956,5 +2956,17 @@
   "最近连接": "Recent hosts",
   "已连房主：{host}": "Host: {host}",
   "已连接房主 {host} · 本地命中 {count} 次（节省 {size}）": "Connected to {host} · {count} local hits ({size} saved)",
-  "房主：{host}": "Host: {host}"
+  "房主：{host}": "Host: {host}",
+  "存档备份": "Save Backup",
+  "导出存档": "Export Save",
+  "导入存档": "Import Save",
+  "确认导入": "Confirm Import",
+  "将博士代号、对局统计、干员调配、持有、自选编队、皮肤、名片与游戏设置打包为单个文件，便于跨浏览器或换地址迁移。不含大型素材包、主题包与自定义背景。": "Bundle your Doctor callsign, match statistics, operator loadout, ownership, custom roster, outfits, seat card and settings into one file for moving across browsers or host addresses. Excludes large asset packs, theme packs and custom backgrounds.",
+  "已导出存档（含 {records} 条对局记录、{loadout} 项干员调配）": "Save exported ({records} match records, {loadout} loadout entries)",
+  "存档文件过大，无法导入": "Save file is too large to import",
+  "导入失败：不是有效的存档备份文件": "Import failed: not a valid save backup file",
+  "导入失败：这份存档由更新版本的客户端导出，请先升级客户端": "Import failed: this save was exported by a newer client version, please update first",
+  "即将导入存档（新增 {added} 条对局记录、{loadout} 项干员调配、{diy} 个自选名额、{skins} 套皮肤）。对局记录会与本机记录合并；干员调配、持有、自选编队、皮肤、名片与设置将被覆盖。": "About to import save ({added} new match records, {loadout} loadout entries, {diy} custom roster slots, {skins} outfits). Match records will be merged with local records; operator loadout, ownership, custom roster, outfits, seat card and settings will be overwritten.",
+  "已导入存档：新增 {added} 条对局记录，配置与设置已生效。": "Save imported: {added} new match records added; loadouts and settings applied.",
+  "配置与设置已导入，但对局记录写入失败（存储空间可能已满）。": "Loadouts and settings were imported, but saving match records failed (storage may be full)."
 }

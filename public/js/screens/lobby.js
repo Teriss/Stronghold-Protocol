@@ -54,7 +54,7 @@ import { DIFFICULTIES, DIFFICULTY_NAMES, DIFFICULTY_COLORS, ROOM_CODE_LEN, MAX_S
 import { html, confirmDialog, Button, Icon, MicroLabel, Modal, PingPill, Spinner, DifficultyIcon, TextField } from '../ui/components.js';
 import { Sprite, Img } from '../ui/gameComponents.js';
 import { uiUrl, medalIconUrl } from '../ui/assetUrls.js';
-import { peekStatsRecords, trophyMedalOf, aggregateStats, recordsOfSeason } from '../ui/stats.js';
+import { peekStatsRecords, trophyMedalOf, aggregateStats, recordsOfSeason, onStatsChange } from '../ui/stats.js';
 import { levelProgress, levelOf } from './settle.js';
 import { OwnBackdrop, LobbyScene, LobbyMediaButton } from '../ui/lobbyMedia.js';
 import { toast, toastError } from '../ui/toasts.js';
@@ -507,12 +507,14 @@ function AchievementCard({ onOpen }) {
   useData('config'); useData('assets');
   const cfg = data.get('config');
   const statsOpen = useStatsOpen();
+  const [statsRev, setStatsRev] = useState(0);
+  useEffect(() => onStatsChange(() => setStatsRev((n) => n + 1)), []);
   // the LV of the season shown (DESIGN §35.23: 第一期's records count toward 第一期's levels)
   const season = useStore((s) => seasonOf(lobbyVersion(s)));
   const { prog, trophies } = useMemo(() => {
     const records = recordsOfSeason(peekStatsRecords(), season);
     return { prog: levelProgress(records, { counted: false, rewards: cfg?.rewards }), trophies: aggregateStats(records).trophies };
-  }, [cfg, statsOpen, season]);
+  }, [cfg, statsOpen, statsRev, season]);
   const lv = levelOf(prog.before, cfg?.rewards?.milestones);
   const medal = trophyMedalOf(trophies, cfg?.trophies?.medals);
   return html`<button type="button" class="hub-ach" onClick=${onOpen} title=${t('成就统计（本机记录）')}>
