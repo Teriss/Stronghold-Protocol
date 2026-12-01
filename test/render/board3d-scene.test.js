@@ -583,6 +583,32 @@ describe('scene chunks (load.js)', () => {
       json = doc;
       assert.ok(await loadScenePack(store, 'act2autochess_m02'), 'a failed load is not cached');
       assert.equal(await loadScenePack(null, 'act2autochess_m02').catch(() => 'threw'), await loadScenePack(store, 'act2autochess_m02'), 'cached per stage');
+
+      resetBoardPack();
+      const hashedBin = '/assets/~0123456789abcdef/s/scene.bin';
+      urls[`${group}|bin`] = hashedBin;
+      let attempts = 0;
+      let finish;
+      const waiting = new Promise(resolve => { finish = resolve; });
+      const imagesStarted = [];
+      const withSlowMesh = { ...store, image: async u => { imagesStarted.push(u); return { width: 8, height: 8 }; } };
+      const caches = [];
+      globalThis.fetch = async (u, opts) => {
+        caches.push([u, opts.cache]);
+        if (u !== hashedBin) return wholeFetch(u);
+        return { ok: true, arrayBuffer: async () => {
+          if (++attempts === 1) throw new Error('connection interrupted mid-transfer');
+          await waiting;
+          return bin;
+        } };
+      };
+      const recovering = loadScenePack(withSlowMesh, 'act2autochess_m02');
+      await new Promise(resolve => setImmediate(resolve));
+      assert.ok(imagesStarted.includes('/s/lm0.webp'), 'lightmaps start while the mesh is still downloading');
+      finish();
+      assert.ok(await recovering, 'a dropped response body is retried');
+      assert.equal(attempts, 2);
+      assert.deepEqual(caches, [['/s/scene.json', 'no-cache'], [hashedBin, 'default'], [hashedBin, 'default']]);
     } finally { globalThis.fetch = original; resetBoardPack(); }
   });
 });

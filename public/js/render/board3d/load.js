@@ -16,6 +16,7 @@
 import { resolveUvTable } from './atlas.js';
 import { parseObj } from './obj.js';
 import { readSceneBuffer } from './sceneTransport.js';
+import { splitHashedPath } from '../../../../shared/assetPaths.js';
 
 export const THREE_URL = '/vendor/three.module.js';
 
@@ -304,8 +305,20 @@ export function sceneGroupRects(chunks) {
   return out;
 }
 
-async function fetchBuffer(url) {
-  try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.arrayBuffer() : null; } catch { return null; }
+async function fetchSceneFile(url, read) {
+  if (!url) return null;
+  const cache = splitHashedPath(url).hash ? 'default' : 'no-cache';
+  // A dropped response body can leave a client on the metal board for the whole match. Retry the file once,
+  // including the individual part of a split mesh. A missing file has to be installed on the host.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, { cache });
+      if (response.ok) return await response[read]();
+      if (response.status < 500 || !response.status) return null;
+      await response.body?.cancel();
+    } catch { /* transient connection or response body failure */ }
+  }
+  return null;
 }
 
 const sceneCache = new Map();
@@ -331,13 +344,10 @@ export function loadScenePack(assets, stageId) {
     if (!(await sceneListed(assets, stageId)) || typeof assets.image !== 'function') return null;
     const url = (g, n) => { const u = assets.localUrl(g, n); return typeof u === 'string' && u ? u : null; }; // as in loadBoardPack
     const group = sceneGroup(stageId);
-    const doc = await fetchJson(url(group, 'scene'));
+    const doc = await fetchSceneFile(url(group, 'scene'), 'json');
     if (!isObj(doc) || doc.version !== SCENE_VERSION) return null;
-    const buf = doc.binParts === undefined ? await fetchBuffer(url(group, 'bin'))
-      : await readSceneBuffer(doc, key => { const u = url(group, key); return u ? fetchBuffer(u) : null; });
-    if (!buf) return null;
-    const chunks = parseSceneChunks(doc, buf);
-    if (!chunks || !chunks.length) return null;
+    const buffer = doc.binParts === undefined ? fetchSceneFile(url(group, 'bin'), 'arrayBuffer')
+      : readSceneBuffer(doc, key => fetchSceneFile(url(group, key), 'arrayBuffer'));
     const img = async (u) => {
       if (!u) return null;
       const i = await assets.image(u, { retry: true }).catch(() => null);
@@ -347,12 +357,15 @@ export function loadScenePack(assets, stageId) {
     const namesOf = (...keys) => [...new Set(Object.values(mats).flatMap((m) => keys.map((k) => (isObj(m) && typeof m[k] === 'string' ? m[k] : null))).filter(Boolean))];
     const names = namesOf('map', 'emissionMap'), dataNames = namesOf('normalMap', 'glossMap');
     const pages = Math.max(0, Math.min(16, doc.lightmaps | 0));
-    const [texList, dataList, lm, env] = await Promise.all([
+    const [buf, texList, dataList, lm, env] = await Promise.all([
+      buffer,
       Promise.all(names.map((n) => img(url(SCENE_TEX_GROUP, n)))),
       Promise.all(dataNames.map((n) => img(url(SCENE_TEX_GROUP, n)))),
       Promise.all(Array.from({ length: pages }, (_, i) => img(url(group, `lm${i}`)))),
       isObj(doc.env) ? img(url(group, 'env')) : null,
     ]);
+    const chunks = parseSceneChunks(doc, buf);
+    if (!chunks || !chunks.length) return null;
     const tex = {}, data = {};
     names.forEach((n, i) => { if (texList[i]) tex[n] = texList[i]; });
     dataNames.forEach((n, i) => { if (dataList[i]) data[n] = dataList[i]; });
