@@ -4826,7 +4826,8 @@ export function botUseCommand(m, ps, battleMarks = false) {
     'skill_act_bond_next_prep_mul_layer'].some(k => keys.has(k));
   if (mark !== battleMarks) return false;
   // [ASSUMED] Avoid irreversible health/sale commands and paying for shop equipment the bot cannot buy this prep.
-  if (keys.has('skill_drop_hp_to_low_gain_coin') || keys.has('skill_sell_char_bond_layer')) return false;
+  if (keys.has('skill_drop_hp_to_low_gain_coin') || keys.has('skill_sell_char_bond_layer')
+    || keys.has('skill_assimilate_char_bond')) return false;
   if (keys.has('skill_next_equip_buy_discount') && ps.funds < view.currentCost + 1) return false;
   let target = view.targets[0];
   if (view.targetType === 'COMMON_CHESS') {

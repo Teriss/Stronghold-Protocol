@@ -165,6 +165,7 @@ export class PlayerState {
     this.commandMarks = [];
     this.commandDrafts = [];
     this.commandDiscounts = [];
+    this.commandSoldHistory = [];
     this.funds = 0;
     this.pendingFunds = 0;
     this.ready = false;

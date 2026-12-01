@@ -1,5 +1,8 @@
 // Battle marks of 规程 指令. Targets arrive in the server's PlayerBattleInput; no automatic column selection.
-import { buffsOf, bodyInRangeTile, fxOn, isOp, onField } from '../support/index.js';
+import {
+  buffsOf, bodyInRangeTile, fxOn, isOp, onField, num,
+  alliesAround, N4, directMods, passiveBuff, activeBondIds, unitBonds, playerOps,
+} from '../support/index.js';
 import { roundHalfEven } from '../../detmath.js';
 import { addShieldLayer, reviveNow } from '../items/battle.js';
 
@@ -62,6 +65,85 @@ const MARKS = {
       reserve.deferDeploy = false;
       battle.redeploy(reserve, { free: true });
     }, { priority: -100 });
+  },
+  custom_band_theresis_blade(battle, ps, mark, p) {
+    const unit = ps.units.find(u => u.uid === mark.uid && isOp(u));
+    if (!unit) return;
+    const baseAtk = num(p.atk, 0.4);
+    const soloAtk = num(p.solo_atk, 0);
+    const baseTrue = num(p.true_atk_scale, 0.35);
+    const soloTrue = num(p.solo_true_atk_scale, 0);
+    const drainPct = num(p.drain_pct, 0.03);
+    const execPct = num(p.execute_hp_pct, 0.15);
+    const killHealPct = num(p.solo_kill_heal_pct, 0);
+    const killSp = num(p.solo_kill_sp, 0);
+    const key = `command:theresis:${mark.id}`;
+    const isIsolated = () => soloAtk > 0 && onField(unit)
+      && alliesAround(battle, unit, N4).filter(a => isOp(a) && a.ownerId === ps.playerId).length === 0;
+    const refreshAtk = () => {
+      if (!onField(unit) || !unit.alive) return;
+      const atk = isIsolated() ? soloAtk : baseAtk;
+      battle.addBuff(unit, { key, mods: directMods({ atk }), refresh: 'replace', persist: true });
+    };
+    battle.on('battleStart', refreshAtk);
+    battle.on('deploy', refreshAtk);
+    battle.on('death', refreshAtk);
+    if (drainPct > 0) {
+      battle.every(1, () => {
+        if (!onField(unit) || !unit.alive) return;
+        const amt = unit.s.maxHp * drainPct;
+        if (amt > 0) battle.dealHPLose({ source: unit, target: unit, amount: amt, type: 'true', tags: ['command:theresis:drain'] });
+      });
+    }
+    battle.on('damaged', c => {
+      const dmg = c.dmg;
+      if (c.source !== unit || !c.target || c.target.side !== 'enemy' || !c.target.alive || !dmg) return;
+      const tags = Array.isArray(dmg.tags) ? dmg.tags : [];
+      if (tags.includes('command:theresis') || tags.includes('addition') || tags.includes('dot') || tags.includes('periodic')
+        || dmg.type === 'element' || dmg.type === 'elemental') return;
+      const isolated = isIsolated();
+      const scale = isolated && soloTrue > 0 ? soloTrue : baseTrue;
+      if (scale > 0 && unit.s.atk > 0) {
+        battle.dealDamage({ source: unit, target: c.target, amount: unit.s.atk * scale, type: 'true', tags: ['addition', 'command:theresis'] });
+      }
+      if (execPct > 0 && c.target.alive && !c.target.isBoss && c.target.def?.rank !== 'BOSS'
+        && c.target.hp > 0 && c.target.hp < c.target.s.maxHp * execPct) {
+        battle.dealDamage({ source: unit, target: c.target, amount: c.target.hp + 99999, type: 'true', tags: ['addition', 'command:theresis', 'execute'] });
+      }
+    });
+    if (killHealPct > 0 || killSp > 0) {
+      battle.on('death', c => {
+        if (c.unit?.side !== 'enemy' || c.killer !== unit || !onField(unit) || !unit.alive || !isIsolated()) return;
+        if (killHealPct > 0) battle.heal({ source: unit, target: unit, amount: unit.s.maxHp * killHealPct });
+        if (killSp > 0 && unit.skill && !unit.skill.noSkill && unit.skill.kind !== 'passive') unit.skill.gainSp(killSp, 'command');
+      });
+    }
+  },
+  custom_band_amiya_assimilate(battle, ps, mark, p) {
+    const coreActive = new Set(activeBondIds(battle, ps.playerId).filter(id => battle.data.raw.bonds?.[id]?.isCore));
+    if (!coreActive.size) return;
+    const atk = num(p.atk, 0.15);
+    const truePct = num(p.true_pct, 0.15);
+    const beneficiaries = new Set();
+    for (const u of playerOps(battle, ps.playerId)) {
+      if (!unitBonds(u).some(id => coreActive.has(id))) continue;
+      beneficiaries.add(u);
+      if (atk > 0) passiveBuff(battle, u, `command:amiya:assimilate:${mark.id}`, directMods({ atk }));
+    }
+    if (!beneficiaries.size || !(truePct > 0)) return;
+    battle.on('hit', c => {
+      const s = c.source;
+      const dmg = c.dmg;
+      if (!s || !beneficiaries.has(s) || !c.target || c.target.side !== 'enemy' || !dmg || !(dmg.amount > 0)) return;
+      if (dmg.type !== 'phys' && dmg.type !== 'arts') return;
+      const tags = Array.isArray(dmg.tags) ? dmg.tags : [];
+      if (tags.includes('command:amiya') || tags.includes('addition')) return;
+      const split = dmg.amount * truePct;
+      dmg.amount *= (1 - truePct);
+      if (split > 0) {
+        battle.dealDamage({ source: s, credit: c.credit, target: c.target, amount: split, type: 'true', tags: ['addition', 'command:amiya'] });
+      }
+    }, { priority: 4 });
   },
 };
 

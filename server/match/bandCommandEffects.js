@@ -149,6 +149,45 @@ export function commandPlan(ps, skill, target, ctx) {
         for (let i = 0; i < p.count; i++) { const id = ctx.rollChess({ bond: p.bond, maxTier: ps.shop.level }); if (id) ids.push(id); }
         return ids.length ? { apply: () => { for (const id of ids) ps.acquireChess(id, { source: 'command' }); } } : null;
       }
+      case 'skill_recall_sold_char_offer': {
+        const charges = ps.counters['command:theresia:charges'] || 0;
+        if (charges < 1) return null;
+        const eligible = (ps.commandSoldHistory || []).filter(id => {
+          const c = ps.gd.chess(id);
+          return c && ps.gd.tierOf(id) <= ps.shop.level && !ps.m.chessExcluded(c);
+        });
+        if (!eligible.length) return null;
+        const maxSlots = ps.gd.shopSlots(ps.shop.level).chess;
+        const picks = ctx.rng.shuffle(eligible).slice(0, maxSlots);
+        const label = ps.gd.band(ps.bandId)?.effectName || '巴别塔的回响';
+        return picks.length ? {
+          apply: () => {
+            ps.counters['command:theresia:charges'] = Math.max(0, (ps.counters['command:theresia:charges'] || 0) - 1);
+            ctx.offerChess(picks, { source: 'command:theresia', label });
+          },
+        } : null;
+      }
+      case 'skill_assimilate_char_bond': {
+        const firstBond = ps.gd.chess(piece.id)?.bonds?.[0];
+        if (!firstBond || !ps.gd.bond(firstBond) || ps.gd.modeInactiveBonds?.has(firstBond)) return null;
+        const maxUses = Math.max(1, Math.trunc(Number(p.max_uses) || 2));
+        if ((ps.counters['command:amiya:assimilated'] || 0) >= maxUses) return null;
+        const opName = ps.gd.chess(piece.id)?.name || piece.id;
+        const bondName = ps.gd.bond(firstBond)?.name || firstBond;
+        return {
+          apply: () => {
+            ctx.destroyPiece(piece.uid);
+            ps.bondCountBonus[firstBond] = (ps.bondCountBonus[firstBond] || 0) + 1;
+            const count = (ps.counters['command:amiya:assimilated'] = (ps.counters['command:amiya:assimilated'] || 0) + 1);
+            if (count >= maxUses && p.tag && !(ps.commandMarks || []).some(m => m.tag === p.tag && m.persistent)) {
+              mark(ps, { tag: p.tag, persistent: true });
+            }
+            ctx.toast(msg('【万物归源】同化了{name}，【{bond}】激活人数永久+1（{n}/{max}）', {
+              name: dn(opName), bond: dn(bondName), n: count, max: maxUses,
+            }), 'info');
+          },
+        };
+      }
       default: break; // paired passive / cost modifiers are handled by the state machine and hooks below
     }
   }
@@ -253,6 +292,24 @@ export const commandPassive = {
     }
   },
   onSold(ps, s, ctx, ev) {
+    if (ev.piece?.kind === 'chess') {
+      const baseId = ps.gd.baseIdOf(ev.piece.id);
+      if (baseId) {
+        const hist = (ps.commandSoldHistory ||= []);
+        if (!hist.includes(baseId)) hist.push(baseId);
+      }
+      for (const p of buffs(s, 'skill_recall_sold_char_offer')) {
+        const need = Math.max(1, Math.trunc(Number(p.sell_per_charge) || 4));
+        ps.counters['command:theresia:sold'] = (ps.counters['command:theresia:sold'] || 0) + 1;
+        while (ps.counters['command:theresia:sold'] >= need) {
+          ps.counters['command:theresia:sold'] -= need;
+          ps.counters['command:theresia:charges'] = (ps.counters['command:theresia:charges'] || 0) + 1;
+          ctx.toast(msg('【巴别塔的回响】已积蓄1次重现次数（当前储存：{n}次）', {
+            n: ps.counters['command:theresia:charges'],
+          }), 'info');
+        }
+      }
+    }
     for (const p of buffs(s, 'sell_char_swap_shop_char')) {
       if (ps.gd.isGolden(ev.piece.id) || roundCount(ps, 'swap') > 0) continue;
       const slots = ctx.rng.shuffle(slotsOf(ps)).slice(0, p.count);

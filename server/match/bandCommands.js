@@ -115,6 +115,10 @@ export function commandTargets(ps, skill = commandSkill(ps)) {
           .filter(id => ps.bonds[id]?.active && !(ps.gd.regulationLayers && ps.gd.bond(id)?.noStack));
         if (!active.length) return false;
       }
+      if (has('skill_assimilate_char_bond')) {
+        const first = ps.gd.chess(p.id)?.bonds?.[0];
+        if (!first || !ps.gd.bond(first) || ps.gd.modeInactiveBonds?.has(first)) return false;
+      }
       return true;
     }).map(p => ({ uid: p.uid }));
   }
@@ -147,8 +151,23 @@ export function commandView(ps) {
   if (!s) return null;
   const state = ps.command.records[s.effectId];
   const used = state.round === ps.m.round ? state.used : 0;
-  const usesLeft = s.availType === 'ALL_LIMIT' ? Math.max(0, s.availCount - state.totalUsed)
+  let usesLeft = s.availType === 'ALL_LIMIT' ? Math.max(0, s.availCount - state.totalUsed)
     : s.availType === 'ROUND_RESET' ? Math.max(0, s.availCount - used) : null;
+  const recallBuff = (s.buffs || []).find(b => b.key === 'skill_recall_sold_char_offer');
+  if (recallBuff) {
+    const charges = ps.counters['command:theresia:charges'] || 0;
+    const hasEligible = (ps.commandSoldHistory || []).some(id => {
+      const c = ps.gd.chess(id);
+      return c && ps.gd.tierOf(id) <= ps.shop.level && !ps.m.chessExcluded(c);
+    });
+    const roundLeft = usesLeft == null ? charges : usesLeft;
+    usesLeft = hasEligible ? Math.min(roundLeft, charges) : 0;
+  }
+  const assimBuff = (s.buffs || []).find(b => b.key === 'skill_assimilate_char_bond');
+  if (assimBuff) {
+    const maxUses = Number(paramsOf(assimBuff).max_uses) || 0;
+    if (maxUses > 0) usesLeft = Math.max(0, maxUses - state.totalUsed);
+  }
   const cooldown = Math.max(0, state.readyRound - ps.m.round);
   // [ASSUMED] A queued special-recruit/reward offer is the local special-recruit state. It ends with the offer: picked,
   // or lapsed at the end of the prep it could be picked in (PlayerState.lapseOffers, §37.339) — so the lock never
@@ -157,7 +176,7 @@ export function commandView(ps) {
   // covers a merge promotion reward too, and no official source says whether it should.
   const specialRecruit = s.unusableAtSpecialRecruit && ps.offers.length > 0;
   const reason = s.type === 'NONE' ? 'locked' : s.type !== 'ACTIVE' ? 'passive'
-    : cooldown ? 'cooldown' : usesLeft === 0 ? 'exhausted' : specialRecruit ? 'specialRecruit'
+    : usesLeft === 0 ? 'exhausted' : cooldown ? 'cooldown' : specialRecruit ? 'specialRecruit'
     : ps.funds < state.currentCost ? 'funds' : null;
   const band = Object.values(ps.gd.raw.bands).find(b => b.skills?.some(row => row.effectId === s.effectId));
   return {
