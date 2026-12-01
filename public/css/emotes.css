@@ -41,7 +41,7 @@
 }
 .ewheel__btn.has-sprite:hover:not(:disabled), .ewheel__btn.has-sprite.is-on { color: #fff; filter: brightness(1.18); border: 0; }
 .ewheel__btn.has-sprite:disabled { opacity: 1; color: rgba(242, 242, 242, .45); }
-.ewheel__btn.is-cooling { cursor: default; }
+.ewheel__btn.is-cooling { cursor: var(--sp-cursor-default, default); }
 .ewheel__label { white-space: nowrap; }
 
 /* The combined controls use the HUD's flex layout when there is a battlefield. */
@@ -57,7 +57,9 @@
 
 /* ---- panel: one page per theme ----------------------------------------------------------------------------- */
 /* emoji_bkg is 313×231 with a soft shadow margin; its opaque plate spans x 15–297, y 13–212. The cells, the pager
-   and the CSS fallback plate all use that geometry. */
+   and the CSS fallback plate all use that geometry. The open panel stacks above the team panel's 同盟盟约速查 strip
+   (.team__fly, z-index 6 in the same HUD layer): on a 640×360 phone the strip runs down over the panel's top row and
+   took the taps on its middle emote. */
 .ewheel__panel {
   position: absolute; left: -.15rem; bottom: calc(100% + .02rem); z-index: 30;
   width: 3.13rem; height: 2.31rem; padding: 0; box-sizing: border-box;
@@ -95,7 +97,7 @@
 .ewheel__panel.has-cell .ewheel__item:hover:not(:disabled) { background-color: transparent; filter: brightness(1.35); }
 .ewheel__item:active:not(:disabled) { transform: scale(.9); }
 .ewheel__item:focus-visible { outline: 2px solid var(--mint-500); outline-offset: 1px; }
-.ewheel__item:disabled { opacity: .45; cursor: default; }
+.ewheel__item:disabled { opacity: .45; cursor: var(--sp-cursor-default, default); }
 
 /* pager: ‹ dots › in the strip under the cells (scales cleanly from 6 official pages to 6 + custom packs) */
 .ewheel__pager {
@@ -120,7 +122,7 @@
 }
 .ewheel__nav .icon { width: .18rem; height: .18rem; }
 .ewheel__nav:hover:not(:disabled) { color: #fff; }
-.ewheel__nav:disabled { opacity: .18; cursor: default; }
+.ewheel__nav:disabled { opacity: .18; cursor: var(--sp-cursor-default, default); }
 
 /* The tabs sit above the sprite instead of covering the first row of emotes. */
 .ewheel__tabs { position: absolute; bottom: 100%; left: .15rem; display: flex; gap: .04rem; }

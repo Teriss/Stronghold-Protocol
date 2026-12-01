@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { CHAT_MAX_CHARS, chatText } from '../../../shared/chat.js';
 import { html } from './components.js';
 import { EmoteWheel } from './emotes.js';

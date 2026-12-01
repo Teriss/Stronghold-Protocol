@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server/index.js';
 import { Match } from '../server/match/Match.js';
+import { MAX_SEATS } from '../shared/constants.js';
 import { LEGACY_BOT } from '../server/match/botStrategyContract.js';
 import { TestClient } from './helpers/wsClient.js';
 
@@ -92,7 +93,7 @@ test('invalid SP_BOT_STRATEGY_SEATS rejects startup before data loading or liste
   const previous = process.env.SP_BOT_STRATEGY_SEATS;
   t.after(() => { if (previous == null) delete process.env.SP_BOT_STRATEGY_SEATS; else process.env.SP_BOT_STRATEGY_SEATS = previous; });
   for (const [value, reason] of [['1:legcay', /seat 1: Unknown bot strategy: legcay; available: legacy/],
-    ['4:legacy', /seat must be 0\.\.3, got "4"/], ['1:legacy,1:ioleta', /seat 1 is listed twice/]]) {
+    [`${MAX_SEATS}:legacy`, new RegExp(`seat must be 0\\.\\.${MAX_SEATS - 1}, got "${MAX_SEATS}"`)], ['1:legacy,1:ioleta', /seat 1 is listed twice/]]) {
     process.env.SP_BOT_STRATEGY_SEATS = value;
     await assert.rejects(startServer({ port: 0, quiet: true, dataDir: 'missing-bot-strategy-test-data' }), (error) => {
       assert.match(error.message, /Invalid SP_BOT_STRATEGY_SEATS/);

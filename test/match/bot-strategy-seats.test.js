@@ -1,3 +1,4 @@
+import { MAX_SEATS } from '../../shared/constants.js';
 // #816 P1: per-seat strategy overrides (SP_BOT_STRATEGY_SEATS / opts.botStrategySeats). The default match keeps
 // one strategy object for every seat; a seat override changes only that seat's hooks.
 import { test } from 'node:test';
@@ -20,6 +21,9 @@ const journalLog = (entries) => ({ info(line) {
   if (line.startsWith('[test-input ')) entries.push(JSON.parse(line.slice(line.indexOf(']') + 2)));
 } });
 
+const invalidSeat = new RegExp(`seat must be 0\\.\\.${MAX_SEATS - 1}`);
+const tooManySeats = new RegExp(`at most ${MAX_SEATS} seats`);
+
 test('the seat list parses seat:id entries and rejects malformed ones', () => {
   assert.deepEqual(getBotStrategySeats(undefined), {});
   assert.deepEqual(getBotStrategySeats(''), {});
@@ -29,10 +33,10 @@ test('the seat list parses seat:id entries and rejects malformed ones', () => {
   assert.equal(seats[3], getBotStrategy('adaptive'));
   assert.ok(Object.isFrozen(seats));
   assert.equal(getBotStrategySeats({ 0: 'legacy' })[0], LEGACY_BOT);
-  for (const [text, error] of [['4:legacy', /seat must be 0\.\.3, got "4"/], ['-1:legacy', /seat must be 0\.\.3/],
-    ['a:legacy', /seat must be 0\.\.3/], ['1.5:legacy', /seat must be 0\.\.3/], ['1', /expected seat:id/],
+  for (const [text, error] of [[`${MAX_SEATS}:legacy`, invalidSeat], ['-1:legacy', invalidSeat],
+    ['a:legacy', invalidSeat], ['1.5:legacy', invalidSeat], ['1', /expected seat:id/],
     ['1:legacy,', /expected seat:id/], ['1:', /seat 1 needs a strategy id/], ['1:legacy,1:ioleta', /seat 1 is listed twice/],
-    ['2:legcay', /seat 2: Unknown bot strategy: legcay; available: legacy/], ['0:legacy,1:legacy,2:legacy,3:legacy,0:legacy', /at most 4 seats/],
+    ['2:legcay', /seat 2: Unknown bot strategy: legcay; available: legacy/], [Array.from({ length: MAX_SEATS + 1 }, (_, i) => `${i % MAX_SEATS}:legacy`).join(','), tooManySeats],
     [{ 1: '' }, /seat 1 needs a strategy id/], [{ 1: null }, /seat 1 needs a strategy id/], [['legacy'], /seat:id list or/], [42, /seat:id list or/]]) {
     assert.throws(() => getBotStrategySeats(text), error, String(text));
   }

@@ -442,9 +442,9 @@ test('regulation endless continues the late enemy pressure in the same short fig
       m.completeCycle({ victory: true, reason: 'victory' });
       const [ps] = m.order;
       assert.equal(m.voteEndless(ps, 1, true).ok, true);
-      assert.equal(m.gd.income(1), 12);
-      assert.equal(m.gd.income(3), 12);
-      assert.equal(m.gd.income(m.gd.bossRound), 12);
+      assert.equal(m.gd.income(1), 11);
+      assert.equal(m.gd.income(3), 11);
+      assert.equal(m.gd.income(m.gd.bossRound), 11);
       assert.notEqual(m.stageId, setup.stageId);
       assert.equal(m.wave.templateId, original.templateId);
       assert.equal(m.wave.timeLimit, original.timeLimit);
@@ -455,8 +455,10 @@ test('regulation endless continues the late enemy pressure in the same short fig
       const scale = m.gd.enemyScale(1);
       const base = m.gd.baseEnemyScale(1);
       assert.equal(scale.speedMul, base.speedMul);
+      assert.equal(scale.aspdAdd, base.aspdAdd);
+      assert.equal(scale.roundEnemyExcludeEffect, base.roundEnemyExcludeEffect);
       if (difficulty === 'ABYSS') {
-        assert.equal(scale.hpMul.toFixed(2), '11.90');
+        assert.equal(scale.hpMul.toFixed(2), '14.33');
         const late = m.gd.baseEnemyScale(m.gd.bossRound - 1);
         assert.ok(Math.abs(scale.hpMul / scale.supplyHpMul - late.hpMul * 1.4 / late.supplyHpMul) < 1e-9);
       }
