@@ -740,7 +740,7 @@ function TestScene() {
     const onDown = e => {
       const L = live.current;
       if (L.configUid != null || L.layerEditor) return;
-      if (L.bondOpen && !e.target?.closest?.('.bpop, .bslot, .dpanel__bchip')) setBondOpen(null);
+      if (L.bondOpen && !e.target?.closest?.('.bpop, .bslot, .dbond')) setBondOpen(null);
       if (L.detail && !e.target?.closest?.('.dpanel, .uframe, .ts-field, .ts-pick, .bpop')) setDetail(null);
       if (L.sel && !e.target?.closest?.('.uframe, .ts-field, .dpanel')) setSel(null);
     };
@@ -1314,7 +1314,7 @@ function TestScene() {
             onConfigure=${!run && inspectedPiece ? p => { setBondOpen(null); setConfigUid(p.uid); audio.sfx('click', { volume: 0.4 }); } : null}
             onBond=${id => openBond(id, 'detail')}
             onUnequip=${!run && resolved.piece?.kind === 'chess' ? itemUid => edit({ type: 'unequip', uid: resolved.piece.uid, itemUid }) : null} />` : null}
-          ${ufShown && ufActions ? html`<${Underframe} key=${sel.uid} view=${view} uid=${sel.uid}
+          ${ufShown && ufActions && !bondOpen ? html`<${Underframe} key=${sel.uid} view=${view} uid=${sel.uid}
             row=${ufTile.row} col=${ufTile.col} actions=${ufActions} name=${ufName}
             onRetreat=${() => { if (edit({ type: 'retreat', uid: sel.uid })) { setSel(null); setDetail(d => (d?.kind === 'piece' && d.uid === sel.uid ? null : d)); } }}
             onDestroy=${() => edit({ type: 'remove', uid: sel.uid })} />` : null}

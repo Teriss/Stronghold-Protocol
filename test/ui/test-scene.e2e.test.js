@@ -236,6 +236,51 @@ test('public test scene enters from the lobby, mirrors real-game prep/combat, su
     }
   });
 
+test('test-scene bonds use the match styles and the detail chip toggles the popup',
+  { skip: !ENABLED && 'set SP_E2E=1 (Chrome)', timeout: 60000 }, async () => {
+    const server = await startRealServer();
+    const puppeteer = (await import('puppeteer-core')).default;
+    const client = new Client(puppeteer, server.base, 'test-scene bonds', { w: 1280, h: 850, prefix: 'test-scene-bonds' });
+    try {
+      await client.open();
+      const { page } = client;
+      await page.goto(`${server.base}/test-scene.html?render=fallback`);
+      await page.waitForSelector(`${EDITOR} .ff-tile`);
+      await page.select(VERSION, 'act2autochess');
+      const tile = '.ff-tile[data-row="10"][data-col="4"]';
+      await page.waitForSelector(`${EDITOR} ${tile}`);
+      await page.click(`.ts-pick[data-record="${chess}"]`);
+      const hand = `.ff-piece[data-area="hand"][data-piece="${chess}"]`;
+      await page.waitForSelector(hand);
+      await dragEl(page, hand, tile);
+      await commitWheel(page);
+      const strip = '[data-testid="test-scene-bonds"] .bstrip';
+      await page.waitForSelector(`${strip} .bslot`);
+      assert.equal(await page.$eval(strip, el => getComputedStyle(el).display), 'flex');
+
+      await page.click(`.ff-piece[data-area="board"][data-piece="${chess}"]`);
+      const chip = '.dpanel--chess .dbond';
+      await page.waitForSelector(chip, { visible: true });
+      assert.ok(await page.$eval(`${chip} .dbond__icon`, el => {
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        return el.getBoundingClientRect().width <= rem * 0.3;
+      }), 'the detail chip constrains the icon to the shared glyph size');
+      await page.waitForSelector('.uframe__btn--destroy', { visible: true });
+      await page.click(chip);
+      await page.waitForSelector('.bpop .bpop__members', { visible: true });
+      assert.equal(await page.$eval('.bpop', el => getComputedStyle(el).position), 'absolute');
+      assert.equal(await page.$eval('.bpop__members', el => getComputedStyle(el).display), 'grid');
+      await page.waitForSelector('.uframe__btn--destroy', { hidden: true });
+      await client.shot('bond-popup');
+      await page.click(chip);
+      await page.waitForSelector('.bpop', { hidden: true });
+      await page.waitForSelector('.uframe__btn--destroy', { visible: true });
+    } finally {
+      await client.close();
+      await server.stop();
+    }
+  });
+
 test('a test scene with missing data can retry in place and runs simplified rendering without art assets',
   { skip: !ENABLED && 'set SP_E2E=1 (Chrome)', timeout: 60000 }, async () => {
     const server = await startRealServer();
