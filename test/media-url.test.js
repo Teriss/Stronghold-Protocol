@@ -2,11 +2,25 @@
 // stop hijacking BGM playback with a "下载文件信息" dialog. See public/js/media.js for the full rationale.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaUrl } from '../public/js/media.js';
+import { fetchSceneMesh, mediaUrl } from '../public/js/media.js';
 // 前缀与扩展名列表只有一份（客户端和服务端都从这里取），所以断言也直接盯住这一份。
 import { MEDIA_PREFIX, AUDIO_EXTS } from '../shared/media.js';
 
 const ORIGIN = 'http://127.0.0.1:3000';
+
+test('scene mesh falls back to its original URL on a static host', async () => {
+  const original = '/assets/local/scene/stage_a/scene1.bin?v=2';
+  const alias = '/assets/local/scene/stage_a/scene1-mesh?v=2';
+  for (const missing of [new Response(null, { status: 404 }), new Response('<html>', { headers: { 'Content-Type': 'text/html' } })]) {
+    const requests = [];
+    const response = await fetchSceneMesh(async (url) => {
+      requests.push(url);
+      return url === alias ? missing : new Response('mesh');
+    }, original, {});
+    assert.equal(await response.text(), 'mesh');
+    assert.deepEqual(requests, [alias, original]);
+  }
+});
 
 describe('mediaUrl: 音频地址去掉扩展名（躲开下载器嗅探）', () => {
   test('把 /assets/audio/**.mp3 改写成 /media/**', () => {

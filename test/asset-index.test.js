@@ -241,6 +241,8 @@ describe('content-hashed URLs through a real server', () => {
     dir = tree({
       'secret.txt': 'TOP-SECRET-CONTENT',
       'public/index.html': '<p>hi</p>', 'public/assets/char/a.png': png, 'public/assets/audio/bgm/lobby.mp3': mp3,
+      'public/assets/local/scene/stage_a/scene.bin': 'mesh-main',
+      'public/assets/local/scene/stage_a/scene1.bin': 'mesh-part',
       'public/assets/spine/x/x.skel': skel, 'public/assets/spine/x/x.atlas': atlas, 'public/assets/spine/x/x.png': page,
       'public/assets/spine/x/tiles.json': '{"t":1}', 'public/fonts/f.woff2': randomBytes(500), 'public/fonts/fonts.css': '@font-face{}',
       'data/assets.json': manifestText, 'data/config.json': '{}', 'shared/x.js': 'export const y = 2;',
@@ -255,6 +257,19 @@ describe('content-hashed URLs through a real server', () => {
   });
 
   const view = async () => JSON.parse((await get(srv.port, '/data/assets.json')).body);
+
+  test('extensionless scene mesh URLs serve the same bytes with the same content hash', async () => {
+    const named = '/assets/local/scene/stage_a/scene';
+    const plain = await get(srv.port, named + '-mesh');
+    assert.equal(plain.status, 200);
+    assert.equal(plain.body.toString(), 'mesh-main');
+    const part = `/assets/~${sha16('mesh-part')}/local/scene/stage_a/scene1`;
+    const [alias, original] = await Promise.all([get(srv.port, part + '-mesh'), get(srv.port, part + '.bin')]);
+    assert.equal(alias.status, 200);
+    assert.equal(alias.headers['cache-control'], 'public, max-age=31536000, immutable');
+    assert.equal(alias.headers.etag, original.headers.etag);
+    assert.deepEqual(alias.body, original.body);
+  });
 
   test('/data/assets.json is served with hashed URLs (no-cache, its own ETag, 304, gzip, HEAD); the committed file stays as it was', async () => {
     const r = await get(srv.port, '/data/assets.json');

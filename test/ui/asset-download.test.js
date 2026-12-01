@@ -12,6 +12,22 @@ function fixture(assets, get, local = { groups: {} }, fx = null) {
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+test('scene predownloads fetch the extensionless address and store the original manifest key', async () => {
+  const mesh = '/assets/~1234567890abcdef/local/scene/stage_a/scene1';
+  const saved = [];
+  const queue = createAssetDownload({
+    fetch: fixture({ mesh: mesh + '.bin' }, async (url) => {
+      assert.equal(url, mesh + '-mesh');
+      return file();
+    }),
+    lookupImported: async () => new Set(),
+    openStore: async () => ({ put: async (url) => { saved.push(url); } }),
+  });
+  await queue.start();
+  assert.equal(queue.get().phase, 'complete');
+  assert.deepEqual(saved, [mesh + '.bin']);
+});
+
 test('all model pages/local scenes/fonts are deduplicated; audio matches the playback URL', () => {
   const urls = collectAssetUrls({ a: { skel: '/assets/~1234567890abcdef/model.skel', atlas: '/assets/model.atlas',
     textures: ['/assets/one.png', '/assets/two.png'] }, b: '/assets/one.png', audio: '/assets/~1234567890abcdef/audio/bgm/a.mp3',

@@ -4,7 +4,7 @@ import { collectAssetUrls } from './assetDownload.js';
 import { readServedManifests } from './assetPack.js';
 import { IMPORTED_ASSET_CACHE } from './assetCache.js';
 import { DOWNLOAD_VOICE_TREES } from './voiceDownloads.js';
-import { mediaUrl } from './media.js';
+import { mediaUrl, sceneMeshUrl } from './media.js';
 
 /** All non-voice files and one complete manifest-listed dub per voiced charId, independent of download choices. */
 export function resourceRequirements(assets, local = null, fx = null) {
@@ -22,8 +22,12 @@ export function resourceRequirements(assets, local = null, fx = null) {
   const nonVoice = collectAssetUrls({ ...assets, audio }, local, fx);
   if (!nonVoice.length || !operators.size) throw new Error('Incomplete resource manifest');
   const urls = [...new Set([...nonVoice, ...[...operators.values()].flatMap((dubs) => dubs.flatMap((dub) => dub.urls))])];
+  // Scene meshes may be in the HTTP cache under the extensionless URL, or imported under the manifest URL.
+  const aliases = new Map(urls.map((url) => {
+    const mesh = sceneMeshUrl(url);
+    return [url, mesh === url ? [url] : [url, mesh]];
+  }));
   // Audio loaded through the original asset fallback may exist under its extension-bearing URL instead.
-  const aliases = new Map(urls.map((url) => [url, [url]]));
   const walk = (value) => {
     if (typeof value === 'string') {
       const list = aliases.get(mediaUrl(value));

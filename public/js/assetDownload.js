@@ -3,7 +3,7 @@
 // (assetCache.js openDownloadStore, GitHub #725), which the worker answers from; elsewhere only the HTTP cache keeps it.
 // A URL already stored there — by a local import (assetPack.js) or an earlier download — is marked done and not
 // requested again.
-import { mediaUrl } from './media.js';
+import { fetchSceneMesh, mediaUrl } from './media.js';
 import { listImportedPaths, openDownloadStore } from './assetCache.js';
 import { DOWNLOAD_VOICE_TREES, downloadVoiceLanguages, voiceDownloadStore } from './voiceDownloads.js';
 
@@ -64,7 +64,7 @@ export function createAssetDownload({ fetch: doFetch = (...args) => globalThis.f
       if (controller.signal.aborted) cancel();
       const timer = setTimeout(cancel, timeoutMs);
       try {
-        const response = await doFetch(url, { signal: abort.signal, cache: json ? 'no-cache' : 'default' });
+        const response = await fetchSceneMesh(doFetch, url, { signal: abort.signal, cache: json ? 'no-cache' : 'default' });
         if (optional && response.status === 404) { await response.body?.cancel(); return null; }
         if (!response.ok || response.status === 206) {
           await response.body?.cancel();

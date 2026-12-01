@@ -15,8 +15,10 @@ const fixture = (get) => async (url, options) => url === '/data/assets.json' ? j
   : ['/data/local-assets.json', '/data/local-fx.json'].includes(url) ? new Response('', { status: 404 }) : get(url, options);
 
 test('completeness requires every non-voice file and a whole available dub for each voiced operator', () => {
-  const plan = resourceRequirements(manifest, { groups: { scene: { path: '/assets/local/scene.bin' } } });
-  assert.deepEqual(new Set(plan.nonVoice), new Set(['/assets/a.png', '/assets/a.skel', '/media/bgm/a', '/assets/local/scene.bin']));
+  const mesh = '/assets/local/scene/stage_a/scene.bin';
+  const plan = resourceRequirements(manifest, { groups: { scene: { path: mesh } } });
+  assert.deepEqual(new Set(plan.nonVoice), new Set(['/assets/a.png', '/assets/a.skel', '/media/bgm/a', mesh]));
+  assert.deepEqual(plan.aliases.get(mesh), [mesh, '/assets/local/scene/stage_a/scene-mesh']);
   const ready = new Map(plan.nonVoice.map((url) => [url, true]));
   // One line or mixing incomplete languages cannot pass the operator requirement.
   ready.set(`/media/voice/cn/${a}/select`, true);

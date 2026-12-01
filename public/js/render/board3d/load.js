@@ -16,6 +16,7 @@
 import { resolveUvTable } from './atlas.js';
 import { parseObj } from './obj.js';
 import { readSceneBuffer } from './sceneTransport.js';
+import { fetchSceneMesh } from '../../media.js';
 import { splitHashedPath } from '../../../../shared/assetPaths.js';
 
 export const THREE_URL = '/vendor/three.module.js';
@@ -312,7 +313,7 @@ async function fetchSceneFile(url, read) {
   // including the individual part of a split mesh. A missing file has to be installed on the host.
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await fetch(url, { cache });
+      const response = read === 'arrayBuffer' ? await fetchSceneMesh(fetch, url, { cache }) : await fetch(url, { cache });
       if (response.ok) return await response[read]();
       if (response.status < 500 || !response.status) return null;
       await response.body?.cancel();

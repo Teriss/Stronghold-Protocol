@@ -3,6 +3,8 @@
 const IMPORTED_ASSET_CACHE = 'sp-imported-assets-v1';
 const IMPORTED_ASSET_CACHE_PREFIX = 'sp-imported-assets-';
 const IMPORTED_ASSET_PATH = /^\/(?:assets|fonts|media)\/~[0-9a-f]{16}\//;
+// Keep in sync with shared/assetPaths.js. Packs and predownloads store the original mesh pathname.
+const SCENE_MESH_ALIAS = /^(\/assets\/(?:~[0-9a-f]{16}\/)?local\/scene\/[\w-]+\/scene\d*)-mesh$/;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -34,7 +36,7 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(IMPORTED_ASSET_CACHE);
     // The exact key: an import stores each URL without a query, so the path is the key. `ignoreSearch` would make
     // Chrome scan every entry — about 4 s per request once a whole pack (some 43,000 entries) is imported.
-    const hit = await cache.match(url.origin + url.pathname);
+    const hit = await cache.match(url.origin + url.pathname.replace(SCENE_MESH_ALIAS, '$1.bin'));
     if (hit) return hit;
     // Do not cache the network response. The browser's own HTTP cache still applies to this fetch.
     return fetch(request);

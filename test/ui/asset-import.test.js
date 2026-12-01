@@ -7,6 +7,7 @@ import { hash16 } from '../../server/http/assetIndex.js';
 import { rewriteManifest } from '../../server/http/assetViews.js';
 import { siteCsp, SIM_WORKER_CSP } from '../../server/http/csp.js';
 import { createAssetDownload } from '../../public/js/assetDownload.js';
+import { SCENE_MESH_ALIAS } from '../../shared/assetPaths.js';
 import {
   IMPORTED_ASSET_CACHE, IMPORTED_ASSET_CACHE_PREFIX, IMPORTED_ASSET_PATH, IMPORTED_INDEX_URL,
   addImportedPaths, askPersistStorage, countImportedFiles, importSupport, listImportedPaths, pruneImportedPaths, shouldServeImportedAsset,
@@ -515,6 +516,7 @@ test('the worker answers only hashed asset GET, and its copy matches the module'
   assert.ok(sw.includes(`const IMPORTED_ASSET_CACHE = '${IMPORTED_ASSET_CACHE}';`));
   assert.ok(sw.includes(`const IMPORTED_ASSET_CACHE_PREFIX = '${IMPORTED_ASSET_CACHE_PREFIX}';`));
   assert.ok(sw.includes(`const IMPORTED_ASSET_PATH = ${IMPORTED_ASSET_PATH};`));
+  assert.ok(sw.includes(`const SCENE_MESH_ALIAS = ${SCENE_MESH_ALIAS};`));
   assert.equal(sw.includes('.put('), false);
 
   const origin = 'http://127.0.0.1:9';
@@ -603,6 +605,12 @@ test('the worker answers only hashed asset GET, and its copy matches the module'
   let hitPromise = null;
   listeners.fetch({ request: hit, respondWith(p) { hitPromise = p; } });
   assert.equal(await (await hitPromise).text(), 'cached-bytes');
+  assert.equal(fetched.length, fetchedBeforeHit);
+  const mesh = `${origin}/assets/~0123456789abcdef/local/scene/stage_a/scene1`;
+  stored.set(mesh + '.bin', 'cached-mesh');
+  let meshPromise = null;
+  listeners.fetch({ request: new Request(mesh + '-mesh'), respondWith(p) { meshPromise = p; } });
+  assert.equal(await (await meshPromise).text(), 'cached-mesh');
   assert.equal(fetched.length, fetchedBeforeHit);
   const withQuery = new Request(`${origin}/assets/~0123456789abcdef/hit.png?x=1`);
   let queryPromise = null;

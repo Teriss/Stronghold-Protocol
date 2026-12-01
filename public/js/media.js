@@ -23,12 +23,34 @@
 // /media/ response is unusable (a 404, or a 200 that is not audio at all — some static hosts answer a missing
 // path with the SPA's index.html).
 import { MEDIA_PREFIX, AUDIO_EXTS } from '../../shared/media.js';
-import { splitHashedPath } from '../../shared/assetPaths.js';
+import { SCENE_MESH_ALIAS, splitHashedPath } from '../../shared/assetPaths.js';
 import { PLUGIN_AUDIO_EXTS } from '../../shared/plugins/manifest.js';
 
 const AUDIO_PATH = /^\/assets\/audio\/(.+)$/i;
 /** A cosmetic plugin's audio file: /p/<id>/<hash8>/<path>.<mp3 | ogg> (shared/plugins/visual.js pluginFileUrl). */
 const PLUGIN_AUDIO = /^\/p\/[a-z0-9][a-z0-9-]{1,31}\/[0-9a-f]{8}\/(.+)$/;
+
+/** Extensionless address for a local scene mesh. Other asset URLs are returned as-is. */
+export function sceneMeshUrl(url) {
+  const alias = url.replace(/\.bin(?=\?|$)/, '-mesh');
+  return alias !== url && SCENE_MESH_ALIAS.test(alias.split('?')[0]) ? alias : url;
+}
+
+/**
+ * Fetch a local scene mesh through its extensionless URL, with a fallback for plain static hosts.
+ * @param {typeof fetch} fetchFile
+ * @param {string} url
+ * @param {RequestInit} [options]
+ */
+export async function fetchSceneMesh(fetchFile, url, options) {
+  const alias = sceneMeshUrl(url);
+  if (alias === url) return fetchFile(url, options);
+  const response = await fetchFile(alias, options);
+  // A static host can answer the unknown path with its HTML index instead of a 404.
+  if (response.status !== 404 && !(response.ok && /text\/html/i.test(response.headers.get('content-type') || ''))) return response;
+  await response.body?.cancel();
+  return fetchFile(url, options);
+}
 
 /**
  * Rewrite an audio URL to its extension-less `/media/…` form.

@@ -19,6 +19,9 @@ export const HASH_SEGMENT_RE = /^~([0-9a-f]{16})$/;
 /** URL roots whose first segment may be a content hash. */
 export const HASHED_ROOTS = Object.freeze(['/assets/', '/fonts/', '/media/']);
 
+/** Local scene mesh URL without a download-manager-triggering extension. The classic worker mirrors this pattern. */
+export const SCENE_MESH_ALIAS = /^(\/assets\/(?:~[0-9a-f]{16}\/)?local\/scene\/[\w-]+\/scene\d*)-mesh$/;
+
 /**
  * Split the content-hash segment off a URL path.
  * '/assets/~0123456789abcdef/x.png' → { hash: '0123456789abcdef', path: '/assets/x.png' }; any other path (no segment,
