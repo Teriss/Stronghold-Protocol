@@ -10,6 +10,7 @@ import { hasTraitFor } from '../operatorTraits.js';
 import { pieceDir, parseDir, mergeTile } from '../board.js';
 import { MAX_OFFER_SLOTS } from './common.js';
 import { onMerge } from '../botEmotes.js';
+import { prefersBannedReward } from '../bandCommands.js';
 
 /**
  * 精英化 keeps the sale price (the owner, 2026-11-14: 「精英化应该继承售价的」, DESIGN §37.209): the elite takes the highest
@@ -58,13 +59,13 @@ export class PlayerAcquire {
    * merges immediately when it completes a set, otherwise stows it (hand, overflow temp). Fires onGain (for the
    * elite when a merge happened, research 01 §7 "1+1+2"). Returns the owned piece (the elite after a merge) or null.
    * @param {string} chessId
-   * @param {{ source?: string, toTemp?: boolean, fromPool?: boolean, silent?: boolean }} [opts]
+   * @param {{ source?: string, toTemp?: boolean, fromPool?: boolean, silent?: boolean, allowBanned?: boolean }} [opts]
    */
-  acquireChess(chessId, { source = 'grant', toTemp = false, fromPool = true, silent = false } = {}) {
+  acquireChess(chessId, { source = 'grant', toTemp = false, fromPool = true, silent = false, allowBanned = false } = {}) {
     const rec = this.gd.chess(chessId);
     // a DIY slot is only ever this player's own 自选 piece: a slot it has not filled has no body (甄选干员) to gain
     // nothing is gained while solo 规程's core group can still change (the briefing: a switch rebuilds the pool)
-    if (!rec || (rec.isDiy && !rec.diyFor) || this.m.bondChoiceOpen?.() || this.m.chessExcluded(rec)) return null;
+    if (!rec || (rec.isDiy && !rec.diyFor) || this.m.bondChoiceOpen?.() || (!allowBanned && this.m.chessExcluded(rec))) return null;
     const base = this.gd.baseIdOf(chessId);
     const need = rec.isGolden ? this.gd.goldenCopies : 1;
     // the shared pool, or this player's stock of a slotted 自选 piece (player/diy.js poolOf)
@@ -230,17 +231,36 @@ export class PlayerAcquire {
     const t = Number.isInteger(tier) ? tier : Math.min(this.shop.level + ro.tierOffset, ro.maxTier);
     // an offer never shows one operator twice, whoever built the list (user playtest #6 item 19)
     let list = Array.isArray(ids) ? [...new Set(ids)].filter((id) => this.gd.chess(id) && !this.m.chessExcluded(this.gd.chess(id))) : null;
+    let allowBanned = false;
     if (!list) {
       list = [];
       const fresh = (id) => !list.includes(id);
+      const preferBanned = prefersBannedReward(this);
+      const bannedAll = preferBanned && Array.isArray(this.m.bannedChess) ? this.m.bannedChess : [];
       for (let i = 0; i < ro.count; i++) { // loop-cap: rewardOffer().count ≤ MAX_OFFER_SLOTS
         let id = null;
-        for (let tt = t; tt >= 1 && !id; tt--) id = this.m.pool.roll(this.m.rngShop, { tier: tt, filter: fresh, extra: this.diyStockEntries() });
+        for (let tt = t; tt >= 1 && !id; tt--) {
+          if (bannedAll.length) {
+            const cands = bannedAll.filter((cid) => fresh(cid) && this.gd.chess(cid) && this.gd.tierOf(cid) === tt);
+            if (cands.length) {
+              id = cands[this.m.rngShop.int(cands.length)];
+              allowBanned = true;
+            }
+          }
+          if (!id) id = this.m.pool.roll(this.m.rngShop, { tier: tt, filter: fresh, extra: this.diyStockEntries() });
+        }
         if (id) list.push(id);
       }
     }
     if (!list.length) return null;
-    const offer = { tier: t, source, label: typeof label === 'string' && label ? label : null, slots: list.slice(0, MAX_OFFER_SLOTS).map((id) => ({ kind: 'chess', id, price: ro.price, sold: false })), due: this._tempDueNow() };
+    const offer = {
+      tier: t,
+      source,
+      label: typeof label === 'string' && label ? label : null,
+      slots: list.slice(0, MAX_OFFER_SLOTS).map((id) => ({ kind: 'chess', id, price: ro.price, sold: false })),
+      due: this._tempDueNow(),
+      ...(allowBanned ? { allowBanned: true } : {}),
+    };
     if (Number.isInteger(picks) && picks > 1) offer.picks = Math.min(picks, offer.slots.length);
     this.offers.push(offer);
     this.dirty();

@@ -37,7 +37,7 @@ export class PlayerPrep {
       if (handFull) return fail(ERR.HAND_FULL);
     } else if (slot.kind === 'chess') {
       const rec = this.gd.chess(slot.id);
-      if (!rec || (rec.isDiy && !rec.diyFor) || this.m.chessExcluded(rec)) return fail(ERR.BAD_TARGET);
+      if (!rec || (rec.isDiy && !rec.diyFor) || (!offer.allowBanned && this.m.chessExcluded(rec))) return fail(ERR.BAD_TARGET);
       // Owner decision 2026-10-11 (#498): already displayed operator rewards survive stock exhaustion.
       // acquireChess records the deficit. Displayed item rewards do the same (acquireItem displayed).
       if (handFull) return fail(ERR.HAND_FULL);
@@ -67,7 +67,7 @@ export class PlayerPrep {
         }
         this.offers = this.offers.filter((pending) => pending.slots.length);
       }
-    } else this.acquireChess(slot.id, { source: 'reward' });
+    } else this.acquireChess(slot.id, { source: 'reward', allowBanned: !!offer.allowBanned });
     this._afterSpend(price, 'reward');
     this.recompute();
     return OK;

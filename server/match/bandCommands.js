@@ -48,6 +48,11 @@ export const keepsFunds = ps => ps.command
   ? !!commandSkill(ps)?.buffs.some(b => b.key === 'coin_carry_over')
   : ps.gd.leftoverKeptBands.includes(ps.bandId);
 
+export const prefersBannedReward = ps => {
+  const buffs = ps?.command ? (commandSkill(ps)?.buffs || []) : (ps?.gd?.band?.(ps.bandId)?.buffs || []);
+  return buffs.some(b => b.key === 'band_reward_prefer_banned_char');
+};
+
 function activate(ps, skill) {
   const c = ps.command;
   c.currentEffectId = skill.effectId;
