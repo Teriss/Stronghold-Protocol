@@ -169,7 +169,7 @@ export function commandPlan(ps, skill, target, ctx) {
       }
       case 'skill_assimilate_char_bond': {
         const firstBond = ps.gd.chess(piece.id)?.bonds?.[0];
-        if (!firstBond || !ps.gd.bond(firstBond) || ps.gd.modeInactiveBonds?.has(firstBond)) return null;
+        if (!firstBond || !ps.gd.bond(firstBond)) return null;
         const maxUses = Math.max(1, Math.trunc(Number(p.max_uses) || 2));
         if ((ps.counters['command:amiya:assimilated'] || 0) >= maxUses) return null;
         const opName = ps.gd.chess(piece.id)?.name || piece.id;

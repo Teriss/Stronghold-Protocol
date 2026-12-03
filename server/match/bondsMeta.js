@@ -16,10 +16,9 @@
 //   助力 (deputShip): tier 1 needs `thresholds[0]` distinct operators; the upper tiers count operators that differ
 //                    in name OR elite state (PRTS 修正).
 //   独行 (soloShip, count_threshold_downward): active iff 1 ≤ count ≤ maxCount (distinct 独行 operators).
-//   Bonds in the mode's static inactive list (FUNNY) never activate and are omitted from computeBonds (the battle
-//                    input never sees them); the views list the ones the player has members of as `off: true`
-//                    (offBondCounts → bondList: count only, never active, after the others) so the strip can say
-//                    本局禁用 (community reports 「投资人…不生效」 / 「…不会触发斯卡蒂与异德的突袭」, 0.1.3).
+//   `modeInactiveBonds` only excludes ineligible operators from the pool/shop/DIY (`pool.js` / `gamedata.js`
+//                    `bondsExclude`), not bond activation or effects: surviving multi-bond operators and
+//                    变形同构体 pairings still count toward and activate those bonds normally.
 // `tier` = number of thresholds reached (downward: 1 when active); `active = tier ≥ 1`.
 // Layers (`ps.layers[bondId]`) persist between rounds. Effects require activation.
 // 规程 excludes noStack layer balances; covenant retains hidden counts (research 02 §2.2).
@@ -137,7 +136,6 @@ export function computeBonds(gd, ps) {
   // first pass: raw counts
   const raw = {};
   for (const id of gd.bondIds) {
-    if (gd.modeInactiveBonds.has(id)) continue;
     raw[id] = rawCount(gd, id, mem, ps);
   }
   // 调和: +1 to core bonds with ≥ 1 real board member while it is active
@@ -163,25 +161,12 @@ export function computeBonds(gd, ps) {
 }
 
 /**
- * The bonds this mode never activates (the static inactive list — 标准模拟's 拉特兰 阿戈尔 卡西米尔 灵巧 奥术 奇迹 投资人 突袭
- * 独行 绝技) that the player has members of, counted like computeBonds would (投资人 / 奇迹 with the hand): { [bondId]:
- * { count, layers } }, null when the mode switches nothing off. Only the views use it (bondList `off`) — the strip shows
- * such a bond as a grey 本局禁用 disc instead of leaving the player to wonder why it does nothing (0.1.3).
- * @param {import('./gamedata.js').GameData} gd
- * @param {{ board: Map<string, any>, hand: Array<any>, layers: Record<string, number>, bondCountBonus?: Record<string, number> }} ps
- * @returns {Record<string, { count: number, layers: number }>|null}
+ * Legacy helper kept for compatibility: disabled bonds only exclude ineligible operators (`pool.js` / `gamedata.js`),
+ * not bond activation, so no bond is emitted as `off: true`.
+ * @returns {null}
  */
-export function offBondCounts(gd, ps) {
-  if (!gd.modeInactiveBonds || !gd.modeInactiveBonds.size) return null;
-  const mem = membership(gd, ps);
-  let out = null;
-  for (const id of gd.bondIds) {
-    if (!gd.modeInactiveBonds.has(id)) continue;
-    const count = rawCount(gd, id, mem, ps);
-    if (!(count > 0)) continue;
-    (out ??= {})[id] = { count, layers: layersIn(ps, id, gd) };
-  }
-  return out;
+export function offBondCounts() {
+  return null;
 }
 
 /**

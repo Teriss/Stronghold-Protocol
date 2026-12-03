@@ -75,8 +75,8 @@ describe('0.1.1 gaps: 变形同构体 pairings and 调和\'s +1 (mock harness, h
       await page.screenshot({ path: path.join(OUT, `fb1-gaps-morph-shop-${name}.png`) });
       const shop = await measure(page, '.dpanel__scroll', '.dmorph__row');
       assert.equal(shop.rows.length, 14, 'one line per bond');
-      assert.deepEqual(shop.rows.filter((r) => r.off).map((r) => r.bond), ['lateranoShip', 'egirShip', 'kazimierzShip', 'arcaneShip', 'raidShip'], '标准: 本局禁用');
-      assert.ok(shop.rows.filter((r) => r.off).every((r) => /本局禁用/.test(r.text)));
+      assert.deepEqual(shop.rows.filter((r) => r.off).map((r) => r.bond), [], '标准: pairings remain activatable');
+      assert.ok(shop.rows.every((r) => !/本局禁用/.test(r.text)));
       assert.match(shop.rows.find((r) => r.bond === 'victoriaShip').text, /^【维多利亚】维式重锤、战栗维式重锤、坚固维式重锤、加速维式重锤、灼燃维式重锤$/);
       assert.equal(shop.rows.filter((r) => r.worn).length, 0, 'no wearer: no highlight');
       assert.ok(shop.rows.every((r) => r.inside), 'every line inside the card');

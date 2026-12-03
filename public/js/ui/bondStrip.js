@@ -311,7 +311,7 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
   <header class=${cx('bpop__head', active && 'is-active')}>
     <div class="bpop__disc">
       <${BondDisc} name=${b.name} icon=${bondIconUrl(data.get('assets'), bondId)} tier=${tier}
-        members=${count} minCount=${th[0] ?? 0} active=${active} disabled=${modeOff || coreAbsent} phased=${phased} split=${true} showName=${false} />
+        members=${count} minCount=${th[0] ?? 0} active=${active} disabled=${modeOff || (!active && coreAbsent)} phased=${phased} split=${true} showName=${false} />
     </div>
     <div class="bpop__titles">
       ${owner ? html`<span class="bpop__owner"><${GIcon} name="eye" />${tParts('{owner} 的盟约', { owner: html`<b>${owner}</b>` })}</span>` : null}
@@ -334,7 +334,7 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
     </div>`}
   </header>
   <div class="bpop__body">
-  ${coreAbsent ? html`<p class="bpop__off" role="note">${briefingBondTip(b.name, 'off', 0, true)}</p>` : modeOff ? html`<p class="bpop__off" role="note">${t('本模式下该盟约不会激活（其干员仍可能因所属的其他盟约出现）')}</p>` : null}
+  ${coreAbsent ? html`<p class="bpop__off" role="note">${briefingBondTip(b.name, 'off', 0, true)}</p>` : null}
     <section class="bpop__sec">
       <${RichText} as="p" text=${formatBondEffect(b, total)} class="bpop__desc" />
     </section>

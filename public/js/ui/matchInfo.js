@@ -5,9 +5,8 @@
 //     players choose a strategy partly by the bonds and operators the match leaves them);
 //   * the data of the in-game 本局信息 tab (ui/enemyDrawer.js InfoTab, its own compact chips and avatars).
 // matchInfoModel (pure) derives everything from m.public and the static data: the two kinds of greyed bonds
-// (gameLogic disabledBondSets over config.modes[modeId].inactiveBondIds — the drawn set D "部分盟约所含干员阵容不完整",
-// still activatable through other bonds' operators or items, and the mode's static inactive bonds "本局禁用", e.g.
-// 标准模拟's 10), every bond in the briefing order (bondOrder, then identifier) split into 核心 / 附加, the banned
+// (gameLogic disabledBondSets over config.modes[modeId].inactiveBondIds — the drawn set D and the mode's static
+// inactive bonds, both "部分盟约所含干员阵容不完整", still activatable through other bonds' operators or items), every bond in the briefing order (bondOrder, then identifier) split into 核心 / 附加, the banned
 // operators (m.public bannedChess, known chess only) sorted by tier, the banned-member count per GREYED bond (gameLogic
 // bannedPerBond; a lit bond shows nobody banned, §37.396) and — from the viewer's own m.private — its slotted 自选 pieces
 // left out of the shop because all their bonds are off (gameLogic diyBannedPieces; 0.2.0). The blocks are hookless
@@ -44,7 +43,7 @@ const cx = (...p) => p.flat().filter(Boolean).join(' ');
  *   viewer's m.private (its 自选 pieces out of the shop, diyBanned) with diyData (`{ chess, backups }`: data.get('chess') /
  *   data.get('backups')) to name them
  * @returns {MatchInfoModel}
- *   stateOf: 'off' = the mode never activates the bond (本局禁用), 'drawn' = in the drawn set D (阵容不完整), null = normal;
+ *   stateOf: 'off' = in the mode's static inactive list, 'drawn' = in the drawn set D, null = normal (both 'off' and 'drawn' only exclude ineligible operators, not bond activation);
  *   banned: the banned chess ids the data knows, by tier (ties keep the server's order); perBond: greyed bondId → its
  *   banned members (a lit bond is not in it: no ring, count or list anywhere, §37.396)
  */
@@ -252,12 +251,11 @@ export function MatchBondGroups({ model, onPick, onBond, disabled = false, busy 
 }
 
 /**
- * The legend under the bond rows ("或本模式禁用" only when the mode switches bonds off; the count of a bond's members
- * that cannot appear is in its tooltip since §37.200).
+ * The legend under the bond rows (the count of a bond's members that cannot appear is in its tooltip since §37.200).
  * @param {{ model: MatchInfoModel }} props
  */
 export function MatchLegend({ model }) {
-  return html`<p class="brief-legend"><span class="brief-legend__off"></span>${t(model.regulation ? REGULATION_BOND_LEGEND : N_('灰色：部分盟约所含干员阵容不完整（仍可通过其他盟约的干员或装备激活）'))}${model.sets.off.size ? t('，或本模式禁用') : ''}</p>`;
+  return html`<p class="brief-legend"><span class="brief-legend__off"></span>${t(model.regulation ? REGULATION_BOND_LEGEND : N_('灰色：部分盟约所含干员阵容不完整（仍可通过其他盟约的干员或装备激活）'))}</p>`;
 }
 
 /**

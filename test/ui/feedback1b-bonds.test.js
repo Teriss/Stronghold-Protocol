@@ -54,7 +54,7 @@ test('modeOffBonds: 标准 (single and multi) switches off the 10 official inact
   assert.equal(modeOffBonds(null).size, 0);
 });
 
-test('a real 标准 match: 奥术 operators are buyable, three on the board never activate the bond — and the card chips say so', () => {
+test('a real 标准 match: surviving 奥术 operators are buyable, three on the board activate the bond normally', () => {
   const h = makeMatch({ mode: 'solo', difficulty: 'FUNNY', humans: 1, seed: 3 }).start();
   h.toPrep(1);
   const m = h.m, ps = h.ps('p_0');
@@ -64,63 +64,47 @@ test('a real 标准 match: 奥术 operators are buyable, three on the board neve
   const used = new Set();
   for (const id of members.slice(0, 3)) { const t = legalTileFor(m, ps, id, used); used.add(tileKey(t[0], t[1])); give(m, ps, id, 'board', t); }
   ps.recompute();
-  assert.equal(ps.bonds.arcaneShip, undefined, 'official: the mode never activates 奥术 — not in the battle state');
+  assert.deepEqual({ count: ps.bonds.arcaneShip.count, active: ps.bonds.arcaneShip.active, tier: ps.bonds.arcaneShip.tier },
+    { count: 3, active: true, tier: 2 }, 'mode-inactive bond still activates for surviving members');
   const priv = ps.privateView();
   const arc = priv.bonds.find((b) => b.bondId === 'arcaneShip');
-  assert.ok(arc && arc.off === true && arc.active === false && arc.tier === 0 && arc.count === 3, 'the view lists the members as a grey 本局禁用 disc');
-  assert.ok(priv.bonds.slice(priv.bonds.findIndex((b) => b.off)).every((b) => b.off), 'off entries come last');
-  const off = modeOffBonds(getMode(m.modeId));
-  // without the mode's off set the chip would read the new entry as an ordinary inactive bond (在场 3/2，未激活: the
-  // first threshold in a 盟约 period, §37.342)
-  const bare = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds }), 'arcaneShip');
-  assert.match(bare.props.title, /在场 3\/2，未激活/);
-  const chip = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds, off }), 'arcaneShip');
-  assert.ok(hasClass(chip, 'is-off') && !hasClass(chip, 'is-active'));
-  assert.equal(chip.props.title, '奥术：本局禁用（该盟约不会激活）');
-  assert.match(textOf(chip), /本局禁用/);
-  assert.ok(![...walk(chip)].some((v) => hasClass(v, 'dbond__count')), 'no member count');
-  // the operator's enabled bond (精准) keeps its normal chip
-  const preci = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds, off }), 'preciShip');
+  assert.ok(arc && !arc.off && arc.active === true && arc.tier === 2 && arc.count === 3, 'the view lists the live active bond');
+  assert.equal(priv.bonds.some((b) => b.off), false, 'no off entries in m.private');
+  const chip = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds }), 'arcaneShip');
+  assert.ok(hasClass(chip, 'is-active') && !hasClass(chip, 'is-off'));
+  assert.match(chip.props.title, /在场 3\/2.*已激活/);
+  assert.doesNotMatch(textOf(chip), /本局禁用/);
+  const preci = chipOf(BondChips({ bondIds: DATA.chess[members[0]].bonds, bonds: priv.bonds }), 'preciShip');
   assert.ok(!hasClass(preci, 'is-off'));
   m.dispose();
 });
 
-test('shop / reward card: a mode-disabled bond tag is struck through with the 本局禁用 title; others unchanged', () => {
+test('shop / reward card: surviving operators do not strike through mode-inactive bonds', () => {
   const id = 'chess_char_1_17_a'; // 深靛: 奥术 / 精准
   const slot = { kind: 'chess', id, price: 1, basePrice: 1 };
-  const tags = (offBonds) => [...walk(ChessCard({ slot, idx: 0, priv: { funds: 9, hand: [], board: [], temp: [] }, onBuy() {}, onDetail() {}, offBonds }))].filter((v) => hasClass(v, 'scard__bond'));
-  const on = tags(modeOffBonds(getMode('mode_single_funny')));
-  assert.equal(on.length, 2);
-  assert.ok(hasClass(on[0], 'is-off'), '奥术 struck');
-  assert.equal(on[0].props.title, '奥术：本局禁用（该盟约不会激活）');
-  assert.ok(!hasClass(on[1], 'is-off'), '精准 enabled');
-  assert.ok(tags(modeOffBonds(getMode('mode_single_normal'))).every((v) => !hasClass(v, 'is-off')), '险境: nothing off');
-  assert.ok(tags(null).every((v) => !hasClass(v, 'is-off')), 'no set: as before');
+  const tags = [...walk(ChessCard({ slot, idx: 0, priv: { funds: 9, hand: [], board: [], temp: [] }, onBuy() {}, onDetail() {} }))].filter((v) => hasClass(v, 'scard__bond'));
+  assert.equal(tags.length, 2);
+  assert.ok(tags.every((v) => !hasClass(v, 'is-off')));
 });
 
-test('bond popup: 本局禁用 instead of 未激活, a note, and no misleading member count or 当前效果 numbers', () => {
-  const pop = BondPopup({ bondId: 'arcaneShip', entry: null, priv: { board: [], hand: [] }, onClose() {}, off: true });
-  const text = textOf(pop);
-  assert.match(text, /本局禁用/);
-  assert.match(text, /本模式下该盟约不会激活/);
-  assert.doesNotMatch(text, /在场/);
-  // the 当前效果 block ("提升20% … 68%") would promise an effect the mode never gives; the bond text (盟约效果) stays
-  assert.doesNotMatch(text, /当前效果/);
-  assert.ok(![...walk(pop)].some((v) => hasClass(v, 'bpop__sec--now')), 'no current-effect section');
-  assert.ok([...walk(pop)].some(v => v.props?.class === 'bpop__desc'), 'the bond description remains');
+test('bond popup: never renders the obsolete 本模式下该盟约不会激活 note', () => {
+  const offPop = BondPopup({ bondId: 'arcaneShip', entry: null, priv: { board: [], hand: [] }, onClose() {}, off: true });
+  const offText = textOf(offPop);
+  assert.doesNotMatch(offText, /本模式下该盟约不会激活/);
+  assert.ok([...walk(offPop)].some(v => v.props?.class === 'bpop__desc'), 'the bond description remains');
   const plain = textOf(BondPopup({ bondId: 'arcaneShip', entry: null, priv: { board: [], hand: [] }, onClose() {} }));
   assert.match(plain, /未激活/);
   assert.match(plain, /在场/);
+  assert.doesNotMatch(plain, /本模式下该盟约不会激活/);
   assert.doesNotMatch(plain, /当前效果/, 'enabled bonds also omit the separate current-effect block');
   assert.doesNotMatch(plain, /盟约效果/, 'the description heading is omitted');
 });
 
-test('the game screen hands the mode-disabled set to the shop bar, the detail card and the bond popup', () => {
+test('the game screen does not mark live match bonds off with modeOffBonds', () => {
   const src = read('public/js/screens/game.js');
-  assert.match(src, /const offBonds = modeOffBonds\(getMode\(pub\?\.modeId\)\)/);
-  assert.match(src, /<\$\{ShopBar\}[\s\S]*?offBonds=\$\{offBonds\}/);
-  assert.match(src, /<\$\{DetailPanel\}[\s\S]*?offBonds=\$\{offBonds\}/);
-  assert.match(src, /<\$\{bondOpen\?\.from === 'info' \? MatchBondDialog : BondPopup\}[\s\S]*?off=\$\{offBonds\.has\(bondPop\.bondId\)\}/);
+  assert.doesNotMatch(src, /\bmodeOffBonds\b/);
+  assert.doesNotMatch(src, /offBonds=/);
+  assert.doesNotMatch(src, /off=\$\{offBonds\.has/);
 });
 
 test('the bond popup closes on outside presses, while its own region and toggle triggers handle themselves', () => {

@@ -530,7 +530,7 @@ not measurements of the official client.
 
 盟约栏支持「收起／展开盟约」（GitHub #142）：收起时隐藏完整列表并关闭由列表打开的浮层，让原图标区域的指针事件到达棋盘，只保留至少 44×44 CSS px 的恢复按钮。折叠状态在本局阶段变化、观看队友时保留；展开后仍按当前观看对象显示最新盟约。按钮支持 Enter / Space，聚焦按钮时 Space 不触发准备或暂停。
 
-A bond the mode never activates (标准: official `inactiveBondIdList`) reads 本局禁用 on shop / reward cards (struck through), detail chips and the popup — no 在场 count, no 当前效果 (§21.7); a strategy built around one carries a 本局禁用 tag and note in the strategy draft and stays selectable (bands.json `bondIds`, §21.26).
+A bond in the mode's static inactive list (`inactiveBondIdList`) only excludes ineligible operators from the pool, not bond activation or effects: surviving multi-bond members and 变形同构体 pairings still activate it normally, and the briefing / 本局信息 tooltip treats it like any incomplete bond (部分盟约所含干员阵容不完整, or the regulation core-absent note); a strategy built around one still carries a 本局禁用 tag and note in the strategy draft and stays selectable (bands.json `bondIds`, §21.26).
 
 Banned operators are shown under greyed bonds only (drawn or never activated). 规程 bans through the cores alone (§37.211: every core
 grey, whatever the add-ons), so in a co-op match nearly every lit add-on has banned members; the official briefing still marks no lit

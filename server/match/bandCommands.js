@@ -122,7 +122,7 @@ export function commandTargets(ps, skill = commandSkill(ps)) {
       }
       if (has('skill_assimilate_char_bond')) {
         const first = ps.gd.chess(p.id)?.bonds?.[0];
-        if (!first || !ps.gd.bond(first) || ps.gd.modeInactiveBonds?.has(first)) return false;
+        if (!first || !ps.gd.bond(first)) return false;
       }
       return true;
     }).map(p => ({ uid: p.uid }));

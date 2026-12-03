@@ -130,7 +130,7 @@ test('助力: upper tier counts operators differing in name OR elite state', () 
   assert.equal(s.deputShip.tier, 2, 'normal + elite count as different for the 3-member tier');
 });
 
-test('layers persist on every bond; Σ activated layers only counts active bonds; FUNNY inactive bonds omitted', () => {
+test('layers persist on every bond; Σ activated layers only counts active bonds; FUNNY still computes and activates mode-inactive bonds for surviving members', () => {
   const [a, b, c] = members('yanShip', 3);
   const s = computeBonds(gd, state({ board: [piece(a), piece(b), piece(c)], layers: { yanShip: 40, egirShip: 100 } }));
   assert.equal(s.yanShip.layers, 40);
@@ -140,8 +140,11 @@ test('layers persist on every bond; Σ activated layers only counts active bonds
   assert.equal(list[0].bondId, 'yanShip', 'active first');
   assert.ok(list.some((x) => x.bondId === 'egirShip' && !x.active), 'inactive bonds with layers are listed');
   const funny = new GameData(DATA, 'mode_multi_funny');
-  const f = computeBonds(funny, state({ board: [piece(a)] }));
-  for (const off of DATA.config.modes.mode_multi_funny.inactiveBondIds) assert.ok(!(off in f), `${off} omitted in FUNNY`);
+  const [solo] = members('soloShip', 1);
+  const f = computeBonds(funny, state({ board: [piece(a), piece(solo)] }));
+  for (const off of DATA.config.modes.mode_multi_funny.inactiveBondIds) assert.ok(off in f, `${off} computed in FUNNY`);
+  assert.equal(f.soloShip.count, 1);
+  assert.equal(f.soloShip.active, true, '1 独行 member activates 独行 in FUNNY');
 });
 
 // PR #999 (§37.346): bondsMeta caches the base id / elite flag / bonds of an item-less piece per GameData object and the

@@ -141,8 +141,8 @@ export function aiDigest(m, ps, kind, pub, own, pack = null) {
   }
   return {
     playerId: own.playerId, round: pub.round, phase: pub.phase, lp: own.lp, band: { id: own.bandId, ...named(own.bandId) },
-    // round 65: `drawnBonds` = this match's drawn bans — their single-bond members are out of the pool, the bond itself
-    // still counts its other members (pool.js drawDisabledBonds); the rest of disabledBonds never activates
+    // round 65: `drawnBonds` = this match's drawn bans — ineligible operators leave the pool, while all bonds
+    // still count and activate for any surviving multi-bond operators or equipment pairings (pool.js drawDisabledBonds)
     availability: { disabledBonds: pub.disabledBonds, ...(pub.drawnDisabledBonds ? { drawnBonds: pub.drawnDisabledBonds } : {}),
       bannedChess: pub.bannedChess, diyBanned: own.diyBanned },
     factions: pub.factions,

@@ -212,7 +212,7 @@ describe('GitHub #8 and #484: 本局信息 in the strategy draft (real server, h
     assert.deepEqual(greyedOf(brief), want.greyed, 'the briefing greys D ∪ the mode\'s inactive bonds');
     assert.deepEqual(brief.banned, want.names, 'the briefing\'s banned operators, by tier');
     assert.equal(brief.count, String(want.names.length));
-    assert.match(brief.legend, /或本模式禁用/);
+    assert.doesNotMatch(brief.legend, /或本模式禁用/);
     assert.ok(brief.leader.name, 'the leader is announced');
     const announcedTypes = await page.evaluate(() => globalThis.__SP__.store.get().match.public.factions);
     assert.deepEqual(brief.factions.map(f => f.type), announcedTypes, 'the announced special enemy types');
@@ -242,7 +242,7 @@ describe('GitHub #8 and #484: 本局信息 in the strategy draft (real server, h
     const arcane = await centre(page, '.minfo-dlg .brief-bond[data-bond="arcaneShip"] .bond__disc');
     await page.mouse.move(arcane.x, arcane.y);
     await page.waitForSelector('.tooltip.is-shown', { visible: true, timeout: 3000 });
-    assert.equal(await page.$eval('.tooltip.is-shown .tooltip__main', (el) => el.textContent), '奥术：本局禁用（该盟约不会激活）');
+    assert.match(await page.$eval('.tooltip.is-shown .tooltip__main', (el) => el.textContent), /^奥术：部分盟约所含干员阵容不完整/);
     const listed = await page.$$eval('.tooltip--aside .brief-bantip__txt b', els => els.map(e => e.textContent));
     const arcaneNames = await page.evaluate(() => {
       const { store, data } = globalThis.__SP__;

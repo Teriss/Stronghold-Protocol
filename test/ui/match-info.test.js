@@ -99,11 +99,11 @@ test('MatchBondRow: greyed by state (✕ when the mode never activates it, the o
   const tipOf = (id) => [...walk(row)].find((v) => v.type === Tooltip && v.key === id);
   // §37.200: no count badge on a disc (it sat on the ✕); the count is in the tip
   assert.equal([...walk(row)].some((v) => hasClass(v, 'brief-bond__ban')), false);
-  // 奥术: switched off by the mode — greyed, ✕, no corner, no tier, tip 本局禁用
+  // 奥术: switched off by the mode — greyed, ✕, no corner, no tier, tip 部分盟约所含干员阵容不完整
   assert.ok(hasClass(cell('arcaneShip'), 'is-off') && !hasClass(cell('arcaneShip'), 'is-incomplete'));
   assert.deepEqual([disc('arcaneShip').props.disabled, disc('arcaneShip').props.active, disc('arcaneShip').props.tier], [true, false, undefined]);
   assert.deepEqual([disc('arcaneShip').props.cross, disc('arcaneShip').props.tag], [true, null]);
-  assert.equal(tipOf('arcaneShip').props.text, '奥术：本局禁用（该盟约不会激活）');
+  assert.equal(tipOf('arcaneShip').props.text, '奥术：部分盟约所含干员阵容不完整（2 名干员无法出现）');
   // 坚守: drawn (D) — greyed as well, marked incomplete: the official corner instead of the ✕, the 阵容不完整 tip
   assert.ok(hasClass(cell('steadShip'), 'is-off') && hasClass(cell('steadShip'), 'is-incomplete'));
   assert.equal(disc('steadShip').props.cross, false);
@@ -140,10 +140,10 @@ test('MatchBondRow: greyed by state (✕ when the mode never activates it, the o
   assert.equal(tipOf('deputShip').props.aside, null);
 });
 
-test('MatchLegend: the grey; "或本模式禁用" only when the mode switches bonds off; no count badge to explain (§37.200)', () => {
+test('MatchLegend: the grey; no "或本模式禁用" suffix and no count badge to explain (§37.200)', () => {
   const t = textOf(MatchLegend({ model: model() }));
-  assert.match(t, /^灰色：部分盟约所含干员阵容不完整（仍可通过其他盟约的干员或装备激活），或本模式禁用$/);
-  assert.doesNotMatch(t, /该盟约中无法出现的干员数/);
+  assert.match(t, /^灰色：部分盟约所含干员阵容不完整（仍可通过其他盟约的干员或装备激活）$/);
+  assert.doesNotMatch(t, /该盟约中无法出现的干员数|本模式禁用/);
   const hard = matchInfoModel({ drawnDisabledBonds: ['sargonShip'] }, SRC('mode_multi_hard'));
   assert.doesNotMatch(textOf(MatchLegend({ model: hard })), /本模式禁用/);
 });
@@ -346,7 +346,7 @@ test('a real 标准 match (solo and co-op): the mode\'s 10 inactive bonds are "o
     assert.deepEqual(m.banned.map((id) => DATA.chess[id].tier), [...m.banned.map((id) => DATA.chess[id].tier)].sort((a, b) => a - b));
     for (const id of m.banned) assert.ok(DATA.chess[id].bonds.every((b) => m.stateOf(b)), `${id}: every bond greyed`);
     assert.equal(m.addon.filter((b) => m.stateOf(b.bondId)).length + m.core.filter((b) => m.stateOf(b.bondId)).length, 11);
-    assert.match(textOf(MatchLegend({ model: m })), /或本模式禁用/);
+    assert.doesNotMatch(textOf(MatchLegend({ model: m })), /或本模式禁用/);
     h.m.dispose();
   }
   // 绝境: 3 core + 4 add-on drawn, nothing switched off by the mode
@@ -474,7 +474,7 @@ test('a greyed regulation core card says its operators cannot appear; an unpicke
   const priv = { board: [], hand: [] };
   const card = (model, bondId, entry = null) => textOf(BondPopup({
     bondId, entry, priv, onClose() {}, banned: model.banned,
-    off: model.sets.off.has(bondId), coreAbsent: regulationCoreAbsent(model, bondId),
+    coreAbsent: regulationCoreAbsent(model, bondId),
   }));
   const before = matchInfoModel({
     bondDraw: 'regulation', bondChoice: { groups: [['yanShip'], ['sargonShip']], picked: null },
@@ -498,7 +498,8 @@ test('a greyed regulation core card says its operators cannot appear; an unpicke
   assert.doesNotMatch(modeOff, /本模式下该盟约不会激活/);
   assert.doesNotMatch(modeOff, /仍可能因所属的其他盟约出现/);
   const addon = card(funny, 'arcaneShip');
-  assert.match(addon, /本模式下该盟约不会激活（其干员仍可能因所属的其他盟约出现）/);
+  assert.doesNotMatch(addon, /本模式下该盟约不会激活/);
+  assert.match(addon, /尚未激活/);
   assert.doesNotMatch(addon, /该核心盟约的干员无法出现/);
 
   const after = matchInfoModel({

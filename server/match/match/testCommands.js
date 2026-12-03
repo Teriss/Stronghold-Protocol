@@ -351,7 +351,7 @@ export class MatchTestCommands {
   _testBond(ps, id, layers, count) {
     const blocked = this._testQuiet();
     if (blocked) return blocked;
-    if (!this.gd.bond(id) || this.gd.modeInactiveBonds.has(id)) return fail(ERR.BAD_TARGET, 'bond');
+    if (!this.gd.bond(id)) return fail(ERR.BAD_TARGET, 'bond');
     const cur = ps.layers[id] || 0;
     if (layers < cur) return fail(ERR.BAD_TARGET, 'layers');
     // [ASSUMED] count is an absolute extra member count, applied by the ordinary bond calculator.
