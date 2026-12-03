@@ -314,6 +314,12 @@ export function DiyDeckPickerView({ m, tier, picks, kitted, ops = {}, onOps = nu
     onDraft(setPick(draft, slotId, { ...(kept.get(cur.charId) || defaultPick(cur.charId, slotId, D)), ...patch }));
   };
   const lockNote = !cur || !ch ? null : ch.proto ? t('原型干员的技能与补位时一致，不可更改') : !cur.slotId && !tickable ? t('勾选干员后可调整技能与模组') : null;
+  const curTakenTier = cur?.taken ? tierOfSlot.get(cur.taken) ?? null : null;
+  const canToggleCur = !!cur && !cur.taken && (!!cur.slotId || cur.listed);
+  const toggleLabel = curTakenTier != null ? t('已在{tier}阶自选中', { tier: curTakenTier })
+    : cur?.slotId ? t('移出编队')
+    : cur?.listed ? t('选入编队')
+    : t('不可选');
   const confirm = () => { for (const [slotId, pick] of changes) onSet(slotId, pick); onClose(); };
   const closeTitle = t('返回 (Esc)');
   return html`<section class=${cx('diy-dk', `lo-op--t${tier}`)} role="dialog" aria-modal="true" aria-label=${t('{tier}阶 自选', { tier })}
@@ -326,7 +332,15 @@ export function DiyDeckPickerView({ m, tier, picks, kitted, ops = {}, onOps = nu
         potential, locked: !(editable || tickable), voice: cur.charId, skinChar: cur.charId,
         cultivation: ch?.proto ? html`<p class="lo-locknote"><${Icon} name="info" />${t('原型干员没有潜能与练度')}</p>`
           : onOps ? html`<${CultivationSection} charId=${cur.charId} ops=${ops} onSet=${onOps} />` : null,
-        notes: lockNote && tab !== 'garrison' ? html`<p class="lo-locknote" data-testid="diy-deck-locknote"><${Icon} name="info" />${lockNote}</p>` : null })
+        notes: lockNote && tab !== 'garrison' ? html`<p class="lo-locknote" data-testid="diy-deck-locknote"><${Icon} name="info" />${lockNote}</p>` : null,
+        foot: html`<div class="lo-ddfoot">
+          <${Img} src=${localAsset('ui/outer', 'detail_diy_bg')} class="lo-ddfoot__bg" fallback=${html`<i class="lo-ddfoot__bg lo-ddfoot__bg--css"></i>`} />
+          <button type="button" class=${cx('lo-diyadj', cur.slotId && 'is-remove')} data-testid="diy-deck-toggle"
+              disabled=${!canToggleCur} onClick=${() => toggle(cur.charId)}>
+            <${Img} src=${localAsset('ui/outer', 'detail_diy_button')} class="lo-diyadj__plate" fallback=${html`<i class="lo-diyadj__plate lo-diyadj__plate--css"></i>`} />
+            <span class="lo-diyadj__l">${toggleLabel}</span>
+          </button>
+        </div>` })
         : html`<${DeckPanelEmpty} onClose=${leave} closeTitle=${closeTitle} closeTestId="diy-deck-back" />`}
     </div>
     <div class="diy-dk__main">

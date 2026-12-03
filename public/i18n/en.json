@@ -3070,5 +3070,8 @@
   "等待其他博士确认…": "Waiting for other Doctors to confirm…",
   "已选 {got}/{cap}": "Selected {got}/{cap}",
   "已确认自选编队": "Custom squad confirmed",
-  "快速编辑：点击干员右侧头像切换皮肤，改动即时保存": "Quick edit: click an outfit avatar beside a card to switch skins; changes save immediately"
+  "快速编辑：点击干员右侧头像切换皮肤，改动即时保存": "Quick edit: click an outfit avatar beside a card to switch skins; changes save immediately",
+  "选入编队": "Add to squad",
+  "移出编队": "Remove from squad",
+  "不可选": "Unavailable"
 }
