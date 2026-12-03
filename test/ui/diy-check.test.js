@@ -13,7 +13,8 @@ test('选择自编 screen exposes its controls and both pages link the styleshee
   for (const id of ['diy-check', 'diy-check-confirm', 'diy-check-none', 'diy-check-card', 'diy-info-open']) {
     assert.match(js, new RegExp(`data-testid="${id}"`), id);
   }
-  assert.match(js, /默认|defaultDiyBring/);
+  assert.match(js, /useState\(\[\]\)/);
+  assert.doesNotMatch(js, /defaultDiyBring/);
   assert.match(js, /diy-choose__players/);
   assert.match(js, /diy-choose__levels/);
   assert.match(js, /diy_choose_level_icon_/);

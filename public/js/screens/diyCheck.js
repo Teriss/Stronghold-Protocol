@@ -2,7 +2,7 @@
 // 1:1 replication of official `auto_chess_diy_choose_state`, `auto_chess_diy_choose_player_card_item`,
 // `auto_chess_diy_choose_level_view`, and `auto_chess_diy_choose_char_view`.
 // Cards whose core is banned, or whose every add-on is banned, are grey and cannot be selected (the server's
-// diyBanned list). Confirming none is 不带入自选. The screen opens with the timeout default checked.
+// diyBanned list). Confirming none is 不带入自选. The screen opens with none selected so the player picks their own.
 
 import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { html, Button, Icon, TierChip, Tooltip, doctorNo } from '../ui/components.js';
@@ -20,7 +20,7 @@ import { pickChoices, slotRecord } from '../ui/diyModel.js';
 import { cardKit } from './diyDeck.js';
 import { SkillIcon, ModuleGlyph, PotMark } from './loadoutSections.js';
 import { loadoutStore } from '../ui/loadoutSync.js';
-import { defaultDiyBring, diyBringCap } from '../../../shared/diyBring.js';
+import { diyBringCap } from '../../../shared/diyBring.js';
 import { diySlot, diySlotIds, isPrototypePick } from '../../../shared/diy.js';
 import { t } from '../../../shared/i18n.js';
 
@@ -165,8 +165,8 @@ export function DiyCheckScreen() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [bondId, setBondId] = useState(null);
   const [busy, setBusy] = useState(false);
-  // null = the player has not touched the list, so the shown selection is the server's timeout default.
-  const [picked, setPicked] = useState(null);
+  // Default to none selected so the player picks their own slots.
+  const [picked, setPicked] = useState([]);
   useEffect(() => { setBondId(null); }, [infoOpen]);
   if (!pub) return null;
 
@@ -176,12 +176,11 @@ export function DiyCheckScreen() {
   const pack = bundle();
   const order = diySlotIds(pack);
   const tierOf = (id) => diySlot(id, pack)?.tier ?? null;
-  const defaults = defaultDiyBring(order, { roster, banned: [...banned], limits, tierOf });
   const picks = pub.diyCheck?.picks;
   const inMap = !!(picks && Object.hasOwn(picks, myId));
   const mine = inMap ? picks[myId] : undefined;
   const confirmed = Array.isArray(mine) ? mine : null;
-  const shown = confirmed ?? (picked ?? defaults);
+  const shown = confirmed ?? picked;
   const canEdit = inMap && confirmed == null && !busy;
   const selected = new Set(shown);
 
@@ -200,13 +199,12 @@ export function DiyCheckScreen() {
 
   const toggle = (id) => {
     if (!canEdit || banned.has(id)) return;
-    const cur = picked ?? defaults;
-    if (cur.includes(id)) { setPicked(cur.filter((x) => x !== id)); return; }
+    if (picked.includes(id)) { setPicked(picked.filter((x) => x !== id)); return; }
     const tier = tierOf(id);
     const cap = diyBringCap(limits, tier);
-    const count = cur.filter((x) => tierOf(x) === tier).length;
+    const count = picked.filter((x) => tierOf(x) === tier).length;
     if (cap != null && count >= cap) return;
-    setPicked([...cur, id]);
+    setPicked([...picked, id]);
   };
 
   const confirm = async (slots) => {
