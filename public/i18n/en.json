@@ -3040,5 +3040,16 @@
   "调整部分敌人组合、属性及能力": "Adjusted some enemy compositions, stats and abilities",
   "调整“一个小节”“一个乐部”生命流失的比例 10%/s ↗ 15%/s": "Adjusted the HP loss rate of 'A Measure' and 'A Section': 10%/s ↗ 15%/s",
   "调整部分领袖敌人的移动路径，优先在地图下方移动": "Adjusted the paths of some Leader enemies: they now prefer the bottom of the map",
-  "调整部分地图的出现权重": "Adjusted the appearance weights of some maps"
+  "调整部分地图的出现权重": "Adjusted the appearance weights of some maps",
+  "名片形象": "Seat Card Appearance",
+  "形象分类": "Appearance Category",
+  "默认立绘": "Default Art",
+  "按时期干员": "Operators by Period",
+  "精英二": "Elite 2",
+  "搜索皮肤名、系列、干员名或代号": "Search outfit, series, operator or code",
+  "时装系列": "Outfit Series",
+  "全部系列": "All Series",
+  "显示更多（剩余 {n} 项）": "Show More ({n} left)",
+  "没有符合条件的形象": "No matching appearances",
+  "名片形象与干员调配皮肤相互独立，拥有对应皮肤即可直接使用，不影响本局卡池": "Card appearances are independent of operator loadout skins; any unlocked skin works directly without affecting the match pool"
 }

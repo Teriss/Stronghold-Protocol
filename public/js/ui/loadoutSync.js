@@ -48,8 +48,9 @@ import { OWNERSHIP_PREF, parseStoredOwnership, parseStoredOwnershipChars, toStor
   notOwnedView, rebaseChars } from './ownershipModel.js';
 import { parseStoredDiy, toStoredDiy, cleanPicks, sanitizeDiyPicks, diyPrefKey } from './diyModel.js';
 import { skinsStore, SKINS_KEY, SKINS_SYNC_KEY, SKINS_PREF, parseStoredSkins } from './skins.js';
-import { cardStore, CARD_KEY, CARD_SYNC_KEY, cardOperators } from './seatArt.js';
+import { cardStore, CARD_KEY, CARD_SKIN_KEY, CARD_SYNC_KEY, cardOperators, parseStoredCardSkin } from './seatArt.js';
 import { CARD_ROSTER, parseCardRoster } from '../../../shared/cardRoster.js';
+import { CARD_SKINS, parseCardSkins } from '../../../shared/cardSkins.js';
 import { needsContent, serverDefaultVersion } from '../versions.js';
 import { DEFAULT_VERSION, VERSIONS } from '../../../shared/versions.js';
 import { toast } from './toasts.js';
@@ -835,7 +836,7 @@ export function skinOperatorIds(raw, rosterJson) {
  *   calls back once it has arrived
  */
 export function installCardSync({ net, timers, target = cardStore, getChessReady, getBackupsReady, listChess, listBackups, getRosterReady, listRoster, watchRoster,
-  notify, content = appContentSet, app = store, gate = null } = {}) {
+  getCardSkinsReady, listCardSkins, watchCardSkins, notify, content = appContentSet, app = store, gate = null } = {}) {
   const ready = getChessReady || (() => data.load('chess'));
   const readyBackups = getBackupsReady || (() => data.load('backups'));
   const list = listChess || (() => data.list('chess'));
@@ -843,16 +844,43 @@ export function installCardSync({ net, timers, target = cardStore, getChessReady
   const readyRoster = getRosterReady || (() => (data.status(CARD_ROSTER) === 'missing' ? data.invalidate(CARD_ROSTER) : data.load(CARD_ROSTER)));
   const rosterOf = listRoster || (() => data.getRaw(CARD_ROSTER));
   const watch = watchRoster || ((fn) => data.subscribe((n) => { if (n === CARD_ROSTER && data.status(CARD_ROSTER) === 'ready') fn(); }));
-  // the last preparation found no roster: its arrival sends the pick (the picker's 重试, a later load)
+  const hasExplicitCardSkins = typeof getCardSkinsReady === 'function';
+  const readyCardSkins = getCardSkinsReady || (() => (data.status(CARD_SKINS) === 'missing' ? data.invalidate(CARD_SKINS) : data.load(CARD_SKINS)));
+  const cardSkinsOf = listCardSkins || (() => data.getRaw(CARD_SKINS));
+  const watchSkins = watchCardSkins || ((fn) => data.subscribe((n) => { if (n === CARD_SKINS && data.status(CARD_SKINS) === 'ready') fn(); }));
+  // the last preparation found no roster / card-skins: its arrival sends the pick (the picker's 重试, a later load)
   let rosterBlocked = false;
+  let cardSkinsBlocked = false;
   const sync = installPrefSync({
-    net, timers, target, notify, key: CARD_KEY, stateKey: CARD_SYNC_KEY, msgType: 'room.card', field: null, tag: 'card',
+    net, timers, target, notify, key: [CARD_KEY, CARD_SKIN_KEY], stateKey: CARD_SYNC_KEY, msgType: 'room.card', field: null, tag: 'card',
     lockedText: null, // room.card has no phase gate: never WRONG_PHASE / ROOM_STARTED
     content, app, gate, seatBound: false,
     async prepare() {
       rosterBlocked = false;
-      const want = target.get()[CARD_KEY];
-      if (!want) return { charId: '' };
+      cardSkinsBlocked = false;
+      const want = target.get()[CARD_KEY] || '';
+      const wantSkin = parseStoredCardSkin(target.get()[CARD_SKIN_KEY]);
+      if (!want && !wantSkin) return { charId: '' };
+      if (wantSkin) {
+        const csRaw = await readyCardSkins();
+        if (csRaw == null && hasExplicitCardSkins) { cardSkinsBlocked = true; return null; }
+        const parsed = parseCardSkins(cardSkinsOf());
+        const rec = parsed?.bySkin.get(wantSkin);
+        if (rec) return { charId: rec.charId, skinId: wantSkin };
+        if (csRaw == null && data.status(CARD_SKINS) === 'missing') {
+          // Server without card-skins.json: fall through to check cosmetic plugin skin against allowed operators.
+        } else if (csRaw == null) {
+          cardSkinsBlocked = true;
+          return null;
+        }
+        // Cosmetic plugin skin for an operator of the room/roster: check operator whitelist
+        if (want) {
+          if (await ready() != null && cardOperators(list()).some((c) => c.charId === want)) return { charId: want, skinId: wantSkin };
+          if ((await readyBackups()) != null && cardOperators(list(), backupsOf()).some((c) => c.charId === want)) return { charId: want, skinId: wantSkin };
+          if ((await readyRoster()) != null && parseCardRoster(rosterOf())?.ids.has(want)) return { charId: want, skinId: wantSkin };
+        }
+        return { charId: '' };
+      }
       if (await ready() == null) return null;
       // a chess operator needs nothing more: the common pick goes out before backups.json is asked for
       if (cardOperators(list()).some((c) => c.charId === want)) return { charId: want };
@@ -863,13 +891,18 @@ export function installCardSync({ net, timers, target = cardStore, getChessReady
       // another period's operator (#877, DESIGN §37.325): the roster decides — never '' without it (that would clear the
       // card the server has)
       if ((await readyRoster()) == null) { rosterBlocked = true; return null; }
-      return { charId: parseCardRoster(rosterOf())?.ids.has(want) ? want : '' };
+      if (parseCardRoster(rosterOf())?.ids.has(want)) return { charId: want };
+      if (hasExplicitCardSkins || (typeof globalThis.location === 'object' && /^https?:$/.test(globalThis.location?.protocol || ''))) {
+        if ((await readyCardSkins()) != null && parseCardSkins(cardSkinsOf())?.charIds.has(want)) return { charId: want };
+      }
+      return { charId: '' };
     },
   });
   const offRoster = watch(() => { if (rosterBlocked) { rosterBlocked = false; void sync.flush(); } });
+  const offSkins = watchSkins(() => { if (cardSkinsBlocked) { cardSkinsBlocked = false; void sync.flush(); } });
   return {
     flush: sync.flush,
-    dispose() { offRoster?.(); sync.dispose(); },
+    dispose() { offRoster?.(); offSkins?.(); sync.dispose(); },
   };
 }
 

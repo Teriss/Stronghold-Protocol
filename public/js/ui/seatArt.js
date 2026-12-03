@@ -15,13 +15,18 @@
 
 import { createStore, loadPref, savePref } from '../store.js';
 import { ownerSkin } from './skins.js';
+import { roomCardPortraitUrls } from './assetUrls.js';
 import { CARD_PERIOD_ORDER, cardPoolIds, isCardChess, parseCardRoster } from '../../../shared/cardRoster.js';
+import { CARD_SKINS, parseCardSkins, defaultSkinForChar } from '../../../shared/cardSkins.js';
 
 /** 名片干员: the player's own pick (a localStorage pref, sent as room.card). */
 export const CARD_PREF = 'room.card';
+/** 名片形象: the player's own skin pick (a localStorage pref, sent as room.card.skinId; decoupled from 干员调配). */
+export const CARD_SKIN_PREF = 'room.cardSkin';
 
 /** The store field of the pick (ui/loadoutSync.js installCardSync `key`) and its sync state field. */
 export const CARD_KEY = 'card';
+export const CARD_SKIN_KEY = 'cardSkin';
 export const CARD_SYNC_KEY = 'cardSync';
 
 /** A stored pick as the store holds it: a charId string, '' for none (默认). */
@@ -29,17 +34,31 @@ export function parseStoredCard(v) {
   return typeof v === 'string' ? v : '';
 }
 
+/** A stored card-skin pick as the store holds it: a skinId string, '' for none (默认). */
+export function parseStoredCardSkin(v) {
+  return typeof v === 'string' ? v : '';
+}
+
 /** This browser's pick and its sync state (survives room / match resets like ui/skins.js' store). */
-export const cardStore = createStore({ [CARD_KEY]: parseStoredCard(loadPref(CARD_PREF, '')), [CARD_SYNC_KEY]: 'idle' });
+export const cardStore = createStore({
+  [CARD_KEY]: parseStoredCard(loadPref(CARD_PREF, '')),
+  [CARD_SKIN_KEY]: parseStoredCardSkin(loadPref(CARD_SKIN_PREF, '')),
+  [CARD_SYNC_KEY]: 'idle',
+});
 
 /**
- * Pick the 名片干员 ('' = 默认): persisted at once, the sync engine sends it.
+ * Pick the 名片干员 / 名片形象 ('' = 默认): persisted at once, the sync engine sends it.
  * @param {string} charId
+ * @param {string} [skinId]
  */
-export function setCard(charId) {
+export function setCard(charId, skinId = '') {
   const next = parseStoredCard(charId);
-  try { savePref(CARD_PREF, next); } catch { /* private mode: the session keeps it */ }
-  cardStore.set({ [CARD_KEY]: next });
+  const nextSkin = parseStoredCardSkin(skinId);
+  try {
+    savePref(CARD_PREF, next);
+    savePref(CARD_SKIN_PREF, nextSkin);
+  } catch { /* private mode: the session keeps it */ }
+  cardStore.set({ [CARD_KEY]: next, [CARD_SKIN_KEY]: nextSkin });
 }
 
 /** FNV-1a of a string (the default portrait: the same operator for a player on every client). */
@@ -282,3 +301,212 @@ export function seatArtSrc(srcs, failed = []) {
   for (const src of Array.isArray(srcs) ? srcs : []) if (src && !failed.includes(src)) return src;
   return null;
 }
+
+const dedupUrls = (list) => {
+  const out = [];
+  for (const u of list) if (typeof u === 'string' && u && !out.includes(u)) out.push(u);
+  return out;
+};
+
+/**
+ * Build the flat selectable skin list for CardPicker from `data/card-skins.json` plus any extra cosmetic-plugin skins
+ * in `assetsManifest.chars[charId].skins`. Sorted by rarity desc → charId asc → outfits before defaults.
+ * @param {unknown} cardSkinsJson
+ * @param {any} [assetsManifest]
+ * @param {{ lang?: string, localeName?: (zh: string) => string }} [opts]
+ * @returns {any[]}
+ */
+export function cardSkinEntries(cardSkinsJson, assetsManifest = null, { lang = 'zh', localeName = (s) => s } = {}) {
+  const parsed = parseCardSkins(cardSkinsJson);
+  const bySkin = new Map();
+  const charMeta = new Map();
+  if (parsed) {
+    for (const r of parsed.list) {
+      const shownCharName = cardName({ name: r.charName, appellation: r.appellation }, { lang, localeName }) || r.charName;
+      if (!charMeta.has(r.charId)) {
+        charMeta.set(r.charId, { charName: shownCharName, zh: r.charName, appellation: r.appellation, rarity: r.rarity });
+      }
+      bySkin.set(r.skinId, {
+        ...r,
+        charName: shownCharName,
+        zh: r.charName,
+      });
+    }
+  }
+  const chars = assetsManifest && typeof assetsManifest === 'object' && assetsManifest.chars && typeof assetsManifest.chars === 'object'
+    ? assetsManifest.chars : null;
+  if (chars) {
+    for (const [charId, rec] of Object.entries(chars)) {
+      if (!rec || typeof rec !== 'object' || !rec.skins || typeof rec.skins !== 'object') continue;
+      const meta = charMeta.get(charId) || { charName: charId, zh: charId, appellation: '', rarity: 0 };
+      for (const [skinId, sk] of Object.entries(rec.skins)) {
+        if (!sk || typeof sk !== 'object' || bySkin.has(skinId)) continue;
+        const avatar = typeof sk.avatar === 'string' && sk.avatar ? sk.avatar
+          : typeof sk.avatarE2 === 'string' && sk.avatarE2 ? sk.avatarE2 : null;
+        const portrait = typeof sk.portrait === 'string' && sk.portrait ? sk.portrait
+          : typeof sk.portraitE2 === 'string' && sk.portraitE2 ? sk.portraitE2
+            : typeof sk.illust === 'string' && sk.illust ? sk.illust : null;
+        if (!avatar && !portrait) continue;
+        bySkin.set(skinId, {
+          skinId,
+          charId,
+          charName: meta.charName,
+          zh: meta.zh,
+          appellation: meta.appellation,
+          rarity: meta.rarity,
+          name: typeof sk.name === 'string' && sk.name ? sk.name : skinId,
+          group: typeof sk.group === 'string' ? sk.group : '',
+          isDefault: false,
+          stage: null,
+          avatar,
+          portrait,
+          roomPortrait: typeof sk.roomPortrait === 'string' && sk.roomPortrait ? sk.roomPortrait : null,
+          spine: sk.spine?.front || null,
+        });
+      }
+    }
+  }
+  return [...bySkin.values()].sort((a, b) =>
+    (b.rarity - a.rarity)
+    || (a.charId < b.charId ? -1 : a.charId > b.charId ? 1 : 0)
+    || (Number(a.isDefault) - Number(b.isDefault))
+    || (a.stage === 'E2' && b.stage === 'E0' ? -1 : a.stage === 'E0' && b.stage === 'E2' ? 1 : 0)
+    || a.skinId.localeCompare(b.skinId));
+}
+
+/**
+ * Whether a card-skin entry matches `needle` (lower case, trimmed).
+ * @param {any} entry
+ * @param {string} needle
+ * @returns {boolean}
+ */
+export function cardSkinMatches(entry, needle) {
+  if (!needle) return true;
+  return [entry?.name, entry?.group, entry?.charName, entry?.zh, entry?.appellation, entry?.charId, entry?.skinId]
+    .some((v) => String(v || '').toLowerCase().includes(needle));
+}
+
+/**
+ * Resolve the effective seat-card appearance for a seat/player, supporting decoupled `cardSkin` selections
+ * independently of `skinsStore` / `干员调配`, while staying 100% compatible with legacy `charId`-only selections.
+ * @param {any} seat
+ * @param {{ byChar: Map<string, any>, pool: any[], pending?: boolean }} ctx
+ * @param {{
+ *   myId?: any,
+ *   myCard?: string,
+ *   myCardSkin?: string,
+ *   cardSkins?: unknown,
+ *   assets?: any,
+ *   localSkins?: Record<string, string>,
+ *   players?: any[],
+ *   otherSkins?: boolean,
+ *   lang?: string,
+ *   localeName?: (zh: string) => string,
+ * }} [opts]
+ * @returns {{ charId: string, skinId: string | null, label: string, opName: string, skinName: string, portraits: string[], spine: any, picked: boolean } | null}
+ */
+export function seatCardSelection(seat, ctx, {
+  myId = null,
+  myCard = '',
+  myCardSkin = '',
+  cardSkins = null,
+  assets = null,
+  localSkins = {},
+  players = [],
+  otherSkins = true,
+  lang = 'zh',
+  localeName = (s) => s,
+} = {}) {
+  if (!seat || seat.playerId == null || seat.isBot) return null;
+  const isMe = seat.playerId === myId;
+  const pickChar = (isMe ? myCard : seat.card) || '';
+  const pickSkin = (isMe ? myCardSkin : seat.cardSkin) || '';
+  const parsed = parseCardSkins(cardSkins);
+
+  if (pickSkin) {
+    const rec = parsed?.bySkin.get(pickSkin) || null;
+    if (rec) {
+      const def = defaultSkinForChar(parsed, rec.charId);
+      const hideOutfit = !isMe && !otherSkins && !rec.isDefault;
+      const shown = hideOutfit && def ? def : rec;
+      const portraits = dedupUrls([shown.roomPortrait, shown.portrait, def?.roomPortrait, def?.portrait]);
+      const opName = cardName({ name: rec.charName, appellation: rec.appellation }, { lang, localeName }) || rec.charName;
+      const showOutfitName = !shown.isDefault && !hideOutfit;
+      return {
+        charId: rec.charId,
+        skinId: hideOutfit ? (def?.skinId || null) : pickSkin,
+        label: showOutfitName ? `${opName} · ${shown.name}` : opName,
+        opName,
+        skinName: showOutfitName ? shown.name : '',
+        portraits,
+        spine: shown.spine || def?.spine || null,
+        picked: true,
+      };
+    }
+    if (pickChar && assets?.chars?.[pickChar]?.skins?.[pickSkin]) {
+      const chess = ctx?.byChar?.get(pickChar) || { charId: pickChar };
+      const shownSkin = (!isMe && !otherSkins) ? null : pickSkin;
+      const portraits = roomCardPortraitUrls(assets, chess, { skin: shownSkin });
+      const opName = chess.name || pickChar;
+      const skName = shownSkin ? assets.chars[pickChar].skins[shownSkin]?.name || '' : '';
+      return {
+        charId: pickChar,
+        skinId: shownSkin,
+        label: skName ? `${opName} · ${skName}` : opName,
+        opName,
+        skinName: skName,
+        portraits,
+        spine: (shownSkin ? assets.chars[pickChar].skins[shownSkin]?.spine?.front : assets.chars[pickChar].spine?.front) || null,
+        picked: true,
+      };
+    }
+  }
+
+  if (pickChar) {
+    const chess = ctx?.byChar?.get(pickChar) || null;
+    if (chess) {
+      const skin = seatCardSkin(seat, pickChar, { myId, localSkins, players, otherSkins });
+      const portraits = roomCardPortraitUrls(assets, chess, { skin });
+      return {
+        charId: pickChar,
+        skinId: skin,
+        label: chess.name || pickChar,
+        opName: chess.name || pickChar,
+        skinName: '',
+        portraits,
+        spine: null,
+        picked: true,
+      };
+    }
+    const def = defaultSkinForChar(parsed, pickChar);
+    if (def) {
+      const opName = cardName({ name: def.charName, appellation: def.appellation }, { lang, localeName }) || def.charName;
+      return {
+        charId: pickChar,
+        skinId: def.skinId,
+        label: opName,
+        opName,
+        skinName: '',
+        portraits: dedupUrls([def.roomPortrait, def.portrait]),
+        spine: def.spine || null,
+        picked: true,
+      };
+    }
+  }
+
+  const op = seatOperator(seat, ctx, { myId, myCard });
+  if (!op) return null;
+  const skin = seatCardSkin(seat, op.chess.charId, { myId, localSkins, players, otherSkins });
+  return {
+    charId: op.chess.charId,
+    skinId: skin,
+    label: op.chess.name || op.chess.charId,
+    opName: op.chess.name || op.chess.charId,
+    skinName: '',
+    portraits: roomCardPortraitUrls(assets, op.chess, { skin }),
+    spine: null,
+    picked: op.picked,
+  };
+}
+
+export { CARD_SKINS };

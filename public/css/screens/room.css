@@ -561,6 +561,58 @@
 .cardpick__notice > .icon { flex: none; width: .18rem; height: .18rem; }
 .cardpick__said { flex: 1 1 3rem; min-width: 0; }
 .cardpick__notice.is-failed > .icon { color: var(--amber); }
+.cardpick__tabs { flex: none; display: inline-flex; flex-wrap: wrap; gap: .04rem; border-bottom: 1px solid var(--line); padding-bottom: .08rem; }
+.cardpick__tabs button {
+  padding: .05rem .14rem;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, .25);
+  color: var(--text-lo);
+  font-size: calc(.15 * var(--t));
+  font-weight: 700;
+}
+.cardpick__tabs button:hover { color: var(--text-hi); border-color: var(--line-3); }
+.cardpick__tabs button.is-on { background: var(--mint-500); border-color: var(--mint-400); color: var(--text-on-mint); }
+.cardpick__current {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: .1rem;
+  padding: .06rem .1rem;
+  border: 1px solid var(--line-2);
+  background: rgba(0, 0, 0, .28);
+}
+.cardpick__current .cardpick__img { width: .44rem; height: .44rem; flex: none; }
+.cardpick__current-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .02rem; }
+.cardpick__current-info b { font-size: calc(.16 * var(--t)); color: var(--text-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardpick__current-info small { font-size: calc(.13 * var(--t)); color: var(--text-lo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardpick__series {
+  min-height: .44rem;
+  max-width: 2.2rem;
+  padding: 0 .1rem;
+  border: 1px solid var(--line-2);
+  background: rgba(0, 0, 0, .35);
+  color: var(--text-md);
+  font-size: calc(.14 * var(--t));
+}
+.cardpick__sub {
+  text-align: center;
+  font-size: calc(.12 * var(--t));
+  line-height: 1.1;
+  color: var(--text-lo);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cardpick__more {
+  grid-column: 1 / -1;
+  padding: .1rem;
+  border: 1px dashed var(--line-2);
+  background: rgba(0, 0, 0, .2);
+  color: var(--text-md);
+  font-size: calc(.14 * var(--t));
+  font-weight: 700;
+}
+.cardpick__more:hover { border-color: var(--mint-400); color: var(--text-hi); }
 
 /* ---- bottom: status, the difficulty pill with ⚙, the big button ------------------------------------------------ */
 .rs-foot {

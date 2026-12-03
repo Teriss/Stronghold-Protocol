@@ -259,6 +259,7 @@ import { ruleOption } from '../shared/plugins/rules.js';
 import { msg, wireMessage } from '../shared/i18n.js';
 import { DEFAULT_VERSION } from '../shared/versions.js';
 import { CARD_ROSTER, cardEntries, parseCardRoster } from '../shared/cardRoster.js';
+import { CARD_SKINS, parseCardSkins } from '../shared/cardSkins.js';
 import { parseTestModeEnv, testModeGate, unrecognizedTestMode } from './testMode.js';
 
 /** Room code alphabet: uppercase letters without I and O (and no digits, so no 0/1). */
@@ -309,6 +310,7 @@ const noopLog = { info() {}, warn() {}, error() {}, debug() {} };
  *             notOwned?: readonly string[] | null, diy?: Readonly<Record<string, DiyLoadout>> | null,
  *             skins?: Readonly<Record<string, string>> | null,
  *             card?: string | null,
+ *             cardSkin?: string | null,
  *             content?: 'ready' | 'failed' | null, contentGen?: number, loadoutCs?: string | null, notOwnedCs?: string | null,
  *             diyCs?: string | null, consentCs?: string | null }} Seat
  *   content: a room with gameplay plugins — whether the player's page loaded and checked its content (header "Gameplay
@@ -518,8 +520,9 @@ export class Room {
         ? { seat: s.seat, playerId: s.playerId, name: s.name, isBot: s.isBot, ready: s.ready, connected: s.connected && !s.left,
           // a room with gameplay plugins (header "Gameplay plugins"): has this player's page loaded and checked its content?
           ...(this.needsContent && !s.isBot ? { content: s.content || 'loading' } : {}),
-          // 名片干员 (room.card): only a human seat with a card carries the key
+          // 名片干员 / 名片形象 (room.card): only a human seat with a card / cardSkin carries the keys
           ...(!s.isBot && s.card ? { card: s.card } : {}),
+          ...(!s.isBot && s.cardSkin ? { cardSkin: s.cardSkin } : {}),
           // 干员皮肤 (room.skins, PUBLIC like Match.publicView().players[].skins): the seat card's outfit (header);
           // only a human seat with a non-empty map carries the key
           ...(!s.isBot && s.skins && Object.keys(s.skins).length ? { skins: s.skins } : {}) }
@@ -1470,7 +1473,10 @@ export class Lobby {
       if ((before?.cs ?? null) !== (content?.cs ?? null)) for (const s of [...room.seats, ...room.spectators]) if (s && !s.isBot)  { s.content = null; s.consentCs = null; }
       // 名片干员 (header, DESIGN §37.326): a card the room's new content lacks (a plugin operator of the set it left) is
       // taken off the seat; the session keeps it, as humanSeat leaves it off a room without that operator
-      for (const s of room.seats) if (s && !s.isBot && s.card && !this.cardAllowed(room, s.card)) s.card = null;
+      for (const s of room.seats) if (s && !s.isBot && (s.card || s.cardSkin) && !this.cardAllowed(room, s.card || '', s.cardSkin || '')) {
+        s.card = null;
+        s.cardSkin = null;
+      }
       this.log.info(`[lobby] ${room.code} plugins: ${content?.plugins?.length ? content.plugins.map((p) => `${p.id}@${p.version}`).join(', ') : 'none'}${room.modded ? ` (content ${content.cs.slice(0, 8)})` : ''}`);
     }
     this.broadcastState(room);
@@ -1871,7 +1877,10 @@ export class Lobby {
       if (s.playerId !== room.hostId) s.ready = false;
       s.loadout = null; s.ops = null; s.notOwned = null; s.diy = null;
       s.loadoutCs = null; s.notOwnedCs = null; s.diyCs = null;
-      if (s.card && !this.cardAllowed(room, s.card)) s.card = null;
+      if ((s.card || s.cardSkin) && !this.cardAllowed(room, s.card || '', s.cardSkin || '')) {
+        s.card = null;
+        s.cardSkin = null;
+      }
     }
     this.log.info(`[lobby] ${room.code} version → ${version} (${how})`);
     this.broadcastState(room);
@@ -2092,18 +2101,33 @@ export class Lobby {
   }
 
   /**
-   * 名片干员 (room.card): the operator whose portrait fills the player's seat card — cardAllowed (an operator of the
-   * cross-period roster, or a card candidate of the room's content; outside a room, of the server's default version's),
-   * '' for none. Kept on the session and the seat; a change is broadcast to the room. Cosmetic: accepted in any phase,
-   * never touches a match.
+   * 名片干员 / 名片形象 (room.card): the operator/skin whose portrait fills the player's seat card — cardAllowed (a skin
+   * of data/card-skins.json, an operator of the cross-period roster, or a card candidate of the room's content; outside
+   * a room, of the server's default version's), '' for none. Kept on the session and the seat; a change is broadcast to
+   * the room. Cosmetic: accepted in any phase, never touches a match.
    */
-  card(session, { charId }) {
+  card(session, { charId, skinId = '' }) {
     const room = this.roomOf(session);
-    if (charId && !this.cardAllowed(room, charId)) return fail(ERR.BAD_MSG, 'unknown operator');
-    session.card = charId || null;
+    const wantSkin = typeof skinId === 'string' ? skinId : '';
+    let nextChar = charId || '';
+    if (!nextChar && !wantSkin) {
+      session.card = null;
+      session.cardSkin = null;
+    } else {
+      if (!nextChar && wantSkin) {
+        const rec = this.cardSkins()?.bySkin.get(wantSkin);
+        if (rec) nextChar = rec.charId;
+      }
+      if (!nextChar || !this.cardAllowed(room, nextChar, wantSkin)) {
+        return fail(ERR.BAD_MSG, wantSkin && !charId ? 'unknown skin' : 'unknown operator');
+      }
+      session.card = nextChar;
+      session.cardSkin = wantSkin || null;
+    }
     const seat = room ? room.seatOf(session.playerId) : null;
-    if (seat && seat.card !== session.card) {
+    if (seat && (seat.card !== session.card || (seat.cardSkin || null) !== (session.cardSkin || null))) {
       seat.card = session.card;
+      seat.cardSkin = session.cardSkin;
       this.broadcastState(room);
     }
     return OK;
@@ -2119,12 +2143,28 @@ export class Lobby {
   }
 
   /**
-   * May a seat card show `charId` in `room` (header 名片干员)? An operator of the cross-period roster — asked first, so
-   * an official operator never loads a version's data — or a card candidate of the room's content (outside a room, of
-   * the server's default version).
-   * @param {Room | null} room @param {string} charId
+   * The decoupled 名片形象 catalog (shared/cardSkins.js parseCardSkins, parsed once per data object).
+   * @returns {ReturnType<typeof parseCardSkins>}
    */
-  cardAllowed(room, charId) {
+  cardSkins() {
+    return parseCardSkins(this.safeData()[CARD_SKINS]);
+  }
+
+  /**
+   * May a seat card show `(charId, skinId)` in `room`?
+   * When `skinId` is provided: any entry of `data/card-skins.json` whose `charId` matches (or omitted `charId`), or a
+   * cosmetic plugin skin for an allowed operator. When `skinId` is empty: an operator of `card-roster.json` or the
+   * room's card candidates.
+   * @param {Room | null} room @param {string} charId @param {string} [skinId]
+   */
+  cardAllowed(room, charId, skinId = '') {
+    const skins = this.cardSkins();
+    if (skinId) {
+      const rec = skins?.bySkin.get(skinId);
+      if (rec) return !charId || charId === rec.charId;
+      return !!charId && (this.officialCardIds().has(charId) || cardCharIds(this.dataFor(room)).has(charId));
+    }
+    if (!charId) return false;
     return this.officialCardIds().has(charId) || cardCharIds(this.dataFor(room)).has(charId);
   }
 
@@ -2735,7 +2775,9 @@ export class Lobby {
    * @returns {Seat}
    */
   humanSeat(idx, session, room) {
-    const card = session.card && this.cardAllowed(room, session.card) ? session.card : null;
+    const allowed = (session.card || session.cardSkin) && this.cardAllowed(room, session.card || '', session.cardSkin || '');
+    const card = allowed ? (session.card || null) : null;
+    const cardSkin = allowed ? (session.cardSkin || null) : null;
     return {
       seat: idx, playerId: session.playerId, name: session.name, isBot: false, ready: false, connected: session.connected, left: false,
       loadout: session.loadout || null,
@@ -2745,8 +2787,9 @@ export class Lobby {
       // 干员皮肤 (docs/SKINS.md): the appearances this player wears, keyed by operator charId (PUBLIC: the match
       // publishes them to teammates)
       skins: session.skins || null,
-      // 名片干员 (room.card): the operator on this player's seat card (PUBLIC: room.state seats[].card)
+      // 名片干员 / 名片形象 (room.card): the operator/skin on this player's seat card (PUBLIC: room.state seats[].card, cardSkin)
       card,
+      cardSkin,
       // the content each was checked for (header "Gameplay plugins": filtered at the match start when it is another)
       loadoutCs: session.loadoutCs ?? null,
       notOwnedCs: session.notOwnedCs ?? null,

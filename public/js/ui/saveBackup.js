@@ -22,7 +22,7 @@ import { LOADOUT_PREF, parseStored, parseStoredByChar, parseStoredOps } from './
 import { OWNERSHIP_PREF, cleanIds, parseStoredOwnership, parseStoredOwnershipChars } from './ownershipModel.js';
 import { diyPrefKey, parseStoredDiy, cleanPicks } from './diyModel.js';
 import { SKINS_PREF, SKINS_KEY, skinsStore, parseStoredSkins, setSkins } from './skins.js';
-import { CARD_PREF, CARD_KEY, cardStore, parseStoredCard, setCard } from './seatArt.js';
+import { CARD_PREF, CARD_KEY, CARD_SKIN_PREF, CARD_SKIN_KEY, cardStore, parseStoredCard, parseStoredCardSkin, setCard } from './seatArt.js';
 import { loadoutStore, applySavedLoadoutBundle } from './loadoutSync.js';
 import { settingsStore } from './settingsStore.js';
 import { sanitizeSettings } from './gameLogic.js';
@@ -141,6 +141,9 @@ export function buildSaveBackup(deps = {}) {
   const rawCard = deps.card !== undefined ? deps.card : (cardStore.get()[CARD_KEY] ?? readPref(CARD_PREF, ''));
   const card = parseStoredCard(rawCard);
 
+  const rawCardSkin = deps.cardSkin !== undefined ? deps.cardSkin : (cardStore.get()[CARD_SKIN_KEY] ?? readPref(CARD_SKIN_PREF, ''));
+  const cardSkin = parseStoredCardSkin(rawCardSkin);
+
   const rawSettings = deps.settings !== undefined ? deps.settings : settingsStore.get();
   const settings = sanitizeSettings(rawSettings);
 
@@ -167,6 +170,7 @@ export function buildSaveBackup(deps = {}) {
       diy,
       skins,
       card,
+      ...(cardSkin ? { cardSkin } : {}),
       settings,
       lang,
       prefs,
@@ -253,11 +257,12 @@ export function parseSaveBackup(raw, currentStats = emptyStats()) {
 
   const skins = isObj(d.skins) ? parseStoredSkins(d.skins) : null;
   const card = typeof d.card === 'string' ? parseStoredCard(d.card) : null;
+  const cardSkin = typeof d.cardSkin === 'string' ? parseStoredCardSkin(d.cardSkin) : '';
   const settings = isObj(d.settings) ? sanitizeSettings(d.settings) : null;
   const lang = cleanLang(d.lang);
   const prefs = isObj(d.prefs) ? sanitizePrefsMap(d.prefs) : null;
 
-  const hasAnySection = !!(name || statsResult || loadout || ownership || diy || skins || card !== null || settings || lang || (prefs && Object.keys(prefs).length));
+  const hasAnySection = !!(name || statsResult || loadout || ownership || diy || skins || card !== null || cardSkin !== '' || settings || lang || (prefs && Object.keys(prefs).length));
   if (!hasAnySection) return { ok: false, code: 'save-bad-file' };
 
   const loadoutCount = loadout ? Object.keys(loadout.byChar || loadout.entries || {}).length : 0;
@@ -267,7 +272,7 @@ export function parseSaveBackup(raw, currentStats = emptyStats()) {
 
   return {
     ok: true,
-    parsed: { name, stats: statsResult, loadout, ownership, diy, skins, card, settings, lang, prefs },
+    parsed: { name, stats: statsResult, loadout, ownership, diy, skins, card, cardSkin, settings, lang, prefs },
     summary: {
       name,
       statsTotal: statsResult ? statsResult.total : 0,
@@ -279,7 +284,7 @@ export function parseSaveBackup(raw, currentStats = emptyStats()) {
       notOwnedCount,
       diyCount,
       skinsCount,
-      hasCard: !!card,
+      hasCard: !!(card || cardSkin),
       hasSettings: !!settings,
       lang,
     },
@@ -333,7 +338,7 @@ export function applySaveBackup(parsed, deps = {}) {
   }
 
   if (parsed.skins) applySkins(parsed.skins);
-  if (parsed.card !== null) applyCard(parsed.card);
+  if (parsed.card !== null || parsed.cardSkin) applyCard(parsed.card ?? '', parsed.cardSkin || '');
   if (parsed.settings) applySettings(parsed.settings);
 
   if (parsed.prefs) {

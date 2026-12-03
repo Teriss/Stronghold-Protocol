@@ -76,10 +76,11 @@ import { hasScriptConsent, rememberScriptConsent, pageVersion } from '../content
 import { net } from '../net.js';
 import { store, useStore, shallowEqual, emptyMatch, isSpectating, savePref } from '../store.js';
 import { data, useData, getConfig } from '../data.js';
-import { chessAvatarUrl, chessPortraitUrl, roomCardPortraitUrls } from '../ui/assetUrls.js';
-import { CARD_KEY, cardStore, setCard, cardOperators, cardContext, cardGroups, cardMatches, rosterOperators, seatOperator, seatCardSkin, seatArtSrc,
-  withCardZh } from '../ui/seatArt.js';
+import { chessAvatarUrl } from '../ui/assetUrls.js';
+import { CARD_KEY, CARD_SKIN_KEY, cardStore, setCard, cardOperators, cardContext, cardGroups, cardMatches, rosterOperators,
+  seatArtSrc, withCardZh, cardSkinEntries, cardSkinMatches, seatCardSelection } from '../ui/seatArt.js';
 import { CARD_ROSTER } from '../../../shared/cardRoster.js';
+import { CARD_SKINS } from '../../../shared/cardSkins.js';
 import { skinsStore, SKINS_KEY, ownerSkin } from '../ui/skins.js';
 import { settingsStore } from '../ui/settingsStore.js';
 import { AI_LAST_PREF, difficultyInfo, modeInfo, ProtocolSelect } from './lobby.js';
@@ -274,59 +275,154 @@ function CardThumb({ src, name }) {
  *  in the picker's tiles (room.css `.cardpick__name.is-long`): such a word is about as wide as the tile. */
 const longWord = (name) => String(name || '').split(/\s+/).some((w) => w.length >= 12 && /^[\x21-\x7e]+$/.test(w));
 
-function CardPicker({ current, list, others = [], byChar = null, pending = false, rosterState = 'ready', roomVersion: version = DEFAULT_VERSION, m, localSkins = {}, onPick, onClose }) {
+const PAGE_SKINS = 120;
+
+function CardPicker({ current, currentSkin = '', list, others = [], byChar = null, pending = false, rosterState = 'ready',
+  roomVersion: version = DEFAULT_VERSION, m, cardSkins = null, lang = 'zh', localeName = (s) => s, localSkins = {}, onPick, onClose }) {
   const [q, setQ] = useState('');
   const [star, setStar] = useState(0);
+  const [tab, setTab] = useState('all'); // 'all' | 'outfit' | 'default' | 'room'
+  const [group, setGroup] = useState('');
+  const [limit, setLimit] = useState(PAGE_SKINS);
+  const skinEntries = useMemo(() => cardSkinEntries(cardSkins, m, { lang, localeName }), [cardSkins, m, lang]);
+  const hasCatalog = skinEntries.length > 0;
   const groups = useMemo(() => cardGroups(list, others, version), [list, others, version]);
-  const stars = useMemo(() => [...new Set(groups.flatMap((g) => g.ops.map((c) => c.rarity)).filter((r) => r > 0))].sort((a, b) => b - a), [groups]);
+  const stars = useMemo(() => {
+    const src = hasCatalog && tab !== 'room' ? skinEntries.map((c) => c.rarity) : groups.flatMap((g) => g.ops.map((c) => c.rarity));
+    return [...new Set(src.filter((r) => r > 0))].sort((a, b) => b - a);
+  }, [hasCatalog, tab, skinEntries, groups]);
+  const seriesList = useMemo(() => [...new Set(skinEntries.filter((e) => !e.isDefault && e.group).map((e) => e.group))].sort((a, b) => a.localeCompare(b, 'zh')), [skinEntries]);
+
+  useEffect(() => { setLimit(PAGE_SKINS); }, [tab, q, star, group]);
+
   const known = !!current && (byChar ? byChar.has(current) : list.some((c) => c.charId === current));
+  const knownSkin = !!currentSkin && skinEntries.some((e) => e.skinId === currentSkin);
   // a pick still loading (the 自选 pool, the roster): neither 默认 nor a notice yet
-  const waiting = !!current && !known && pending;
-  const lost = !!current && !known && !pending;
-  const autoOn = !known && !waiting;
+  const waiting = !knownSkin && !!current && !known && pending;
+  const lost = !knownSkin && !!current && !known && !pending;
+  const autoOn = !knownSkin && !known && !waiting;
   const needle = q.trim().toLowerCase();
-  const shown = groups.map((g) => ({ ...g, ops: g.ops.filter((c) => (!star || c.rarity === star) && cardMatches(c, needle)) }));
-  const count = shown.reduce((n, g) => n + g.ops.length, 0);
   const rosterBusy = rosterState === 'idle' || rosterState === 'loading';
-  const tile = (c, key) => {
-    const src = chessAvatarUrl(m, c, { skin: ownerSkin(c.charId, { localSkins }) });
-    const on = known && c.charId === current;
-    const title = c.other && Array.isArray(c.periods) && c.periods.length ? `${c.name} · ${c.periods.map((p) => versionLabel(p)).join(' / ')}` : c.name;
-    return html`<button key=${c.charId} type="button" class=${`cardpick__op r${c.rarity}${on ? ' is-on' : ''}`} aria-pressed=${on ? 'true' : 'false'}
-        data-char=${c.charId} data-group=${key} data-autofocus=${on ? '' : undefined} title=${title} onClick=${() => onPick(c.charId)}>
-      <${CardThumb} src=${src} name=${c.name} />
-      <span class=${`cardpick__name${longWord(c.name) ? ' is-long' : ''}`}>${c.name}</span>${c.rarity ? html`<span class="cardpick__star num">${c.rarity}★</span>` : null}
-    </button>`;
+  const filtered = useMemo(() => skinEntries.filter((e) => {
+    if (tab === 'outfit' && e.isDefault) return false;
+    if (tab === 'default' && !e.isDefault) return false;
+    if (group && (e.isDefault || e.group !== group)) return false;
+    if (star && e.rarity !== star) return false;
+    return cardSkinMatches(e, needle);
+  }), [skinEntries, tab, group, star, needle]);
+
+  if (!hasCatalog || tab === 'room') {
+    const shown = groups.map((g) => ({ ...g, ops: g.ops.filter((c) => (!star || c.rarity === star) && cardMatches(c, needle)) }));
+    const count = shown.reduce((n, g) => n + g.ops.length, 0);
+    const tile = (c, key) => {
+      const src = chessAvatarUrl(m, c, { skin: ownerSkin(c.charId, { localSkins }) });
+      const on = !currentSkin && known && c.charId === current;
+      const title = c.other && Array.isArray(c.periods) && c.periods.length ? `${c.name} · ${c.periods.map((p) => versionLabel(p)).join(' / ')}` : c.name;
+      return html`<button key=${c.charId} type="button" class=${`cardpick__op r${c.rarity}${on ? ' is-on' : ''}`} aria-pressed=${on ? 'true' : 'false'}
+          data-char=${c.charId} data-group=${key} data-autofocus=${on ? '' : undefined} title=${title} onClick=${() => onPick(c.charId, '')}>
+        <${CardThumb} src=${src} name=${c.name} />
+        <span class=${`cardpick__name${longWord(c.name) ? ' is-long' : ''}`}>${c.name}</span>${c.rarity ? html`<span class="cardpick__star num">${c.rarity}★</span>` : null}
+      </button>`;
+    };
+    const roomOps = shown.find((g) => g.key === 'room')?.ops || [];
+    return html`<${Modal} open=${true} class="cardpick" micro="SEAT CARD OPERATOR" title=${hasCatalog ? t('名片形象') : t('名片干员')} width="min(10.4rem, 96vw)"
+        onClose=${onClose} actions=${html`<${Button} variant="ghost" onClick=${onClose}>${t('关闭')}<//>`}>
+      ${hasCatalog ? html`<div class="cardpick__tabs" role="tablist" aria-label=${t('形象分类')}>
+        ${[['all', t('全部')], ['outfit', t('时装')], ['default', t('默认立绘')], ['room', t('按时期干员')]].map(([id, label]) =>
+          html`<button key=${id} type="button" role="tab" aria-selected=${tab === id ? 'true' : 'false'}
+            class=${tab === id ? 'is-on' : ''} onClick=${() => setTab(id)}>${label}</button>`)}
+      </div>` : null}
+      <div class="cardpick__bar">
+        <${TextField} class="cardpick__search" size="sm" icon="search" value=${q} onInput=${setQ} placeholder=${t('搜索干员')} />
+        <div class="cardpick__stars" role="radiogroup" aria-label=${t('稀有度')}>
+          ${[0, ...stars].map((v) => html`<button key=${v} type="button" role="radio" aria-checked=${star === v ? 'true' : 'false'}
+            class=${star === v ? 'is-on' : ''} onClick=${() => setStar(v)}>${v ? html`<span class="num">${v}★</span>` : t('全部')}</button>`)}
+        </div>
+      </div>
+      <div class="cardpick__grid" data-testid="card-picker">
+        <p key="h-room" class="cardpick__group" role="heading" aria-level="3" data-group="room">${t('本房间版本 · {version}', { version: versionLabel(version) })}</p>
+        <button key="auto" type="button" class=${`cardpick__op cardpick__op--auto${autoOn ? ' is-on' : ''}`} aria-pressed=${autoOn ? 'true' : 'false'}
+            data-char="" data-group="room" data-autofocus=${autoOn ? '' : undefined} title=${t('按博士编号自动分配')} onClick=${() => onPick('', '')}>
+          <span class="cardpick__img"><${Icon} name="refresh" /></span><span class="cardpick__name">${t('默认')}</span>
+        </button>
+        ${roomOps.map((c) => tile(c, 'room'))}
+        ${shown.filter((g) => g.key !== 'room' && g.ops.length).map((g) => [
+          html`<p key=${`h-${g.key}`} class="cardpick__group" role="heading" aria-level="3" data-group=${g.key}>${t('其他时期 · {version}', { version: versionLabel(g.version) })}</p>`,
+          ...g.ops.map((c) => tile(c, g.key)),
+        ])}
+      </div>
+      ${count ? null : html`<p class="cardpick__empty">${t('没有符合条件的干员')}</p>`}
+      ${rosterBusy ? html`<p class="cardpick__notice is-loading" data-testid="card-roster-loading"><${Spinner} size="sm" /><span class="cardpick__said">${t('其他时期载入中…')}</span></p>`
+        : rosterState === 'missing' ? html`<p class="cardpick__notice is-failed" data-testid="card-roster-failed"><${Icon} name="warn" /><span class="cardpick__said">${t('其他时期的干员暂时无法载入')}</span>
+            <${Button} variant="ghost" size="sm" icon="refresh" onClick=${() => data.invalidate(CARD_ROSTER)}>${t('重试')}<//></p>`
+        : null}
+      ${lost ? html`<p class="cardpick__notice is-lost" data-testid="card-pick-lost"><${Icon} name="info" /><span class="cardpick__said">${t('之前选的名片干员在这里不可用，名片暂时显示默认干员')}</span></p>` : null}
+      <p class="cardpick__note"><${Icon} name="info" /><span>${t('选择后，同盟里的博士都会看到这张立绘')}<br />${t('其他时期的干员只作名片展示，不影响本局卡池')}</span></p>
+    <//>`;
+  }
+
+  const currentEntry = currentSkin ? skinEntries.find((e) => e.skinId === currentSkin) || null : null;
+  const visible = filtered.slice(0, limit);
+  const hasMore = visible.length < filtered.length;
+  const onGridScroll = (ev) => {
+    if (!hasMore) return;
+    const el = ev.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240) setLimit((n) => Math.min(filtered.length, n + PAGE_SKINS));
   };
-  const roomOps = shown.find((g) => g.key === 'room')?.ops || [];
-  return html`<${Modal} open=${true} class="cardpick" micro="SEAT CARD OPERATOR" title=${t('名片干员')} width="min(10.4rem, 96vw)"
+  const showAuto = !needle && !star && !group && tab === 'all';
+
+  return html`<${Modal} open=${true} class="cardpick" micro="SEAT CARD APPEARANCE" title=${t('名片形象')} width="min(10.8rem, 96vw)"
       onClose=${onClose} actions=${html`<${Button} variant="ghost" onClick=${onClose}>${t('关闭')}<//>`}>
+    <div class="cardpick__tabs" role="tablist" aria-label=${t('形象分类')}>
+      ${[['all', t('全部')], ['outfit', t('时装')], ['default', t('默认立绘')], ['room', t('按时期干员')]].map(([id, label]) =>
+        html`<button key=${id} type="button" role="tab" aria-selected=${tab === id ? 'true' : 'false'}
+          class=${tab === id ? 'is-on' : ''} onClick=${() => setTab(id)}>${label}</button>`)}
+    </div>
+    ${currentEntry ? html`<div class="cardpick__current">
+      <${CardThumb} src=${currentEntry.avatar || currentEntry.portrait} name=${currentEntry.charName} />
+      <span class="cardpick__current-info">
+        <b>${currentEntry.isDefault ? currentEntry.charName : currentEntry.name}</b>
+        <small>${currentEntry.isDefault ? (currentEntry.stage === 'E2' ? t('精英二') : t('初始')) : `${currentEntry.charName}${currentEntry.group ? ` · ${currentEntry.group}` : ''}`}</small>
+      </span>
+      <${Button} variant="ghost" size="sm" onClick=${() => onPick('', '')}>${t('恢复默认')}<//>
+    </div>` : null}
     <div class="cardpick__bar">
-      <${TextField} class="cardpick__search" size="sm" icon="search" value=${q} onInput=${setQ} placeholder=${t('搜索干员')} />
+      <${TextField} class="cardpick__search" size="sm" icon="search" value=${q} onInput=${setQ} placeholder=${t('搜索皮肤名、系列、干员名或代号')} />
+      ${tab !== 'default' && seriesList.length ? html`<select class="cardpick__series" aria-label=${t('时装系列')} value=${group}
+          onChange=${(e) => setGroup(e.currentTarget.value)}>
+        <option value="">${t('全部系列')}</option>
+        ${seriesList.map((g) => html`<option key=${g} value=${g}>${g}</option>`)}
+      </select>` : null}
       <div class="cardpick__stars" role="radiogroup" aria-label=${t('稀有度')}>
         ${[0, ...stars].map((v) => html`<button key=${v} type="button" role="radio" aria-checked=${star === v ? 'true' : 'false'}
           class=${star === v ? 'is-on' : ''} onClick=${() => setStar(v)}>${v ? html`<span class="num">${v}★</span>` : t('全部')}</button>`)}
       </div>
     </div>
-    <div class="cardpick__grid" data-testid="card-picker">
-      <p key="h-room" class="cardpick__group" role="heading" aria-level="3" data-group="room">${t('本房间版本 · {version}', { version: versionLabel(version) })}</p>
-      <button key="auto" type="button" class=${`cardpick__op cardpick__op--auto${autoOn ? ' is-on' : ''}`} aria-pressed=${autoOn ? 'true' : 'false'}
-          data-char="" data-group="room" data-autofocus=${autoOn ? '' : undefined} title=${t('按博士编号自动分配')} onClick=${() => onPick('')}>
+    <div class="cardpick__grid" data-testid="card-picker" onScroll=${onGridScroll}>
+      ${showAuto ? html`<button key="auto" type="button" class=${`cardpick__op cardpick__op--auto${autoOn ? ' is-on' : ''}`} aria-pressed=${autoOn ? 'true' : 'false'}
+          data-char="" data-skin="" data-autofocus=${autoOn ? '' : undefined} title=${t('按博士编号自动分配')} onClick=${() => onPick('', '')}>
         <span class="cardpick__img"><${Icon} name="refresh" /></span><span class="cardpick__name">${t('默认')}</span>
-      </button>
-      ${roomOps.map((c) => tile(c, 'room'))}
-      ${shown.filter((g) => g.key !== 'room' && g.ops.length).map((g) => [
-        html`<p key=${`h-${g.key}`} class="cardpick__group" role="heading" aria-level="3" data-group=${g.key}>${t('其他时期 · {version}', { version: versionLabel(g.version) })}</p>`,
-        ...g.ops.map((c) => tile(c, g.key)),
-      ])}
+      </button>` : null}
+      ${visible.map((e) => {
+        const on = currentSkin ? e.skinId === currentSkin : false;
+        const primary = e.isDefault ? e.charName : e.name;
+        const sub = e.isDefault ? (e.stage === 'E2' ? t('精英二') : t('初始')) : e.charName;
+        const title = `${e.charName} · ${e.isDefault ? sub : e.name}${e.group ? ` · ${e.group}` : ''}`;
+        return html`<button key=${e.skinId} type="button" class=${`cardpick__op cardpick__skin r${e.rarity}${on ? ' is-on' : ''}`}
+            aria-pressed=${on ? 'true' : 'false'} data-char=${e.charId} data-skin=${e.skinId}
+            data-autofocus=${on ? '' : undefined} title=${title} onClick=${() => onPick(e.charId, e.skinId)}>
+          <${CardThumb} src=${e.avatar || e.portrait} name=${e.charName} />
+          <span class=${`cardpick__name${longWord(primary) ? ' is-long' : ''}`}>${primary}</span>
+          <span class="cardpick__sub">${sub}</span>
+          ${e.rarity ? html`<span class="cardpick__star num">${e.rarity}★</span>` : null}
+        </button>`;
+      })}
+      ${hasMore ? html`<button type="button" class="cardpick__more" onClick=${() => setLimit((n) => Math.min(filtered.length, n + PAGE_SKINS))}>
+        ${t('显示更多（剩余 {n} 项）', { n: filtered.length - visible.length })}
+      </button>` : null}
     </div>
-    ${count ? null : html`<p class="cardpick__empty">${t('没有符合条件的干员')}</p>`}
-    ${rosterBusy ? html`<p class="cardpick__notice is-loading" data-testid="card-roster-loading"><${Spinner} size="sm" /><span class="cardpick__said">${t('其他时期载入中…')}</span></p>`
-      : rosterState === 'missing' ? html`<p class="cardpick__notice is-failed" data-testid="card-roster-failed"><${Icon} name="warn" /><span class="cardpick__said">${t('其他时期的干员暂时无法载入')}</span>
-          <${Button} variant="ghost" size="sm" icon="refresh" onClick=${() => data.invalidate(CARD_ROSTER)}>${t('重试')}<//></p>`
-      : null}
-    ${lost ? html`<p class="cardpick__notice is-lost" data-testid="card-pick-lost"><${Icon} name="info" /><span class="cardpick__said">${t('之前选的名片干员在这里不可用，名片暂时显示默认干员')}</span></p>` : null}
-    <p class="cardpick__note"><${Icon} name="info" /><span>${t('选择后，同盟里的博士都会看到这张立绘')}<br />${t('其他时期的干员只作名片展示，不影响本局卡池')}</span></p>
+    ${filtered.length ? null : html`<p class="cardpick__empty">${t('没有符合条件的形象')}</p>`}
+    <p class="cardpick__note"><${Icon} name="info" /><span>${t('选择后，同盟里的博士都会看到这张立绘')}<br />${t('名片形象与干员调配皮肤相互独立，拥有对应皮肤即可直接使用，不影响本局卡池')}</span></p>
   <//>`;
 }
 
@@ -620,11 +716,12 @@ export function RoomScreen() {
   // engine sends: ui/loadoutSync.js installCardSync), and the outfits the cards wear — this browser's choices and the
   // 「显示其他玩家的皮肤」 switch (docs/SKINS.md)
   // (#877, DESIGN §37.325: the cross-period roster with them — one small file, never another version's data)
-  useData('chess', 'assets', 'config', 'backups', CARD_ROSTER);
+  useData('chess', 'assets', 'config', 'backups', CARD_ROSTER, CARD_SKINS);
   const chess = data.get('chess');
   const backups = data.get('backups');
   const roster = data.getRaw(CARD_ROSTER);
   const rosterState = data.status(CARD_ROSTER);
+  const cardSkins = data.getRaw(CARD_SKINS);
   const lang = data.locale();
   // the room version's chess records and 自选编队 pool (ui/seatArt.js cardOperators — the room's part of the server's
   // cardAllowed; each with its Chinese name too in another language, withCardZh, for the picker's search), then the other
@@ -639,6 +736,7 @@ export function RoomScreen() {
   const cards = useMemo(() => cardContext(cardList, { pending: !backups || rosterState === 'idle' || rosterState === 'loading', extra: others }),
     [cardList, backups, others, rosterState]);
   const myCard = useStore((s) => s[CARD_KEY], Object.is, cardStore);
+  const myCardSkin = useStore((s) => s[CARD_SKIN_KEY], Object.is, cardStore);
   const localSkins = useStore((s) => s[SKINS_KEY], Object.is, skinsStore);
   const otherSkins = useStore((s) => s.otherSkins !== false, Object.is, settingsStore);
   const [picking, setPicking] = useState(false);
@@ -677,9 +775,8 @@ export function RoomScreen() {
     setVersionOpen(false);
     toast(t('同盟已切换到「{version}」', { version: versionLabel(roomVersion(room)) }), 'success');
   }, [room?.code, room?.version]);
-  // the room sees one's pick once the server has it (seats[].card): ui/loadoutSync.js installCardSync sends it after
-  // every pick, welcome and content change and retries a RATE / TIMEOUT / OFFLINE refusal (review of PR #813)
-  const pickCard = (charId) => { setCard(charId); setPicking(false); };
+  // the room sees one's pick once the server has it (seats[].card / cardSkin): ui/loadoutSync.js installCardSync sends it
+  const pickCard = (charId, skinId = '') => { setCard(charId, skinId); setPicking(false); };
 
   if (!room) return null;
   const online = conn.status === 'online';
@@ -892,13 +989,14 @@ export function RoomScreen() {
 
     <main class=${`seats rs-seats${coop ? '' : ' seats--solo'}`}>
       ${facts.seats.map((s, i) => {
-        const op = seatOperator(s, cards, { myId: me.playerId, myCard });
-        // the player's outfit for that operator (header "Outfits"); null = the default art
-        const skin = op ? seatCardSkin(s, op.chess.charId, { myId: me.playerId, localSkins, players: facts.occupied, otherSkins }) : null;
+        const sel = seatCardSelection(s, cards, {
+          myId: me.playerId, myCard, myCardSkin, cardSkins, assets: data.get('assets'),
+          localSkins, players: facts.occupied, otherSkins, lang, localeName: (x) => data.localeName(x),
+        });
         return html`<${SeatCard} key=${s ? `p${s.playerId}` : `e${i}`} seat=${s} index=${i} room=${room} facts=${facts}
           myId=${me.playerId} busy=${busy} onAddBot=${addBot} onRemoveBot=${removeBot} onKick=${kick} onInvite=${() => copy('code')} onSpectate=${spectate}
-          portraits=${op ? roomCardPortraitUrls(data.get('assets'), op.chess, { skin }) : []}
-          operator=${op?.chess} onPickCard=${() => setPicking(true)}
+          portraits=${sel?.portraits || []}
+          operator=${sel ? { name: sel.label } : null} onPickCard=${() => setPicking(true)}
           fresh=${shownRoom.current === room.code} />`;
       })}
       ${coop ? null : html`<aside class="solo-brief rs-brief brackets">
@@ -951,8 +1049,8 @@ export function RoomScreen() {
             <//>`}
       </div>
     </footer>
-    ${picking ? html`<${CardPicker} current=${myCard} list=${cardList} others=${others} byChar=${cards.byChar} pending=${cards.pending} rosterState=${rosterState}
-      roomVersion=${roomVersion(room)} m=${data.get('assets')} localSkins=${localSkins} onPick=${pickCard} onClose=${() => setPicking(false)} />` : null}
+    ${picking ? html`<${CardPicker} current=${myCard} currentSkin=${myCardSkin} list=${cardList} others=${others} byChar=${cards.byChar} pending=${cards.pending} rosterState=${rosterState}
+      roomVersion=${roomVersion(room)} m=${data.get('assets')} cardSkins=${cardSkins} lang=${lang} localeName=${(x) => data.localeName(x)} localSkins=${localSkins} onPick=${pickCard} onClose=${() => setPicking(false)} />` : null}
     ${protoOpen ? facts.isHost
       ? html`<${ProtocolSelect} roomMode=${room.mode} difficulty=${ladder ? room.difficulty : protoPick || room.difficulty} onDifficulty=${setProtoPick} onClose=${closeProto}
           onCreate=${confirmDifficulty} busy=${busy === 'diff' ? 'create' : null} online=${online} action=${t('确认')} hint=${protoHint} difficulties=${protoDifficulties}

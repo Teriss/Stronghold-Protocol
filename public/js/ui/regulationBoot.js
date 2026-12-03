@@ -15,7 +15,10 @@
 import { html } from './components.js';
 import { PlayerAvatar } from './gameComponents.js';
 import { uiUrl, factionIconUrl } from './assetUrls.js';
-import { cardOperators, cardContext, seatOperator } from './seatArt.js';
+import { cardOperators, cardContext, seatCardSelection, cardStore, CARD_KEY, CARD_SKIN_KEY } from './seatArt.js';
+import { CARD_SKINS } from '../../../shared/cardSkins.js';
+import { skinsStore, SKINS_KEY } from './skins.js';
+import { settingsStore } from './settingsStore.js';
 import { useEffect, useRef } from '../../vendor/hooks.module.js';
 import { data } from '../data.js';
 import { t } from '../../../shared/i18n.js';
@@ -56,20 +59,30 @@ function hash32(s) {
 }
 
 /**
- * Who stands on the screen: each doctor's 名片干员 (the room's seat card — the pick, else the room screen's default from
+ * Who stands on the screen: each doctor's 名片干员 / 名片形象 (the room's seat card — the pick, else the room screen's default from
  * the pool; a bot, which has no card, gets one from the pool by its id [ASSUMED: the official co-op has no bots]), the
  * drawn special enemies' official display models (factions.types[type].showEnemyId) and the leader (bosses[bossId].enemyKey).
- * @param {{ players: any[], seats?: any[] | null, pub: any, chess?: any, backups?: any, factions?: any, bosses?: any, myId?: any }} o
- * @returns {{ doctors: Array<{ playerId: any, name: string, charId: string | null }>, specials: Array<{ type: string, name: string, icon: string | null, enemyId: string | null }>, leader: string | null }}
+ * @param {{ players: any[], seats?: any[] | null, pub: any, chess?: any, backups?: any, factions?: any, bosses?: any, myId?: any,
+ *   cardSkins?: unknown, myCard?: string, myCardSkin?: string, assets?: any, localSkins?: Record<string, string>, otherSkins?: boolean }} o
+ * @returns {{ doctors: Array<{ playerId: any, name: string, charId: string | null, skinId: string | null, spine: any }>, specials: Array<{ type: string, name: string, icon: string | null, enemyId: string | null }>, leader: string | null }}
  */
-export function bootCast({ players, seats = null, pub, chess = null, backups = null, factions = null, bosses = null, myId = null }) {
+export function bootCast({ players, seats = null, pub, chess = null, backups = null, factions = null, bosses = null, myId = null,
+  cardSkins = null, myCard = '', myCardSkin = '', assets = null, localSkins = {}, otherSkins = true }) {
   const ctx = cardContext(cardOperators(Array.isArray(chess) ? chess : chess ? Object.values(chess) : [], backups));
   const seatOf = (pid) => (Array.isArray(seats) ? seats.find((s) => s && s.playerId === pid) : null);
   const doctors = (Array.isArray(players) ? players : []).slice(0, 6).map((p) => {
     const seat = seatOf(p.playerId) || { playerId: p.playerId, isBot: !!p.isBot };
-    const op = seatOperator({ ...seat, isBot: false }, ctx, { myId });
-    const fallback = !op && ctx.pool.length ? ctx.pool[hash32(p.playerId) % ctx.pool.length] : null;
-    return { playerId: p.playerId, name: p.name || '', charId: op?.chess?.charId || fallback?.charId || null };
+    const sel = seatCardSelection({ ...seat, isBot: false }, ctx, {
+      myId, myCard, myCardSkin, cardSkins, assets, localSkins, players, otherSkins,
+    });
+    const fallback = !sel && ctx.pool.length ? ctx.pool[hash32(p.playerId) % ctx.pool.length] : null;
+    return {
+      playerId: p.playerId,
+      name: p.name || '',
+      charId: sel?.charId || fallback?.charId || null,
+      skinId: sel?.skinId || null,
+      spine: sel?.spine || null,
+    };
   });
   const types = factions?.types || {};
   const specials = (Array.isArray(pub?.factions) ? pub.factions : []).map((type) => {
@@ -110,6 +123,7 @@ export function HoloMap({ stage }) {
  */
 function ChibiLine({ left, right, leader }) {
   const host = useRef(null);
+  const leftKey = left.map((d) => `${d.charId || ''}:${d.skinId || ''}`).join(',');
   useEffect(() => {
     const el = host.current;
     if (!el) return undefined;
@@ -117,7 +131,7 @@ function ChibiLine({ left, right, leader }) {
     let app = null;
     (async () => {
       try {
-        const { spineEntry, loadSpineData } = await import('../assets.js');
+        const { spineEntry, loadSpineData, validSpine } = await import('../assets.js');
         const { ensurePixi } = await import('../render/app/pixi.js');
         const P = await ensurePixi();
         if (dead || !P?.spine?.Spine) return;
@@ -135,12 +149,13 @@ function ChibiLine({ left, right, leader }) {
         const leftW = (0.36 * width) / Math.max(1, left.length);
         const rightW = (0.22 * width) / Math.max(1, right.length);
         const slots = [
-          ...left.map((id, i) => ({ id, x: width * 0.04 + leftW * (i + 0.5), h: 0.62, w: leftW })),
-          ...right.map((id, i) => ({ id, x: width * 0.62 + rightW * (i + 0.5), h: 0.56, w: rightW })),
-          ...(leader ? [{ id: leader, x: width * 0.92, h: 0.78, w: width * 0.15 }] : []),
+          ...left.map((d, i) => ({ id: d.charId, skin: d.skinId, spine: d.spine, x: width * 0.04 + leftW * (i + 0.5), h: 0.62, w: leftW })),
+          ...right.map((id, i) => ({ id, skin: null, spine: null, x: width * 0.62 + rightW * (i + 0.5), h: 0.56, w: rightW })),
+          ...(leader ? [{ id: leader, skin: null, spine: null, x: width * 0.92, h: 0.78, w: width * 0.15 }] : []),
         ];
         await Promise.all(slots.map(async (s) => {
-          const entry = spineEntry(m, s.id, { local });
+          const entry = (s.spine && validSpine(s.spine) ? s.spine : null)
+            || spineEntry(m, s.id, { local, ...(s.skin ? { skin: s.skin } : {}) });
           if (!entry) return;
           let sd;
           try { sd = await loadSpineData(entry); } catch { return; }
@@ -162,7 +177,7 @@ function ChibiLine({ left, right, leader }) {
       dead = true;
       if (app) { try { app.destroy(true, { children: true, texture: false, baseTexture: false }); } catch { /* gone */ } app = null; }
     };
-  }, [left.join(','), right.join(','), leader]);
+  }, [leftKey, right.join(','), leader]);
   return html`<div class="rboot__chibis" ref=${host} aria-hidden="true"></div>`;
 }
 
@@ -188,8 +203,22 @@ export function RegulationBoot({ players, myId, pub, seats = null, leaving = fal
   const config = data.get('config');
   const mode = config?.modes?.[pub?.modeId] || null;
   const stage = pub?.stageId && data.lookup ? data.lookup('stages', pub.stageId) : null;
-  const cast = bootCast({ players, seats, pub, chess: data.list ? data.list('chess') : data.get('chess'), backups: data.get('backups'), factions: data.get('factions'), bosses: data.get('bosses'), myId });
   const m = data.get('assets');
+  const { [CARD_KEY]: myCard = '', [CARD_SKIN_KEY]: myCardSkin = '' } = cardStore.get();
+  const cast = bootCast({
+    players, seats, pub,
+    chess: data.list ? data.list('chess') : data.get('chess'),
+    backups: data.get('backups'),
+    factions: data.get('factions'),
+    bosses: data.get('bosses'),
+    myId,
+    cardSkins: data.getRaw ? data.getRaw(CARD_SKINS) : null,
+    myCard,
+    myCardSkin,
+    assets: m,
+    localSkins: skinsStore.get()[SKINS_KEY] || {},
+    otherSkins: settingsStore.get().otherSkins !== false,
+  });
   const list = (Array.isArray(players) ? players : []).slice(0, 6);
   return html`<div class=${cx('pboot', 'pboot--reg', leaving && 'is-leaving', loading && 'is-loading')} role="status" aria-live="polite"
       aria-label=${t('协议启动！')} data-testid="protocol-boot" data-banner="gameStart">
@@ -205,7 +234,7 @@ export function RegulationBoot({ players, myId, pub, seats = null, leaving = fal
           const icon = s.icon ? factionIconUrl(m, s.icon) : null;
           return html`<li key=${s.type}><b>${s.name}</b>${icon ? html`<img src=${icon} alt="" draggable="false" />` : html`<i></i>`}</li>`;
         })}</ul>
-        <${ChibiLine} left=${cast.doctors.map((d) => d.charId).filter(Boolean)} right=${cast.specials.map((s) => s.enemyId).filter(Boolean)} leader=${cast.leader} />
+        <${ChibiLine} left=${cast.doctors.filter((d) => d.charId)} right=${cast.specials.map((s) => s.enemyId).filter(Boolean)} leader=${cast.leader} />
         <h2 class="rboot__title">${t('协议启动！')}</h2>
         <span class="rboot__sub">STRONGHOLD PROTOCOL</span>
         <span class="pboot__conn">${t('正在连接')}<i class="pboot__dots"></i></span>

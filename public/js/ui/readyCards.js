@@ -5,8 +5,10 @@
 // [ASSUMED] the length (the recording holds it about 1.5 s before the briefing). Styles: css/screens/protocol-boot.css.
 import { html } from './components.js';
 import { PlayerAvatar } from './gameComponents.js';
-import { chessPortraitUrl } from './assetUrls.js';
-import { cardOperators, cardContext, seatOperator } from './seatArt.js';
+import { cardOperators, cardContext, seatCardSelection, cardStore, CARD_KEY, CARD_SKIN_KEY } from './seatArt.js';
+import { CARD_SKINS } from '../../../shared/cardSkins.js';
+import { skinsStore, SKINS_KEY } from './skins.js';
+import { settingsStore } from './settingsStore.js';
 import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { data } from '../data.js';
 import { t } from '../../../shared/i18n.js';
@@ -43,14 +45,21 @@ export function ReadyCards({ players, seats = null, myId = null, matchKey, elaps
   }, [on]);
   if (!on) return null;
   const m = data.get('assets');
+  const cardSkins = data.getRaw ? data.getRaw(CARD_SKINS) : null;
   const ctx = cardContext(cardOperators(data.list ? data.list('chess') : [], data.get('backups')));
+  const { [CARD_KEY]: myCard = '', [CARD_SKIN_KEY]: myCardSkin = '' } = cardStore.get();
+  const localSkins = skinsStore.get()[SKINS_KEY] || {};
+  const otherSkins = settingsStore.get().otherSkins !== false;
   const list = (Array.isArray(players) ? players : []).slice(0, 4);
   return html`<div class="rcards" role="status" aria-label=${t('准备就绪！')} data-testid="ready-cards">
     <div class="rcards__row">
       ${list.map((p, i) => {
         const seat = (Array.isArray(seats) ? seats.find((s) => s && s.playerId === p.playerId) : null) || { playerId: p.playerId };
-        const op = seatOperator({ ...seat, isBot: false }, ctx, { myId });
-        const src = op?.chess ? chessPortraitUrl(m, op.chess) : null;
+        const sel = seatCardSelection({ ...seat, isBot: false }, ctx, {
+          myId, myCard, myCardSkin, cardSkins, assets: m, localSkins, players: list, otherSkins,
+          lang: data.locale?.() || 'zh', localeName: (s) => data.localeName?.(s) || s,
+        });
+        const src = sel?.portraits?.[0] || null;
         return html`<div key=${p.playerId} class="rcards__card" style=${`--i:${i}`}>
           ${src ? html`<img class="rcards__art" src=${src} alt="" draggable="false" />` : html`<i class="rcards__art is-empty"></i>`}
           <span class="rcards__bar"><span class="rcards__face"><${PlayerAvatar} player=${p} self=${p.playerId === myId} /></span><b>${p.name || ''}</b></span>

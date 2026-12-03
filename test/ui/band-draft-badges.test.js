@@ -69,7 +69,8 @@ test('the order rows\' name cards wear the doctor\'s outfit (B6, docs/SKINS.md):
   // alone (#877 review); unit-tested in seat-art.test.js)
   assert.match(src, /const matchOps = useMemo\(\(\) => operatorCharIds\(\{ chess: data\.getRaw\('chess'\), backups: data\.getRaw\('backups'\) \}\), \[gd\.ready, gd\.backups\]\);/);
   assert.match(src, /const skinPlayers = useMemo\(\(\) => cardSkinPlayers\(players, roomSeats, matchOps\), \[pub, roomSeats, matchOps\]\);/);
-  assert.match(src, /const skin = op \? seatCardSkin\(p, op\.chess\.charId, \{ myId, localSkins, players: skinPlayers, otherSkins \}\) : null;\n\s+return op \? \[chessPortraitUrl\(data\.get\('assets'\), op\.chess, \{ skin \}\), skin \? chessPortraitUrl\(data\.get\('assets'\), op\.chess\) : null\] : null;/);
+  assert.match(src, /const sel = seatCardSelection\(\{\s*\.\.\.p,\s*\.\.\.seat\s*\}, cards,/);
+  assert.match(src, /return sel \? sel\.portraits : null;/);
   assert.match(src, /const art = seatArtSrc\(arts, badArt\);/);
   assert.match(src, /<img key=\$\{art\} class="dorder__art" src=\$\{art\}[^>]*onError=\$\{\(\) => setBadArt\(/);
   assert.match(read('docs/SKINS.md'), /strategy draft's name cards/);

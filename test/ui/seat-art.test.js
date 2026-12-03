@@ -167,11 +167,11 @@ test('a picture that fails to load: the outfit gives way to the default portrait
   assert.equal(seatArtSrc([PLAIN, PLAIN], [PLAIN]), null, 'an outfit this page lacks drew the default already: no second try');
   assert.equal(seatArtSrc([null, null]), null);
   assert.equal(seatArtSrc(undefined), null);
-  // screens/room.js: the card gets both pictures and walks them on each failed load
+  // screens/room.js: the card gets the portrait list and walks it on each failed load
   const room = readFileSync(path.join(ROOT, 'public/js/screens/room.js'), 'utf8');
-  assert.match(room, /const art = seat\.isBot \? null : seatArtSrc\(\[portrait, portraitDefault\], badArt\);/);
+  assert.match(room, /const art = seat\.isBot \? null : seatArtSrc\(portraits, badArt\);/);
   assert.match(room, /onError=\$\{\(\) => setBadArt\(\(b\) => \(b\.includes\(art\) \? b : \[\.\.\.b, art\]\)\)\}/);
-  assert.match(room, /portraitDefault=\$\{op && skin \? chessPortraitUrl\(data\.get\('assets'\), op\.chess\) : null\}/);
+  assert.match(room, /portraits=\$\{sel\?\.portraits \|\| \[\]\}/);
 });
 
 test('the pick\'s store: a string pref, \'\' for 默认; setCard persists and tells the store', () => {
