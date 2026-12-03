@@ -969,6 +969,12 @@
 .lo-op__quick--cult { width: var(--qcw); padding: max(.08rem, calc(5px * var(--sp-ui, 1))); justify-content: center; }
 .lo-op__quick--cult .lo-cult { flex-direction: column; align-items: stretch; width: 100%; }
 .lo-op__quick--cult .lo-select { width: 100%; }
+.lo-op__quick--skin .lo-q--skin { position: relative; flex: none; width: var(--q); height: var(--q); padding: 0; overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, .24); background: #202020; }
+.lo-op__quick--skin .lo-q--skin img { width: 100%; height: 100%; object-fit: cover; object-position: center top; display: block; }
+.lo-op__quick--skin .lo-q--skin.is-on { border-color: #1e8fff; box-shadow: 0 0 .06rem rgba(30, 143, 255, .6); opacity: 1; }
+.lo-op__quick--skin .lo-q__glyph { display: grid; place-items: center; width: 100%; height: 100%;
+  font-size: max(calc(.16 * var(--t)), 10px); font-weight: 800; color: var(--text-md); }
 .lo-op__none { margin: auto 0; font-size: max(calc(.12 * var(--t)), 9px); color: var(--text-dim); writing-mode: vertical-rl; letter-spacing: .2em; }
 /* 甄选干员 (自选编队) closing tiers 5 / 6: the official 自选 frame (orange, the operator_diy corner) */
 .lo-op--diy { flex-direction: column; align-items: center; justify-content: center; gap: max(.08rem, calc(4px * var(--sp-ui, 1))); width: calc(var(--ch) * .62); height: var(--ch);
@@ -1061,7 +1067,7 @@
 .lo-ddstats .dstat__k { color: #555; }
 .lo-ddstats .dstat__v { color: #161616; }
 /* the tabs: dark, the chosen one light */
-.lo-ddtabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: max(.6rem, 32px, calc(40px * var(--sp-ui, 1))); background: #2b2b2b; }
+.lo-ddtabs { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: max(.6rem, 32px, calc(40px * var(--sp-ui, 1))); background: #2b2b2b; }
 .lo-ddtab { display: flex; align-items: center; justify-content: safe center; gap: 2px; min-width: 0; padding: 0 2px; font: inherit; font-size: max(calc(.3 * var(--t)), 12px); font-weight: 800;
   color: #ededed; background: #2b2b2b; border: 0; cursor: var(--sp-cursor-pointer, pointer); white-space: nowrap; overflow: hidden; }
 .lo-ddtab:hover:not(.is-on) { background: #383838; }
@@ -1081,15 +1087,21 @@
 .lo-ddbond__icon img { width: 70%; height: 70%; object-fit: contain; }
 .lo-ddbond__desc { font-size: max(calc(.17 * var(--t)), 11px); line-height: 1.6; color: #2c2c2c; }
 /* the skills' and the modules' own heads give way to the official banner and the 初始 / 精锐 pill above */
-.lo-ddpane > .lo-sec > .lo-sec__head { display: none; }
+.lo-ddpane:not(.lo-ddpane--skin) > .lo-sec > .lo-sec__head { display: none; }
 /* the panel covers the bar's left as on the official screen: the two blocks step aside while it is open (the lock chip
    after them stays where it was, still said once) */
 .lo--deck.has-drawer .lo-chips2, .lo--deck.has-drawer .lo-top__left > .lo-info { visibility: hidden; }
 /* the shared sections on the light panel */
 .lo-ddetail .lo-sec + .lo-sec, .lo-ddetail .lo-sec { margin-top: 0; }
 .lo-ddetail .lo-sec__head h3::before { background: var(--mint-500); }
-.lo-ddetail .lo-skill, .lo-ddetail .lo-mod { background: rgba(255, 255, 255, .55); border-color: rgba(0, 0, 0, .1); }
-.lo-ddetail .lo-skill:hover, .lo-ddetail .lo-mod:hover { background: rgba(255, 255, 255, .8); }
+.lo-ddetail .lo-skill, .lo-ddetail .lo-mod, .lo-ddetail .lo-skin { background: rgba(255, 255, 255, .55); border-color: rgba(0, 0, 0, .1); }
+.lo-ddetail .lo-skill:hover, .lo-ddetail .lo-mod:hover, .lo-ddetail .lo-skin:hover { background: rgba(255, 255, 255, .8); border-color: rgba(0, 0, 0, .24); }
+.lo-ddetail .lo-skins { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lo-ddetail .lo-skin.is-on { color: #0b241f; background: linear-gradient(180deg, rgba(17, 168, 142, .22), rgba(255, 255, 255, .82) 75%); border-color: var(--mint-500); box-shadow: inset 0 0 0 1px rgba(17, 168, 142, .45); }
+.lo-ddetail .lo-skin__art { background: rgba(0, 0, 0, .08); border-color: rgba(0, 0, 0, .12); }
+@media (max-width: 1000px) and (max-height: 520px) {
+  .lo-ddetail .lo-skins { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 .lo-ddetail .lo-skill.is-on { background: linear-gradient(90deg, rgba(30, 160, 255, .16), rgba(255, 255, 255, .7) 70%); border-color: #1e8fff; box-shadow: inset 0 0 0 1px rgba(30, 143, 255, .5); }
 .lo-ddetail .lo-skill.is-on .lo-skill__slot { color: #0c6fd0; border-color: rgba(30, 143, 255, .6); }
 .lo-ddetail .lo-mod.is-on { background: linear-gradient(90deg, rgba(242, 189, 62, .22), rgba(255, 255, 255, .7) 75%); }
@@ -1360,102 +1372,38 @@ button.diy-dc__box:disabled { opacity: .4; cursor: var(--sp-cursor-default, defa
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: max(.16rem, 12px);
   background: rgba(5, 9, 8, 0.66);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   z-index: 55;
 }
 .ts-loadout-modal {
-  width: min(760px, calc(100vw - 32px));
-  max-height: min(86vh, 840px);
+  width: min(max(5.8rem, 420px), calc(100vw - 24px));
+  height: min(88dvh, 880px);
+  max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 6px;
-  border: 1px solid var(--mint-600);
-  background: rgba(14, 20, 18, 0.98);
-  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.62);
+  border-radius: 2px;
+  background: #ececec;
+  box-shadow: 0 .12rem .48rem rgba(0, 0, 0, 0.65);
+  animation: lo-drawer-slide 220ms cubic-bezier(.16, .84, .3, 1) backwards;
 }
-.ts-loadout-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line-2);
-  background: rgba(20, 30, 27, 0.72);
-}
-.ts-loadout-head .lo-dhead__art {
-  width: 56px;
-  height: 56px;
-  flex: none;
-}
-.ts-loadout-head__info {
-  min-width: 0;
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ts-loadout-head__info h3 {
-  margin: 0;
-  font-size: max(calc(.24 * var(--t)), 16px);
-  line-height: 1.2;
-  color: var(--text-hi);
-}
-.ts-loadout-head__actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ts-loadout-close {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line-2);
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-md);
-  cursor: pointer;
-}
-.ts-loadout-close:hover {
-  border-color: var(--line-3);
-  color: var(--text-hi);
-  background: rgba(255, 255, 255, 0.08);
-}
-.ts-loadout-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 14px 16px;
-}
-.ts-loadout-note {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--line-2);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-md);
-  font-size: max(calc(.16 * var(--t)), 11px);
-}
-.ts-loadout-note svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
+.lo-ddhead--compact { padding: max(.12rem, calc(5px * var(--sp-ui, 1))) max(.18rem, calc(8px * var(--sp-ui, 1))); }
+.lo-ddetail--compact .lo-ddpane--skill > .lo-sec > .lo-sec__head { display: flex; }
+.ts-loadout-modal .lo-ddetail { overflow: hidden; }
+.ts-loadout-modal .lo-ddbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.ts-loadout-modal .lo-cult__row .lo-seg { margin-left: 0; flex-wrap: wrap; justify-self: start; }
 .ts-loadout-foot {
   flex: none;
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line-2);
-  background: rgba(10, 15, 14, 0.88);
+  align-items: center;
+  padding: max(.12rem, 8px) max(.18rem, 12px);
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  background: #e2e2e2;
+}
+.ts-loadout-foot .lo-confirm {
+  position: static;
 }

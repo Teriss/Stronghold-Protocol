@@ -65,7 +65,7 @@ import { useCover } from '../ui/cover.js';
 // 皮肤 (docs/SKINS.md): a self-contained section — everything it does lives in ui/skinPicker.js, so this screen keeps
 // one import and one line in its detail body
 import { SkinSection } from '../ui/skinPicker.js';
-import { skinsStore, SKINS_KEY, setSkins } from '../ui/skins.js';
+import { skinsStore, SKINS_KEY, setSkins, availableSkins, chosenSkin, hasAnySkinChoices, setSkin, clearSkin } from '../ui/skins.js';
 import { CultivationSelects, CultivationSection, cultivationView, potentialEditable } from './cultivation.js';
 import { cultivationCharIds } from '../../../shared/protocol.js';
 import { setOwned, notOwnedCount, serializeOwnership, parseOwnershipImport, OWNERSHIP_IMPORT_MAX_BYTES } from '../ui/ownershipModel.js';
@@ -365,16 +365,34 @@ export const loadoutViewPref = (classic = settingsStore.get()?.classicUi === tru
 export const loadoutGroupPref = () => (loadPref(GROUP_PREF, 'tier') === 'bond' ? 'bond' : 'tier');
 const DECK_TIERS = [1, 2, 3, 4, 5, 6];
 
-/**
- * One operator card, laid out after the official 物资调配处 (the owner's recording of 规程, 2026-11-30): at the left the
+/** One operator's quick skin selector in 卡片视图's 快速配置. */
+function QuickSkins({ charId, skins = {} }) {
+  const rows = availableSkins(charId).filter((x) => x.own || x.playable);
+  const chosen = chosenSkin(charId, skins);
+  if (rows.length <= 1) return html`<div class="lo-op__quick lo-op__quick--skin"><span class="lo-op__none">${t('默认')}</span></div>`;
+  return html`<div class="lo-op__quick lo-op__quick--skin lo-quick" role="group" aria-label=${t('选择皮肤')}>
+    ${rows.map((row) => {
+      const on = row.own ? !chosen : chosen === row.id;
+      const label = row.own ? t('默认') : row.name;
+      const src = row.avatar || row.portrait || null;
+      return html`<button key=${row.own ? 'default' : row.id} type="button" class=${cx('lo-q', 'lo-q--skin', on && 'is-on')}
+          data-skin=${row.own ? '' : row.id} aria-pressed=${on ? 'true' : 'false'} title=${label} aria-label=${label}
+          onClick=${() => (row.own ? clearSkin(charId) : setSkin(charId, row.id))}>
+        <${Img} src=${src} fallback=${html`<span class="lo-q__glyph">${row.own ? t('默认') : [...label][0]}</span>`} />
+      </button>`;
+    })}
+  </div>`;
+}
+
+/** One operator card, laid out after the official 物资调配处 (the owner's recording of 规程, 2026-11-30): at the left the
  * tier, the normal / elite levels in their pill and the 潜能 mark; the half-body portrait with its branch icon, the
  * official bookmark (operator_preset) once the operator is 已调整 [ASSUMED: what the bookmark marks] and, at its foot, the
  * equipped skill and module; the rarity stars, the name and the bonds under it; at the right the operator's skills (up
  * to three, the equipped one outlined — a tap equips it, the list's handler) with the official empty slot after the last.
- * A 替补 ribbon when marked not owned. `quick` ('module' | 'cult') adds a column of quick choices beside the card. The
+ * A 替补 ribbon when marked not owned. `quick` ('module' | 'cult' | 'skin') adds a column of quick choices beside the card. The
  * portrait is an OperatorImage, so the owner's picture-only outfit shows here as everywhere else (docs/SKINS.md B6).
  */
-export function DeckCard({ m, chess, golden, entries, ops = {}, selected = false, quick = null, onPick, onChange, onOps, notOwned = false, diy = null }) {
+export function DeckCard({ m, chess, golden, entries, ops = {}, selected = false, quick = null, onPick, onChange, onOps, notOwned = false, diy = null, skins = {} }) {
   // a saved 自选 pick (§37.405, screens/diyDeck.js diyDeckPicks): its own options and choice, keyed by its slot; no 已调整
   const choice = diy ? diy.choice : effectiveChoice(entries, chess, golden);
   const opt = diy ? diy.opt : chessOptions(chess, golden);
@@ -430,7 +448,8 @@ export function DeckCard({ m, chess, golden, entries, ops = {}, selected = false
           onPick=${(module) => onChange(key, { module })} />`) : html`<span class="lo-op__none">${t('无精锐')}</span>`}
       </div>`
       : quick === 'cult' ? html`<div class="lo-op__quick lo-op__quick--cult">${cv ? html`<${CultivationSelects} charId=${chess.charId} ops=${ops} onSet=${onOps} note=${standInNote} />`
-        : html`<span class="lo-op__none" title=${t('原型干员没有潜能与练度')}>—</span>`}</div>` : null}
+        : html`<span class="lo-op__none" title=${t('原型干员没有潜能与练度')}>—</span>`}</div>`
+      : quick === 'skin' ? html`<${QuickSkins} charId=${chess.charId} skins=${skins} />` : null}
   </div>`;
 }
 
@@ -508,7 +527,7 @@ export function deckGroups(list, group, bonds = [], diySlots = [], filtered = fa
  * own) leaves them out, as the 甄选 card was.
  */
 function DeckView({ m, groups, getChess, st, selId, quick, onPick, onChange, onOps, onDiy, diySlots, diyPicks, deckRef, drawer, filtered,
-  diyCards = null, diyHidden = true, diyOpen = {}, diySel = null, onDiyPick = () => {}, onDiyChange = () => {} }) {
+  diyCards = null, diyHidden = true, diyOpen = {}, diySel = null, onDiyPick = () => {}, onDiyChange = () => {}, skins = {} }) {
   const dragScroll = useDragScroll();
   useCardSize(deckRef);
   if (!groups.length) return html`<div class="lo-deck lo-deck--empty" ref=${deckRef}><p class="lo-empty t-dim">${t('没有符合条件的干员')}</p></div>`;
@@ -520,10 +539,10 @@ function DeckView({ m, groups, getChess, st, selId, quick, onPick, onChange, onO
       <div class="lo-tgrid">
         ${g.items.map((c) => html`<${DeckCard} key=${c.chessId} m=${m} chess=${c} golden=${c.goldenId ? getChess(c.goldenId) : null}
           entries=${st.entries} ops=${st.ops} selected=${c.chessId === selId && !diySel} quick=${quick} onPick=${onPick} onChange=${onChange} onOps=${onOps}
-          notOwned=${(st.notOwned || []).includes(c.chessId)} />`)}
+          notOwned=${(st.notOwned || []).includes(c.chessId)} skins=${skins} />`)}
         ${diyCards ? (diyHidden ? null : [
           ...diyCards.filter((d) => (g.tier ? d.tier === g.tier : d.bonds.includes(g.bond?.bondId))).map((d) => html`<${DeckCard} key=${`diy:${d.slotId}`} m=${m}
-            chess=${d.chess} golden=${d.golden} diy=${d} ops=${st.ops} selected=${diySel === d.slotId} quick=${quick} onPick=${onDiyPick} onChange=${onDiyChange} onOps=${onOps} />`),
+            chess=${d.chess} golden=${d.golden} diy=${d} ops=${st.ops} selected=${diySel === d.slotId} quick=${quick} onPick=${onDiyPick} onChange=${onDiyChange} onOps=${onOps} skins=${skins} />`),
           g.tier && diyOpen[g.tier] ? html`<${DiyAddCard} key="diy-add" tier=${g.tier} open=${diyOpen[g.tier]} onOpen=${onDiy} />` : null])
           : !filtered && g.tier ? html`<${DiyDeckCard} m=${m} tier=${g.tier} slots=${diySlots} picks=${diyPicks} onOpen=${onDiy} />` : null}
       </div>
@@ -722,7 +741,9 @@ function LoadoutScreen({ st }) {
   const selId = st.sel && roster.some((c) => c.chessId === st.sel) ? st.sel : list[0]?.chessId || roster[0]?.chessId || null;
   const { base, golden } = selId ? recordsOf(selId, getChess) : { base: null, golden: null };
   const nChanged = changedCount(st.entries, getChess, st.ops, roster, potentialEditable);
-  const nSkins = useStore((s) => Object.keys(s[SKINS_KEY]).length, Object.is, skinsStore);
+  const skins = useStore((s) => s[SKINS_KEY], Object.is, skinsStore);
+  const nSkins = Object.keys(skins || {}).length;
+  const hasSkins = ready && hasAnySkinChoices();
   const canExportLoadout = nChanged > 0 || Object.keys(st.ops || {}).length > 0 || nSkins > 0;
   const rules = useStore((s) => s.room?.content?.rules ?? null);
   const seatReady = useStore((s) => !!s.match?.private?.ready);
@@ -1065,7 +1086,10 @@ function LoadoutScreen({ st }) {
   // the card view says a locked loadout once: the chip after 干员持有 / 自选编队 at the top left, which every width and
   // 快速配置 keep on screen — not again in a note, the sync chip or the drawer's detail (§35.18's leftover: three times on
   // a wide screen). Its top bar carries no other note (the official screen has none; ⓘ explains the view).
-  const deckNote = quick === 'cult' ? t('潜能与练度按干员保存，普通、精锐形态与自选共用') : quick ? t('快速编辑：展示干员精锐形态的技能与模组，改动即时保存') : null;
+  const activeQuick = quick === 'skin' && !hasSkins ? 'module' : quick;
+  const deckNote = activeQuick === 'cult' ? t('潜能与练度按干员保存，普通、精锐形态与自选共用')
+    : activeQuick === 'skin' ? t('快速编辑：点击干员右侧头像切换皮肤，改动即时保存')
+    : activeQuick ? t('快速编辑：展示干员精锐形态的技能与模组，改动即时保存') : null;
   const deckIdx = deck && tab === 'loadout' && ready && !lost.length;
   const loadoutDetail = html`<${Detail} m=${m} chess=${base} golden=${golden} entries=${st.entries} ops=${st.ops} onChange=${change} onOps=${setOpsOf} onReset=${resetOne} locked=${locked && !deck}
     level=${golden ? previewLevel : 'normal'} onLevel=${setPreviewLevel}
@@ -1118,10 +1142,10 @@ function LoadoutScreen({ st }) {
         <${Button} variant="secondary" size="sm" icon="refresh" data-testid="ownership-reset" disabled=${!nNotOwned} onClick=${ownAll}>${t('全部持有')}<//>
       </div>` : deck ? html`<div class="lo-top__right">
         ${inMatch && hasDeadline(infoDeadline) ? html`<${Countdown} deadline=${infoDeadline} size="sm" gauge=${false} label=${t('调配截止')} class="lo-deadline" />` : null}
-        ${quick ? html`<span class="lo-qbar__k">${t('快速编辑')}</span>
+        ${activeQuick ? html`<span class="lo-qbar__k">${t('快速编辑')}</span>
           <div class="lo-qseg" role="tablist" aria-label=${t('快速编辑')}>
-            ${[['module', t('模组')], ['cult', `${t('潜能')} · ${t('练度')}`]].map(([k, l]) => html`<button key=${k} type="button" role="tab"
-              data-quick=${k} aria-selected=${quick === k ? 'true' : 'false'} class=${cx(quick === k && 'is-on')} onClick=${() => setQuick(k)}>${l}</button>`)}
+            ${[['module', t('模组')], ['cult', `${t('潜能')} · ${t('练度')}`], ...(hasSkins ? [['skin', t('皮肤')]] : [])].map(([k, l]) => html`<button key=${k} type="button" role="tab"
+              data-quick=${k} aria-selected=${activeQuick === k ? 'true' : 'false'} class=${cx(activeQuick === k && 'is-on')} onClick=${() => setQuick(k)}>${l}</button>`)}
           </div>`
         : html`${syncText && st.sync !== 'locked' ? html`<span class=${cx('lo-sync', syncCls)} role="status">${t(syncText)}</span>` : null}
           <span class="lo-count">${t('已调整')} <b class="num">${nChanged}</b><span class="num t-dim">/${roster.length}</span></span>
@@ -1182,17 +1206,17 @@ function LoadoutScreen({ st }) {
       : tab === 'ownership'
       ? html`<${OwnershipPanel} m=${m} roster=${ownRoster} notOwned=${st.notOwned} onToggle=${toggleOwned} />`
       : deck ? html`<main class="lo-deckwrap">
-        <${DeckView} m=${m} groups=${groups} getChess=${getChess} st=${st} selId=${selId} quick=${quick} onPick=${pick} onChange=${quickChange} onOps=${setOpsOf}
+        <${DeckView} m=${m} groups=${groups} getChess=${getChess} st=${st} selId=${selId} quick=${activeQuick} onPick=${pick} onChange=${quickChange} onOps=${setOpsOf}
           onDiy=${(tier) => { setTab('diy'); if (officialDiy && tier) { setDiyTouch(null); setDiyTier(tier); } }} diySlots=${diySlots} diyPicks=${diyLegal} deckRef=${deckRef}
           drawer=${drawerOn} filtered=${diyFiltered} diyCards=${diyCards} diyHidden=${diyHidden} diyOpen=${diyOpen} diySel=${diySel}
-          onDiyPick=${pickDiy} onDiyChange=${changeDiy} />
+          onDiyPick=${pickDiy} onDiyChange=${changeDiy} skins=${skins} />
         ${drawerOn ? html`<div class="lo-drawer" data-testid="loadout-drawer">
           ${diySelCard ? html`<${DiyPickDetail} m=${m} slotId=${diySelCard.slotId} pick=${diySelCard.pick} ops=${st.ops} onOps=${setOpsOf} onSet=${setDiySlot}
               onAdjust=${adjustDiy} onClose=${() => setDrawer(false)} level=${previewLevel} onLevel=${setPreviewLevel} />`
             : html`<${DeckDetail} m=${m} chess=${base} golden=${golden} entries=${st.entries} ops=${st.ops} onChange=${change} onOps=${setOpsOf} onReset=${resetOne}
             level=${golden ? previewLevel : 'normal'} onLevel=${setPreviewLevel} notOwned=${(st.notOwned || []).includes(base.chessId)} onClose=${() => setDrawer(false)} />`}
         </div>` : null}
-        ${quick || drawerOn ? html`<${DeckConfirm} quick=${!!quick} onConfirm=${() => (quick ? setQuick(null) : setDrawer(false))} />` : null}
+        ${activeQuick || drawerOn ? html`<${DeckConfirm} quick=${!!activeQuick} onConfirm=${() => (activeQuick ? setQuick(null) : setDrawer(false))} />` : null}
       </main>
       <${DeckIndex} m=${m} group=${group} bonds=${bonds} counts=${idxCounts} active=${idxActive} onPick=${pickIndex}
         folded=${folded} onFold=${setFolded} diyOpen=${dim === 'tier' ? diyOpen : {}} />`

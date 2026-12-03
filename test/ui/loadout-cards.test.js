@@ -21,6 +21,8 @@ globalThis.fetch = async (url) => {
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 const { DeckCard, TierMark, BondMark, DeckIndex, GroupToggle, DeckChips, DeckConfirm, DeckHelp, loadoutViewPref, loadoutGroupPref, deckGroups } = await import('../../public/js/screens/loadout.js');
+const { DeckPanelView, DeckPanelEmpty } = await import('../../public/js/screens/loadoutSections.js');
+const { skinsStore, setSkins } = await import('../../public/js/ui/skins.js');
 const { data } = await import('../../public/js/data.js');
 const { OperatorImage, Img, PromotionIcon } = await import('../../public/js/ui/gameComponents.js');
 const { OpCard } = await import('../../public/js/screens/settle.js');
@@ -35,7 +37,7 @@ function* walk(v) {
   if (Array.isArray(v)) { for (const x of v) yield* walk(x); return; }
   if (!v || typeof v !== 'object') return;
   yield v;
-  if (typeof v.type === 'function' && ['QuickSkill', 'QuickModule', 'CultivationSelects', 'PotMark'].includes(v.type.name)) { yield* walk(v.type(v.props)); return; }
+  if (typeof v.type === 'function' && ['QuickSkill', 'QuickModule', 'CultivationSelects', 'PotMark', 'PanelTabs'].includes(v.type.name)) { yield* walk(v.type(v.props)); return; }
   yield* walk(v.props?.children);
 }
 const hasClass = (v, c) => typeof v?.props?.class === 'string' && v.props.class.split(/\s+/).includes(c);
@@ -315,7 +317,7 @@ test('the ⓘ sheet has its own name, not the official tutorial chapter\'s 调�
 
 test('the card view says a locked loadout once — the chip after the two blocks —, not in a note, the sync chip or the drawer (§35.18)', () => {
   const src = readFileSync(path.join(ROOT, 'public/js/screens/loadout.js'), 'utf8');
-  assert.match(src, /const deckNote = quick === 'cult' \? t\('潜能与练度按干员保存，普通、精锐形态与自选共用'\) : quick \? t\('快速编辑：展示干员精锐形态的技能与模组，改动即时保存'\) : null;/, 'no lock text in the top note');
+  assert.match(src, /const deckNote = activeQuick === 'cult' \? t\('潜能与练度按干员保存，普通、精锐形态与自选共用'\)[\s\S]*?: activeQuick \? t\('快速编辑：展示干员精锐形态的技能与模组，改动即时保存'\) : null;/, 'no lock text in the top note');
   assert.match(src, /onReset=\$\{resetOne\} locked=\$\{locked && !deck\}/, 'the drawer\'s detail adds no notice in the card view');
   assert.match(src, /: html`\$\{syncText && st\.sync !== 'locked' \? html`<span class=\$\{cx\('lo-sync', syncCls\)\} role="status">/, 'nor the card view\'s sync chip');
   assert.match(src, /\$\{locked \? html`<span class="lo-lockchip" role="status" data-testid="loadout-deck-locked" title=\$\{lockedText\}><\$\{Icon\} name="info" \/><span>\$\{t\('本局已锁定 · 下一局生效'\)\}<\/span><\/span>` : null\}/,
@@ -406,4 +408,65 @@ test('the deck keeps the combined 甄选干员 card outside 规程\'s official l
   assert.match(src, /const diyHidden = nFilters - \(st\.filters\?\.\[dim\] \? 1 : 0\) > 0;/, 'any filter but the index\'s own hides them');
   assert.match(src, /ui\.current\.setDiySel\?\.\(null\);/, '←/→ go back to the roster');
   assert.match(src, /nearestCard\(deckRef\.current, diySel, drawer \? drawerW\.current : 0, 'diySlot'\)/, 'a picked 自选 card scrolls in by its nearest copy');
+});
+
+test('卡片视图 皮肤: DeckPanelView 暴露皮肤页签、快速配置支持皮肤切换，无皮肤时不显示页签', () => {
+  const chess = get(INSIDE);
+  const golden = get(chess.goldenId);
+  const baseAssets = data.getRaw('assets');
+  const withSkins = {
+    ...baseAssets,
+    chars: {
+      ...(baseAssets?.chars || {}),
+      [chess.charId]: {
+        ...(baseAssets?.chars?.[chess.charId] || {}),
+        avatar: '/a/inside.png',
+        portrait: '/p/inside.png',
+        skins: {
+          'char_498_inside@kitchen#2': { name: '厨房', group: '罗德厨房', avatar: '/a/kitchen.png', portrait: '/p/kitchen.png' },
+        },
+      },
+    },
+  };
+  const noSkins = {
+    chars: {
+      [chess.charId]: { avatar: '/a/inside.png', portrait: '/p/inside.png' },
+    },
+  };
+  const panelProps = (tab = 'skill') => ({
+    m: data.get('assets'), chess, golden, pv: null,
+    skillOptions: [], skill: 1, onSkill() {},
+    moduleOptions: [], module: 'none', onModule() {},
+    level: 'elite', onLevel() {}, tab, onTab() {}, onClose() {},
+  });
+  try {
+    setSkins({});
+    data.setContent({ id: 'loadout-cards-no-skins', values: { assets: noSkins } });
+    const plainTabs = find(DeckPanelView(panelProps('skin')), (v) => v.props?.role === 'tab' && v.props?.['data-tab']);
+    assert.deepEqual(plainTabs.map((b) => b.props['data-tab']), ['garrison', 'skill', 'module'], 'no skin choices: 3 tabs, skin falls back to skill');
+    assert.equal(byClass(DeckPanelView(panelProps('skin')), 'lo-ddpane--skill').length, 1);
+
+    data.setContent({ id: 'loadout-cards-with-skins', values: { assets: withSkins } });
+    const skinTabs = find(DeckPanelView(panelProps('skill')), (v) => v.props?.role === 'tab' && v.props?.['data-tab']);
+    assert.deepEqual(skinTabs.map((b) => b.props['data-tab']), ['garrison', 'skill', 'module', 'skin'], 'with skins: 皮肤 tab appears');
+    const emptyTabs = find(DeckPanelEmpty({ onClose() {} }), (v) => v.props?.role === 'tab' && v.props?.['data-tab']);
+    assert.deepEqual(emptyTabs.map((b) => b.props['data-tab']), ['garrison', 'skill', 'module', 'skin']);
+
+    const skinPane = DeckPanelView(panelProps('skin'));
+    assert.equal(byClass(skinPane, 'lo-ddpane--skin').length, 1, 'skin tab renders SkinSection');
+
+    // QuickSkins inside DeckCard quick="skin"
+    const qc = DeckCard({ m: withSkins, chess, golden, entries: {}, ops: {}, quick: 'skin', skins: {}, onPick() {}, onChange() {}, onOps() {} });
+    const qWrap = find(qc, (v) => v.type?.name === 'QuickSkins');
+    const qTree = qWrap[0].type(qWrap[0].props);
+    const btns = find(qTree, (v) => hasClass(v, 'lo-q--skin'));
+    assert.deepEqual(btns.map((b) => [b.props['data-skin'], b.props['aria-pressed']]), [['', 'true'], ['char_498_inside@kitchen#2', 'false']]);
+    btns[1].props.onClick();
+    assert.equal(skinsStore.get().skins[chess.charId], 'char_498_inside@kitchen#2');
+    btns[0].props.onClick();
+    assert.equal(skinsStore.get().skins[chess.charId], undefined);
+  } finally {
+    setSkins({});
+    data.setContent(null);
+  }
 });

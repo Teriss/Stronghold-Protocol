@@ -136,6 +136,8 @@ test('public test scene enters from the lobby, mirrors real-game prep/combat, su
       await page.click('[data-testid="test-scene-configure"]');
       await page.waitForSelector('[data-testid="test-scene-loadout-modal"]');
       await page.click('[data-testid="test-scene-loadout-modal"] [data-skill="0"]');
+      await page.click('[data-testid="test-scene-loadout-modal"] .lo-ddtab[data-tab="garrison"]');
+      await page.waitForSelector('[data-testid="test-scene-loadout-modal"] [data-potential="1"]');
       await page.click('[data-testid="test-scene-loadout-modal"] [data-potential="1"]');
       await page.click('[data-testid="test-scene-loadout-done"]');
       await page.waitForFunction(() => !document.querySelector('[data-testid="test-scene-loadout-modal"]'));
@@ -320,6 +322,105 @@ test('a test scene with missing data can retry in place and runs simplified rend
       await page.waitForSelector('.ts-field[data-renderer="fallback"] .ff-unit.is-enemy');
       await page.waitForFunction(() => Number(document.querySelector('[data-testid="test-scene-time"]')?.dataset.time) >= 0.2);
       assert.deepEqual(client.problems.filter(line => line.startsWith('pageerror:')), []);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+test('in-match OperatorLoadoutDialog uses the official DeckPanelView style across tabs and saves changes cleanly',
+  { skip: !ENABLED && 'set SP_E2E=1 (Chrome)', timeout: 90000 }, async () => {
+    const server = await startRealServer();
+    const puppeteer = (await import('puppeteer-core')).default;
+    const client = new Client(puppeteer, server.base, 'loadout-dialog-style', { w: 1280, h: 850, prefix: 'loadout-dialog-style' });
+    try {
+      await client.open();
+      const { page } = client;
+      await page.goto(`${server.base}/test-scene.html?render=fallback`);
+      await page.waitForSelector(`${EDITOR} .ff-tile`);
+      await page.select(VERSION, 'act2autochess');
+      await page.waitForSelector(`${EDITOR} .ff-tile[data-row="10"][data-col="4"]`);
+
+      // Place an operator (阿米娅 or 芬 / 山) and open 干员调配 modal.
+      await page.click('.ts-kinds [data-kind="chess"]');
+      const search = await page.$('.ts-search');
+      await search.click({ clickCount: 3 });
+      await page.keyboard.type(chess);
+      await page.click(`.ts-pick[data-record="${chess}"]`);
+      await page.waitForSelector(`.ff-piece[data-area="hand"][data-piece="${chess}"]`);
+      await dragEl(page, `.ff-piece[data-area="hand"][data-piece="${chess}"]`, `.ff-tile[data-row="10"][data-col="4"]`);
+      await commitWheel(page, 'ArrowRight');
+      await page.waitForSelector(`.ff-piece[data-area="board"][data-piece="${chess}"][data-row="10"][data-col="4"]`);
+      await page.click(`.ff-piece[data-area="board"][data-piece="${chess}"][data-row="10"][data-col="4"]`);
+      await page.waitForSelector('[data-testid="test-scene-configure"]', { visible: true });
+      await page.click('[data-testid="test-scene-configure"]');
+      await page.waitForSelector('[data-testid="test-scene-loadout-modal"] .lo-ddetail', { visible: true });
+
+      // Verify compact DeckPanelView (no redundant name/stats/form header), light styling, tabs, and viewport fit.
+      const info = await page.evaluate(() => {
+        const modal = document.querySelector('[data-testid="test-scene-loadout-modal"]');
+        const r = modal.getBoundingClientRect();
+        const tabs = [...modal.querySelectorAll('.lo-ddtab')].map(el => el.dataset.tab);
+        const bg = getComputedStyle(modal).backgroundColor;
+        const done = modal.querySelector('[data-testid="test-scene-loadout-done"]');
+        const dr = done?.getBoundingClientRect();
+        const redundant = !!(modal.querySelector('.lo-ddhead__id') || modal.querySelector('.lo-ddform') || modal.querySelector('.lo-ddstats'));
+        return {
+          tabs, bg, redundant,
+          fits: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1,
+          doneVisible: !!dr && dr.height > 20 && dr.bottom <= window.innerHeight + 1,
+        };
+      });
+      assert.equal(info.redundant, false, 'redundant name/stats/form header is omitted inside match dialog');
+      assert.ok(info.fits, 'modal fits inside viewport');
+      assert.ok(info.doneVisible, 'DeckConfirm footer button is visible');
+      assert.ok(info.tabs.includes('garrison') && info.tabs.includes('skill') && info.tabs.includes('module'), `expected standard tabs, got ${info.tabs}`);
+
+      // Toggle SkillSection 精锐/普通 preview, edit skill, switch to 卫戍协议 tab to edit 潜能, visit 模块 and 皮肤 tabs.
+      await page.click('[data-testid="test-scene-loadout-modal"] .lo-ddpane--skill .lo-seg button:last-child');
+      await page.waitForSelector('[data-testid="test-scene-loadout-modal"] .lo-ddpane--skill .lo-seg button:last-child[aria-selected="true"]');
+      await page.click('[data-testid="test-scene-loadout-modal"] [data-skill="0"]');
+      await page.waitForSelector('[data-testid="test-scene-loadout-modal"] [data-skill="0"][aria-checked="true"]');
+
+      await page.click('[data-testid="test-scene-loadout-modal"] .lo-ddtab[data-tab="garrison"]');
+      await page.waitForSelector('[data-testid="test-scene-loadout-modal"] [data-potential="1"]');
+      await page.click('[data-testid="test-scene-loadout-modal"] [data-potential="1"]');
+      await page.waitForSelector('[data-testid="test-scene-loadout-modal"] [data-potential="1"][aria-checked="true"]');
+
+      await page.click('[data-testid="test-scene-loadout-modal"] .lo-ddtab[data-tab="module"]');
+      await page.waitForSelector('[data-testid="test-scene-loadout-modal"] .lo-ddpane--module');
+
+      if (info.tabs.includes('skin')) {
+        await page.click('[data-testid="test-scene-loadout-modal"] .lo-ddtab[data-tab="skin"]');
+        await page.waitForSelector('[data-testid="test-scene-loadout-modal"] .lo-ddpane--skin .lo-skin');
+      }
+
+      // Narrow viewport sanity check: modal & confirm button remain inside viewport.
+      await page.setViewport({ width: 844, height: 390 });
+      await page.waitForFunction(() => {
+        const m = document.querySelector('[data-testid="test-scene-loadout-modal"]');
+        const b = document.querySelector('[data-testid="test-scene-loadout-done"]');
+        if (!m || !b) return false;
+        const mr = m.getBoundingClientRect();
+        const br = b.getBoundingClientRect();
+        return mr.right <= window.innerWidth + 1 && mr.bottom <= window.innerHeight + 1 && br.bottom <= window.innerHeight + 1;
+      });
+      await page.setViewport({ width: 1280, height: 850 });
+
+      // Reset, then re-apply a change and confirm closing via DeckConfirm.
+      await page.click('[data-testid="test-scene-loadout-reset"]');
+      await page.waitForFunction(() => document.querySelector('[data-testid="test-scene-loadout-reset"]')?.disabled === true);
+      await page.click('[data-testid="test-scene-loadout-modal"] .lo-ddtab[data-tab="skill"]');
+      await page.click('[data-testid="test-scene-loadout-modal"] [data-skill="0"]');
+      await page.click('[data-testid="test-scene-loadout-done"]');
+      await page.waitForFunction(() => !document.querySelector('[data-testid="test-scene-loadout-modal"]'));
+
+      // Reopen to confirm persistence, then check zero console/page/http errors.
+      await page.click('[data-testid="test-scene-configure"]');
+      await page.waitForSelector('[data-testid="test-scene-loadout-modal"] [data-skill="0"][aria-checked="true"]');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-testid="test-scene-loadout-modal"]'));
+      assert.deepEqual(client.problems, []);
     } finally {
       await client.close();
       await server.stop();

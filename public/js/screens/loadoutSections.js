@@ -16,6 +16,7 @@ import { moduleTypeIconUrl, profGlyphUrl, subProfIconUrl, bondIconUrl } from '..
 import { GarrisonBlock, chessStatsBlock } from '../ui/detailPanel.js';
 import { OperatorVoice } from '../ui/operatorVoice.js';
 import { SkinSection } from '../ui/skinPicker.js';
+import { availableSkins, hasAnySkinChoices } from '../ui/skins.js';
 import { data, localAsset } from '../data.js';
 import { t } from '../../../shared/i18n.js';
 import { MODULE_NONE, PROF_ORDER, PROF_NAME, skillLabel, moduleBadge, attrRows, skillTags, traitLines, moduleRecord } from '../ui/loadoutModel.js';
@@ -266,10 +267,12 @@ function PanelBack({ onClose, label, title, testId }) {
     <${Img} src=${localAsset('ui/outer', 'btn_topmenu_back')} class="lo-ddback__plate" fallback=${html`<span class="lo-ddback__fallback"><${Icon} name="chevronLeft" /></span>`} /></button>`;
 }
 
-/** The panel's three official tabs: 卫戍协议 / 技能 / 分支+ (`tab` null: none lit and inert — the NO INFO state). */
-function PanelTabs({ tab = null, onTab = null }) {
+/** The panel's official tabs: 卫戍协议 / 技能 / 分支+ (plus 皮肤 when skin choices exist; `tab` null: inert — NO INFO state). */
+function PanelTabs({ tab = null, onTab = null, showSkin = false }) {
+  const tabs = [['garrison', t('卫戍协议')], ['skill', t('技能')], ['module', t('分支')]];
+  if (showSkin) tabs.push(['skin', t('皮肤')]);
   return html`<div class="lo-ddtabs" role="tablist" aria-label=${t('干员详情')}>
-    ${[['garrison', t('卫戍协议')], ['skill', t('技能')], ['module', t('分支')]].map(([k, l]) => html`<button key=${k} type="button" role="tab"
+    ${tabs.map(([k, l]) => html`<button key=${k} type="button" role="tab"
       aria-selected=${tab === k ? 'true' : 'false'} data-tab=${k} class=${cx('lo-ddtab', tab === k && 'is-on')} disabled=${!onTab}
       onClick=${() => onTab?.(k)}>${l}${k === 'module' ? html`<i class="lo-ddtab__plus" aria-hidden="true">+</i>` : null}</button>`)}
   </div>`;
@@ -288,40 +291,45 @@ function PanelTabs({ tab = null, onTab = null }) {
  * @param {{ m: any, chess: any, golden: any, pv: any, skillOptions: any[], skill: number|null, onSkill: (i: number) => void,
  *   moduleOptions: any[], module: string|null, onModule: (id: string) => void, potential?: number|null, level: 'normal'|'elite',
  *   onLevel: (level: 'normal'|'elite') => void, tab: string, onTab: (tab: string) => void, bodyRef?: any, onClose: () => void,
- *   closeLabel?: string, closeTitle?: string, closeTestId?: string, changed?: boolean, onReset?: (() => void)|null,
- *   cultivation?: any, voice?: string|null, skinChar?: string|null, locked?: boolean, notes?: any, foot?: any, class?: string }} props
+ *   closeLabel?: string, closeTitle?: string, closeTestId?: string, resetTestId?: string|null, changed?: boolean, onReset?: (() => void)|null,
+ *   cultivation?: any, voice?: string|null, skinChar?: string|null, locked?: boolean, compact?: boolean, notes?: any, foot?: any, class?: string }} props
  */
 export function DeckPanelView({ m, chess, golden, pv, skillOptions, skill, onSkill, moduleOptions, module, onModule, potential = null,
   level, onLevel, tab, onTab, bodyRef = null, onClose, closeLabel = t('收起'), closeTitle = t('收起 (Esc)'), closeTestId = 'loadout-drawer-close',
-  changed = false, onReset = null, cultivation = null, voice = null, skinChar = null, locked = false, notes = null, foot = null, class: cls }) {
+  resetTestId = null, changed = false, onReset = null, cultivation = null, voice = null, skinChar = null, locked = false, compact = false, notes = null, foot = null, class: cls }) {
   if (!chess) return null;
   const elite = level === 'elite' && !!golden;
   const bonds = (chess.bonds || []).map((b) => data.lookup('bonds', b)).filter(Boolean);
+  const skinTarget = skinChar || chess.charId;
+  const showSkin = data.status('assets') === 'ready' && hasAnySkinChoices() && availableSkins(skinTarget).some((x) => x.own || x.playable);
+  const activeTab = tab === 'skin' && !showSkin ? 'skill' : tab;
   const form = (k, rec, label) => html`<button type="button" role="tab" aria-selected=${(k === 'elite') === elite ? 'true' : 'false'} data-form=${k}
       class=${cx('lo-ddform__side', (k === 'elite') === elite && 'is-on')} disabled=${k === 'elite' && !golden} onClick=${() => onLevel(k)}>
     <span class="lo-ddform__k">${label}</span>
     <span class="lo-ddform__lv"><${PromotionIcon} m=${m} phase=${rec?.status?.phase} class="lo-ddform__phase" /><small>LV.</small><b class="num">${rec?.status?.level ?? '—'}</b></span>
   </button>`;
-  return html`<aside class=${cx('lo-detail', 'lo-ddetail', cls)} aria-label=${t('{name} 调配', { name: chess.name })}>
-    <div class="lo-ddhead">
+  return html`<aside class=${cx('lo-detail', 'lo-ddetail', compact && 'lo-ddetail--compact', cls)} aria-label=${t('{name} 调配', { name: chess.name })}>
+    <div class=${cx('lo-ddhead', compact && 'lo-ddhead--compact')}>
       <div class="lo-ddhead__top">
         <${PanelBack} onClose=${onClose} label=${closeLabel} title=${closeTitle} testId=${closeTestId} />
-        ${onReset ? html`<button type="button" class="lo-ddreset" disabled=${!changed} onClick=${onReset} title=${t('恢复默认')}><${Icon} name="refresh" /><span>${t('恢复默认')}</span></button>` : null}
+        ${onReset ? html`<button type="button" class="lo-ddreset" data-testid=${resetTestId} disabled=${!changed} onClick=${onReset} title=${t('恢复默认')}><${Icon} name="refresh" /><span>${t('恢复默认')}</span></button>` : null}
       </div>
-      <div class="lo-ddhead__id">
-        <span class="lo-ddhead__names"><span class="lo-ddhead__en">${chess.appellation || ''}</span><h2 class="lo-ddhead__name">${chess.name}</h2></span>
-        <span class="lo-ddhead__tier"><${TierChip} tier=${chess.tier} size="sm" /><span>${t('{tier}阶', { tier: chess.tier })}</span></span>
-        <span class="lo-ddhead__cls" title=${`${t(PROF_NAME[chess.profession] || '')} · ${chess.subProfessionName || ''}`}>
-          <span class="lo-ddhead__prof"><${Img} src=${profGlyphUrl(m, chess.profession)} class="lo-profglyph" /></span>
-          <span class="lo-ddhead__sub"><${Img} src=${subProfIconUrl(m, chess)} /></span>
-        </span>
-      </div>
-      <div class="lo-ddform" role="tablist" aria-label=${t('数值版本')}>${form('normal', chess, t('初始'))}${form('elite', golden, t('精锐'))}</div>
-      ${pv ? html`<div class="lo-ddstats">${chessStatsBlock({ rec: pv.record, chess: pv.chess })}</div>` : null}
+      ${compact ? null : html`
+        <div class="lo-ddhead__id">
+          <span class="lo-ddhead__names"><span class="lo-ddhead__en">${chess.appellation || ''}</span><h2 class="lo-ddhead__name">${chess.name}</h2></span>
+          <span class="lo-ddhead__tier"><${TierChip} tier=${chess.tier} size="sm" /><span>${t('{tier}阶', { tier: chess.tier })}</span></span>
+          <span class="lo-ddhead__cls" title=${`${t(PROF_NAME[chess.profession] || '')} · ${chess.subProfessionName || ''}`}>
+            <span class="lo-ddhead__prof"><${Img} src=${profGlyphUrl(m, chess.profession)} class="lo-profglyph" /></span>
+            <span class="lo-ddhead__sub"><${Img} src=${subProfIconUrl(m, chess)} /></span>
+          </span>
+        </div>
+        <div class="lo-ddform" role="tablist" aria-label=${t('数值版本')}>${form('normal', chess, t('初始'))}${form('elite', golden, t('精锐'))}</div>
+        ${pv ? html`<div class="lo-ddstats">${chessStatsBlock({ rec: pv.record, chess: pv.chess })}</div>` : null}
+      `}
     </div>
-    <${PanelTabs} tab=${tab} onTab=${onTab} />
+    <${PanelTabs} tab=${activeTab} onTab=${onTab} showSkin=${showSkin} />
     <div class="lo-detail__body lo-ddbody" ref=${bodyRef}>
-      ${tab === 'garrison' ? html`
+      ${activeTab === 'garrison' ? html`
         <${LoadoutGarrisons} chess=${elite ? golden : chess} m=${m} />
         ${pv && (pv.trait || pv.talents.length) ? html`<div class="lo-minfo lo-minfo--kit">
           ${pv.trait ? html`<div class="lo-minfo__row"><span class="lo-minfo__k">${t('特性')}</span><${RichText} class="lo-minfo__v" text=${pv.trait} /></div>` : null}
@@ -335,12 +343,14 @@ export function DeckPanelView({ m, chess, golden, pv, skillOptions, skill, onSki
           </div>`)}
         </section>` : null}
         ${cultivation}
-        <${OperatorVoice} charId=${voice || chess.assets?.voice || chess.charId} />
-        <${SkinSection} charId=${skinChar || chess.charId} />`
-      : tab === 'skill' ? html`<div class="lo-ddpane lo-ddpane--skill">
+        <${OperatorVoice} charId=${voice || chess.assets?.voice || chess.charId} />`
+      : activeTab === 'skill' ? html`<div class="lo-ddpane lo-ddpane--skill">
         <p class="lo-ddnote">${t('技能在战斗遇敌时自动触发')}</p>
         <${SkillSection} m=${m} chess=${chess} golden=${golden} skillOptions=${skillOptions} skill=${skill} level=${elite ? 'elite' : 'normal'}
           onLevel=${onLevel} onPick=${onSkill} locked=${locked} />
+      </div>`
+      : activeTab === 'skin' ? html`<div class="lo-ddpane lo-ddpane--skin">
+        <${SkinSection} charId=${skinTarget} />
       </div>`
       : html`<div class="lo-ddpane lo-ddpane--module">
         <p class="lo-ddnote">${t('模组在局内晋级为精锐后生效')}</p>
@@ -359,6 +369,7 @@ export function DeckPanelView({ m, chess, golden, pv, skillOptions, skill, onSki
  * @param {{ onClose: () => void, closeLabel?: string, closeTitle?: string, closeTestId?: string }} props
  */
 export function DeckPanelEmpty({ onClose, closeLabel = t('返回'), closeTitle = t('返回 (Esc)'), closeTestId = 'loadout-drawer-close' }) {
+  const showSkin = data.status('assets') === 'ready' && hasAnySkinChoices();
   return html`<aside class="lo-detail lo-ddetail lo-ddetail--empty" aria-label=${t('干员详情')}>
     <div class="lo-ddhead lo-ddhead--empty">
       <div class="lo-ddhead__top"><${PanelBack} onClose=${onClose} label=${closeLabel} title=${closeTitle} testId=${closeTestId} /></div>
@@ -367,7 +378,7 @@ export function DeckPanelEmpty({ onClose, closeLabel = t('返回'), closeTitle =
         <p class="lo-ddhint__text">${t('轻触右侧干员以查看详情')}</p>
       </div>
     </div>
-    <${PanelTabs} />
+    <${PanelTabs} showSkin=${showSkin} />
     <div class="lo-ddbody lo-ddbody--empty" aria-hidden="true">
       ${[0, 1, 2].map((i) => html`<div key=${i} class="lo-ddnoinfo"><span class="lo-ddnoinfo__box"><i></i></span><span class="lo-ddnoinfo__t">NO INFO/</span></div>`)}
     </div>

@@ -2,16 +2,14 @@
 // Reads and writes the same browser stores as the full 干员调配 screen (loadoutStore + skinsStore → localStorage),
 // so edits made anywhere — formal match, Test Scene, or the 干员调配 screen — share one persisted source of truth.
 
-import { useEffect, useState } from '../../vendor/hooks.module.js';
+import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { data } from '../data.js';
 import { useStore } from '../store.js';
 import { audio } from '../audio.js';
-import { html, Button, Icon, TierChip } from './components.js';
-import { OperatorImage, UnitThumb } from './gameComponents.js';
-import { SkillSection, ModuleSection } from '../screens/loadoutSections.js';
+import { html, Icon } from './components.js';
+import { DeckPanelView, DeckConfirm } from '../screens/loadoutSections.js';
 import { CultivationSection } from '../screens/cultivation.js';
-import { LoadoutStats } from './loadoutStats.js';
-import { SkinSection } from './skinPicker.js';
+import { statsPreview } from './loadoutStats.js';
 import {
   chessOptions, effectiveChoice, setChoice, resetChoice, opsOf, setOps, resetOps, MODULE_NONE,
 } from './loadoutModel.js';
@@ -130,7 +128,8 @@ export function isOperatorConfigured(raw, { chessId, diy = null }, saved = null)
 }
 
 /**
- * Modal editor for one operator's skin, skill, module, potential, and cultivation.
+ * Modal editor for one operator's skin, skill, module, potential, and cultivation — drawn with the official
+ * 物资调配处 white panel (`DeckPanelView`) shared with 干员调配's 卡片视图.
  * Writes directly to `loadoutStore` and `skinsStore` so formal matches, Test Scene, and 干员调配 share one save.
  * @param {{ chessId: string, diy?: any, golden?: boolean, ownerId?: string, raw?: any, onClose: () => void }} props
  */
@@ -142,14 +141,17 @@ export function OperatorLoadoutDialog({ chessId, diy = null, golden = null, owne
   const clickedRaw = rawData.chess?.[chessId] || null;
   const isGolden = golden != null ? Boolean(golden) : Boolean(clickedRaw?.isGolden);
 
-  const [skillLevel, setSkillLevel] = useState(isGolden ? 'elite' : 'normal');
-  const [statLevel, setStatLevel] = useState(isGolden ? 'elite' : 'normal');
+  const [tab, setTab] = useState('skill');
+  const [level, setLevel] = useState(isGolden ? 'elite' : 'normal');
+  const bodyRef = useRef(null);
 
   useEffect(() => {
-    const nextLevel = isGolden ? 'elite' : 'normal';
-    setSkillLevel(nextLevel);
-    setStatLevel(nextLevel);
+    setLevel(isGolden ? 'elite' : 'normal');
   }, [chessId, diy?.charId, isGolden]);
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [chessId, diy?.charId, tab]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -220,10 +222,8 @@ export function OperatorLoadoutDialog({ chessId, diy = null, golden = null, owne
   const displayRec = (isGolden && goldenRec) || baseRec;
   if (!displayRec) return null;
 
-  const skin = skins[charId] || null;
   const ops = isProto ? null : st.ops;
   const effOps = isProto ? null : opsOf(st.ops, charId);
-  const hasModules = Boolean(goldenRec && moduleOptions.some(mo => mo.id !== MODULE_NONE));
 
   const persistDiyChoice = (nextSkill, nextModuleId) => {
     if (!diyResolved || isProto) return;
@@ -294,52 +294,53 @@ export function OperatorLoadoutDialog({ chessId, diy = null, golden = null, owne
   const getChess = isDiy
     ? id => (id === goldenRec?.chessId ? goldenRec : id === baseRec?.chessId ? baseRec : data.lookup('chess', id) || rawData.chess[id])
     : id => data.lookup('chess', id) || rawData.chess[id];
+  const elite = level === 'elite' && Boolean(goldenRec);
+  const pvEntries = isDiy
+    ? { [baseRec.baseId || baseRec.chessId]: { skill: curSkill, module: curModule === MODULE_NONE ? 'none' : curModule } }
+    : st.entries;
+  const pv = statsPreview(baseRec, goldenRec, pvEntries, elite ? 'elite' : 'normal', getChess, isProto ? null : ops);
 
   return html`<div class="ts-loadout-backdrop" onClick=${onClose}>
     <section class="ts-loadout-modal" data-testid="test-scene-loadout-modal" role="dialog" aria-modal="true"
       aria-label=${t('{name} 调配', { name: displayRec.name })} onClick=${e => e.stopPropagation()}>
-      <header class="ts-loadout-head">
-        <div class=${`lo-dhead__art lo-dhead__art--t${displayRec.tier}`}>
-          <${OperatorImage} m=${m} chess=${displayRec} portrait ownerId=${ownerId} skin=${skin}
-            fallback=${html`<${UnitThumb} kind="chess" id=${displayRec.chessId} size="lg" rec=${displayRec} ownerId=${ownerId} skin=${skin} />`} />
-        </div>
-        <div class="ts-loadout-head__info">
-          <div class="lo-dhead__chips">
-            <${TierChip} tier=${displayRec.tier} golden=${isGolden} size="md" />
-            ${isGolden ? html`<span class="dtag-elite">${t('精锐')}</span>` : null}
-            ${isDiy ? html`<span class="dtag-diy">${t('自选')}</span>` : null}
-            ${changed ? html`<span class="lo-badge lo-badge--changed">${t('已调整')}</span>` : html`<span class="lo-badge lo-badge--plain">${t('默认配置')}</span>`}
-          </div>
-          <h3>${displayRec.name}</h3>
-          ${displayRec.appellation ? html`<span class="lo-dhead__en">${displayRec.appellation}</span>` : null}
-        </div>
-        <div class="ts-loadout-head__actions">
-          <${Button} variant="ghost" size="sm" icon="refresh" data-testid="test-scene-loadout-reset" disabled=${!changed} onClick=${handleReset}>${t('恢复默认')}<//>
-          <button type="button" class="ts-loadout-close" aria-label=${t('关闭')} data-testid="test-scene-loadout-close" onClick=${onClose}><${Icon} name="close" /></button>
-        </div>
-      </header>
-      <div class="lo-detail__body ts-loadout-body">
-        <${SkinSection} charId=${charId} />
-        <${SkillSection} m=${m} chess=${baseRec} golden=${goldenRec} skillOptions=${skillOptions}
-          skill=${curSkill} level=${skillLevel} onLevel=${setSkillLevel}
-          onPick=${handleSkill} locked=${isProto} />
-        ${hasModules && !isGolden ? html`<p class="ts-loadout-note"><${Icon} name="info" />${t('模组仅在精锐形态生效')}</p>` : null}
-        ${hasModules ? html`
-          <${ModuleSection} m=${m} golden=${goldenRec} moduleOptions=${moduleOptions}
-            module=${curModule} onPick=${handleModule}
-            potential=${isProto ? null : effOps?.potential} locked=${isProto} />
-        ` : null}
-        ${isProto ? html`
-          <p class="ts-loadout-note"><${Icon} name="info" />${t('原型干员的技能与补位时一致，不可更改')} · ${t('原型干员没有潜能与练度')}</p>
-        ` : html`
-          <${CultivationSection} charId=${charId} ops=${ops} onSet=${handleOps} />
-        `}
-        <${LoadoutStats} base=${baseRec} golden=${goldenRec} entries=${isDiy ? {} : st.entries} ops=${ops}
-          level=${statLevel} onLevel=${setStatLevel} getChess=${getChess} />
-      </div>
-      <footer class="ts-loadout-foot">
-        <${Button} variant="primary" size="sm" data-testid="test-scene-loadout-done" onClick=${onClose}>${t('完成')}<//>
-      </footer>
+      ${DeckPanelView({
+        m,
+        chess: baseRec,
+        golden: goldenRec,
+        pv,
+        skillOptions,
+        skill: curSkill,
+        onSkill: handleSkill,
+        moduleOptions,
+        module: curModule,
+        onModule: handleModule,
+        potential: isProto ? null : effOps?.potential,
+        level: elite ? 'elite' : 'normal',
+        onLevel: setLevel,
+        tab,
+        onTab: setTab,
+        bodyRef,
+        onClose,
+        closeLabel: t('关闭'),
+        closeTitle: t('关闭 (Esc)'),
+        closeTestId: 'test-scene-loadout-close',
+        resetTestId: 'test-scene-loadout-reset',
+        changed,
+        onReset: handleReset,
+        cultivation: isProto
+          ? html`<p class="lo-locknote"><${Icon} name="info" />${t('原型干员没有潜能与练度')}</p>`
+          : html`<${CultivationSection} charId=${charId} ops=${ops} onSet=${handleOps} />`,
+        voice: charId,
+        skinChar: charId,
+        locked: isProto,
+        compact: true,
+        notes: isProto && tab !== 'garrison' && tab !== 'skin'
+          ? html`<p class="lo-locknote"><${Icon} name="info" />${t('原型干员的技能与补位时一致，不可更改')}</p>`
+          : null,
+        foot: html`<footer class="ts-loadout-foot">
+          <${DeckConfirm} onConfirm=${onClose} testId="test-scene-loadout-done" />
+        </footer>`,
+      })}
     </section>
   </div>`;
 }

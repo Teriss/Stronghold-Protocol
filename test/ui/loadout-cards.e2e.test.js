@@ -239,18 +239,39 @@ describe('干员调配 卡片视图 (real server, headless Chrome)', { skip: !EN
       assert.equal(await page.$eval('[data-testid="loadout-drawer"] .lo-ddhead__name', (el) => el.textContent.trim()), '隐现');
       // the official panel: 初始 / 精锐 (opens on 精锐), the stats, the tabs (技能 first) with the official banner; 卫戍协议
       // lists the bonds with their effects, 分支+ the modules
-      const dd = await page.evaluate(() => ({
-        tabs: [...document.querySelectorAll('.lo-ddtab')].map((b) => [b.dataset.tab, b.getAttribute('aria-selected')]),
-        form: [...document.querySelectorAll('.lo-ddform__side')].map((b) => [b.dataset.form, b.getAttribute('aria-selected')]),
-        note: document.querySelector('.lo-ddnote')?.textContent.trim(),
-        stats: document.querySelectorAll('.lo-ddstats .dstat').length,
-        chipsHidden: getComputedStyle(document.querySelector('.lo-chips2')).visibility === 'hidden',
-      }));
-      assert.deepEqual(dd.tabs, [['garrison', 'false'], ['skill', 'true'], ['module', 'false']]);
+      const dd = await page.evaluate(async () => {
+        const { hasAnySkinChoices } = await import('/js/ui/skins.js');
+        return {
+          hasSkins: hasAnySkinChoices(),
+          tabs: [...document.querySelectorAll('.lo-ddtab')].map((b) => [b.dataset.tab, b.getAttribute('aria-selected')]),
+          form: [...document.querySelectorAll('.lo-ddform__side')].map((b) => [b.dataset.form, b.getAttribute('aria-selected')]),
+          note: document.querySelector('.lo-ddnote')?.textContent.trim(),
+          stats: document.querySelectorAll('.lo-ddstats .dstat').length,
+          chipsHidden: getComputedStyle(document.querySelector('.lo-chips2')).visibility === 'hidden',
+        };
+      });
+      assert.deepEqual(dd.tabs, dd.hasSkins
+        ? [['garrison', 'false'], ['skill', 'true'], ['module', 'false'], ['skin', 'false']]
+        : [['garrison', 'false'], ['skill', 'true'], ['module', 'false']]);
       assert.deepEqual(dd.form, [['normal', 'false'], ['elite', 'true']]);
       assert.equal(dd.note, '技能在战斗遇敌时自动触发');
       assert.equal(dd.stats, 8);
       assert.ok(dd.chipsHidden, 'the two blocks step aside under the panel');
+      if (dd.hasSkins) {
+        await page.click('.lo-ddtab[data-tab="skin"]');
+        await page.waitForSelector('[data-testid="skin-section"]', { visible: true });
+        const skinVisible = await page.evaluate(() => {
+          const body = document.querySelector('.lo-ddbody').getBoundingClientRect();
+          const sec = document.querySelector('[data-testid="skin-section"]').getBoundingClientRect();
+          return sec.top >= body.top - 1 && sec.top < body.bottom;
+        });
+        assert.ok(skinVisible, 'skin section is immediately visible under the 皮肤 tab');
+        const altSkin = await page.$eval('[data-testid="skin-section"] .lo-skin:not([data-skin=""])', (e) => e.dataset.skin);
+        await page.click(`[data-testid="skin-section"] [data-skin="${altSkin}"]`);
+        await page.waitForFunction((id) => JSON.parse(localStorage.getItem('sp.pref.skins') || '{}').char_498_inside === id, { timeout: 3000 }, altSkin);
+        await page.click('[data-testid="skin-section"] [data-skin=""]');
+        await page.waitForFunction(() => !JSON.parse(localStorage.getItem('sp.pref.skins') || '{}').char_498_inside, { timeout: 3000 });
+      }
       await page.click('.lo-ddtab[data-tab="garrison"]');
       await page.waitForSelector('.lo-ddbonds .lo-ddbond .lo-ddbond__desc', { visible: true });
       await page.click('.lo-ddtab[data-tab="module"]');
@@ -291,6 +312,15 @@ describe('干员调配 卡片视图 (real server, headless Chrome)', { skip: !EN
       await clickSel(page, '.lo-qseg [data-quick="cult"]');
       // 练度 is the custom combo box since round 72 (ui/comboBox.js), no native <select>
       await page.waitForSelector(`.lo-op[data-chess="${INSIDE}"] .lo-op__quick--cult .combo__btn`, { visible: true });
+      if (dd.hasSkins) {
+        await clickSel(page, '.lo-qseg [data-quick="skin"]');
+        await page.waitForSelector(`.lo-op[data-chess="${INSIDE}"] .lo-op__quick--skin`, { visible: true });
+        const altQuickSkin = await page.$eval(`.lo-op[data-chess="${INSIDE}"] .lo-op__quick--skin .lo-q--skin:not([data-skin=""])`, (e) => e.dataset.skin);
+        await page.click(`.lo-op[data-chess="${INSIDE}"] .lo-op__quick--skin [data-skin="${altQuickSkin}"]`);
+        await page.waitForFunction((id) => JSON.parse(localStorage.getItem('sp.pref.skins') || '{}').char_498_inside === id, { timeout: 3000 }, altQuickSkin);
+        await page.click(`.lo-op[data-chess="${INSIDE}"] .lo-op__quick--skin [data-skin=""]`);
+        await page.waitForFunction(() => !JSON.parse(localStorage.getItem('sp.pref.skins') || '{}').char_498_inside, { timeout: 3000 });
+      }
       await page.screenshot({ path: path.join(OUT, 'loadout-cards-quick.png') });
 
       // Esc: 快速配置 first, then the drawer, then the overlay
