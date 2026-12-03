@@ -38,7 +38,8 @@ import {
 import { OperatorLoadoutDialog, isOperatorConfigured } from '../ui/operatorLoadoutDialog.js';
 import { loadoutStore, installSettingsViews, refreshViews } from '../ui/loadoutSync.js';
 import { skinsStore, SKINS_KEY } from '../ui/skins.js';
-import { settingsStore } from '../ui/settings.js';
+import { settingsStore, useSettings } from '../ui/settings.js';
+import { bootClientResources, ensureAppStyles, useMatchTheme } from '../ui/matchTheme.js';
 import { installDeviceSupport } from '../ui/device.js';
 import { initLang, useLang } from '../ui/lang.js';
 import { SEL_RANGE } from './game/marks.js';
@@ -314,6 +315,8 @@ function TestScene() {
   const [finished, setFinished] = useState(false);
   const [battleStatus, setBattleStatus] = useState(null);
   const [battleMeta, setBattleMeta] = useState(null);
+  const playerSettings = useSettings();
+  const { rootClass: themeRootClass, bondsClass: themeBondsClass, style: themeStyle } = useMatchTheme(playerSettings.uiTheme);
   const loadoutState = useStore(s => s, Object.is, loadoutStore);
   const localSkins = useStore(s => s[SKINS_KEY] || {}, Object.is, skinsStore);
   const savedLoadout = useMemo(() => ({
@@ -1235,7 +1238,7 @@ function TestScene() {
   const bondEntry = bondOpen ? displayBonds.find(b => b.bondId === bondOpen.id) || { bondId: bondOpen.id, count: 0, active: false, tier: 0, layers: scene.bondLayers?.[bondOpen.id] ?? 0 } : null;
   const bondPlace = bondOpen?.source === 'detail' ? (dSide === 'right' ? 'besideR' : 'beside') : 'left';
 
-  return html`<main class="ts-page" data-testid="test-scene" ref=${pageRef}>
+  return html`<main class=${`ts-page gm${themeRootClass ? ` ${themeRootClass}` : ''}`} style=${themeStyle} data-testid="test-scene" ref=${pageRef}>
     <header class="ts-header">
       <div class="ts-header__left">
         <a class="btn btn--ghost btn--sm" href="/"><${Icon} name="chevronLeft" class="btn__icon" />${t('返回大厅')}</a>
@@ -1284,7 +1287,7 @@ function TestScene() {
         ${view ? null : html`<p class="ts-loading" role="status">${t('正在载入游戏画面…')}</p>`}
         ${!run && view && viewState.kind !== 'loading' ? html`<${TempRowNotice} equipHand=${true} view=${view} count=${0} items=${0} label=${dragUid == null && !facing} />` : null}
         <div class="gm__hud ts-hud" ref=${hudElRef}>
-          <div class="ts-bonds" data-testid="test-scene-bonds">
+          <div class=${`ts-bonds${themeBondsClass ? ` ${themeBondsClass}` : ''}`} style=${themeStyle} data-testid="test-scene-bonds">
             <${BondStrip} bonds=${displayBonds} layersDisabled=${Boolean(run && scene.fieldMode === 'boss')}
               openId=${bondOpen?.id || null}
               onOpen=${id => openBond(id, 'strip')}
@@ -1355,7 +1358,8 @@ function TestScene() {
 store.set({ me: { ...store.get().me, playerId: 'test-scene' } });
 installContent({ toast });
 installAudio({ getManifest: () => data.get('assets'), settings: settingsStore.get() });
-data.load('assets').catch(() => {});
+ensureAppStyles();
+bootClientResources();
 installSettingsViews({ versionOf: () => activeSceneVersion });
 fetch('/healthz', { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : null))

@@ -61,7 +61,7 @@ import { settingsStore } from './ui/settings.js';
 import { GuideHost } from './ui/guide.js';
 import { installDeviceSupport, useFullscreen, useScreenWakeLock } from './ui/device.js';
 import { isCombatPhase } from './ui/gameLogic/phases.js';
-import { registerImportedAssetWorker } from './assetCache.js';
+import { bootClientResources } from './ui/matchTheme.js';
 import { LoadoutHost } from './screens/loadout.js';
 import { ThemeScreenHost } from './screens/themeScreen.js';
 import { StatsHost, useStatsOpen } from './screens/stats.js';
@@ -482,8 +482,8 @@ async function boot() {
   installTrafficMeter();
   // touch / hover / fullscreen classes, zoom-gesture blocking, rotation re-layout (ui/device.js, css/devices.css)
   installDeviceSupport();
-  // Hashed art a player imported. HTTPS or localhost only; a failure here must not stop boot.
-  void registerImportedAssetWorker();
+  // Shared client bootstrap (imported asset worker + assets/local manifests).
+  bootClientResources();
   // A page restored from the back/forward cache has a dead socket and a stale token choice: start over.
   window.addEventListener('pageshow', (ev) => { if (ev.persisted) location.reload(); });
   // Pick this tab's reconnect token (asks other live tabs; ≤150 ms) while fonts load.
@@ -540,11 +540,8 @@ async function boot() {
   });
   // 自定义大厅背景与音乐 (ui/lobbyMedia.js): the player's own files of this browser, the music from the title on
   installLobbyMedia();
-  data.load('assets').catch(() => {});
   // Warm the data cache in the background (missing files are tolerated).
   data.loadAll('config').catch(() => {});
-  // Optional local-client art manifest (emotes, tutorial pages, official UI sprites; DESIGN §13).
-  data.load('local').catch(() => {});
 
   const connectWhenReady = identityReady.then(() => {
     if (entered) net.setName(savedName);

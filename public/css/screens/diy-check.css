@@ -268,6 +268,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+  background: radial-gradient(ellipse at 92% 45%, rgba(82, 252, 196, .16), transparent 64%);
   background: radial-gradient(ellipse at 92% 45%, color-mix(in srgb, var(--lvl-accent, #52fcc4) 22%, transparent), transparent 64%);
   mask-image: var(--pf-doc-grad, none);
   -webkit-mask-image: var(--pf-doc-grad, none);
@@ -291,6 +292,7 @@
   height: 100%;
   font-size: calc(.88 * var(--t));
   font-weight: 900;
+  color: rgba(235, 184, 94, .35);
   color: color-mix(in srgb, var(--lvl-accent, #ebb85e) 35%, transparent);
 }
 

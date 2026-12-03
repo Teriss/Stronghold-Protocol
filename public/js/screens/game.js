@@ -125,6 +125,7 @@ import { SettingsModal, settingsStore, useSettings } from '../ui/settings.js';
 import { ExitModal, AwayOverlay, awayStore } from '../ui/matchChrome.js';
 import { RoundPopup, PhasePopup, phasePopupOf, roundsToBoss, preloadPopupArt } from '../ui/matchPopups.js';
 import { usePrefabPack } from '../ui/prefab/view.js';
+import { bondRingStyle } from '../ui/matchTheme.js';
 import { avatarBadgePack, hasAvatarBadges } from '../ui/avatarBadges.js';
 import { RegRoundResult, RegHelpBattle, RegYourTurn, packBanners } from '../ui/prefab/banners.js';
 import { countdownFoot } from '../ui/prefab/hud.js';
@@ -308,10 +309,7 @@ function MatchScreen({ communication = null } = {}) {
   const badgePack = avatarBadgePack(themePf, badgeBase);
   const teamBadges = useMemo(() => ({ pack: badgePack, still: pfStill }), [badgePack, pfStill]);
   // the pack's bond_icon_view_item rings (img_active / img_inactive, 75 units on a 58-unit disc) behind the bond discs
-  const pfBondOn = themePf?.doc?.prefabs?.['bondicon/bond_icon_view_item'] ? themePf.sprite('bg_active') : '';
-  const pfBondOff = pfBondOn ? themePf.sprite('bg_inactive') : '';
-  const pfBondTrack = themePf?.doc?.prefabs?.['bondicon/bond_icon_view_item']?.children?.find((c) => c?.name === 'bg_total')?.image?.color || 'rgba(83,83,83,.8)';
-  const pfBondRings = pfBondOn && pfBondOff ? { '--pf-bond-on': `url("${pfBondOn}")`, '--pf-bond-off': `url("${pfBondOff}")`, '--pf-bond-track': pfBondTrack } : null;
+  const pfBondRings = bondRingStyle(themePf);
   // the strategy column starts under the pack's countdown and the ready face on it (ui/prefab/hud.js countdownFoot), and
   // the DP counter under it moves down as far: 可露希尔's TV covered the strategy commands; the hand-made clock keeps both
   const cdFoot = useMemo(() => countdownFoot(themePf), [themePf]);

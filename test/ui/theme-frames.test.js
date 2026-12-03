@@ -141,9 +141,11 @@ test('shop_shadow: a theme\'s own shop shadow across the bottom edge, the offici
 
 test('the theme\'s pack loads in every version: bond rings, avatar badges and (§37.206) its banners', () => {
   const game = read('public/js/screens/game.js');
+  const matchTheme = read('public/js/ui/matchTheme.js');
   assert.match(game, /const themePf = usePrefabPack\(data\.get\('local'\)\?\.groups, playerSettings\.uiTheme\);/);
   assert.match(game, /const pfPack = themePf;/);
-  assert.match(game, /const pfBondOn = themePf\?\.doc\?\.prefabs\?\.\['bondicon\/bond_icon_view_item'\] \? themePf\.sprite\('bg_active'\) : '';/);
+  assert.match(game, /const pfBondRings = bondRingStyle\(themePf\);/);
+  assert.match(matchTheme, /const pfBondOn = themePf\?\.doc\?\.prefabs\?\.\['bondicon\/bond_icon_view_item'\] \? themePf\.sprite\('bg_active'\) : '';/);
   assert.match(game, /const badgePack = avatarBadgePack\(themePf, badgeBase\);/);
   assert.match(game, /const pfBanners = packBanners\(pfPack\);/);
 });
@@ -179,10 +181,33 @@ test('the 规程 look in 盟约 too (§37.206): a 规程 version, or 乌萨斯�
   }
 });
 
-test('themed BondDisc exposes 5-layer mask rings across .gm (BondStrip + TeamOverview + BondPopup)', async () => {
+test('themed BondDisc exposes 5-layer mask rings across .gm (BondStrip + TeamOverview + BondPopup) and testScene stays synced', async () => {
+  const matchTheme = read('public/js/ui/matchTheme.js');
+  assert.match(matchTheme, /pfBondTrack/);
+  assert.match(matchTheme, /gm--pf-bond/);
+  assert.match(matchTheme, /gm__bonds--pf/);
+
   const game = read('public/js/screens/game.js');
-  assert.match(game, /pfBondTrack/);
+  assert.match(game, /bondRingStyle\(themePf\)/);
   assert.match(game, /pfBondRings && 'gm--pf-bond'/);
+  assert.match(game, /pfBondRings && 'gm__bonds--pf'/);
+
+  const testScene = read('public/js/screens/testScene.js');
+  assert.match(testScene, /useMatchTheme\(playerSettings\.uiTheme\)/);
+  assert.match(testScene, /ts-page gm\$\{themeRootClass/);
+  assert.match(testScene, /ts-bonds\$\{themeBondsClass/);
+
+  const { composeTestSceneHtml, extractAppStyles } = await import('../../server/http/static.js');
+  const idx = read('public/index.html');
+  const tsRaw = read('public/test-scene.html');
+  const styles = extractAppStyles(idx);
+  assert.doesNotMatch(styles, /fonts\.googleapis\.com/);
+  const composed = composeTestSceneHtml(tsRaw, idx);
+  assert.ok(composed.includes('/css/ui-theme.css'));
+  assert.ok(composed.includes('/css/screens/game-reghud.css'));
+  assert.ok(composed.includes('/css/screens/bond.css'));
+  assert.ok(composed.indexOf('/css/ui-theme.css') < composed.indexOf('/css/screens/test-scene.css'));
+
   const comp = read('public/js/ui/components.js');
   assert.match(comp, /bond__ring-total/);
   assert.match(comp, /bond__ring-actual/);

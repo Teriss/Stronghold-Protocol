@@ -785,3 +785,37 @@ test('applySavedLoadout projects unified browser loadout/diy/ops/skins onto Test
   assert.equal(kHand2.diy.uniEquipId, null, 'unslotted DIY operator reads saved byChar MODULE_NONE');
   assert.equal(kHand2.skin, undefined);
 });
+
+test('GET /test-scene.html automatically syncs all local stylesheets from index.html in cascade order before test-scene.css', async () => {
+  const http = await import('node:http');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createStaticHandler } = await import('../../server/http/static.js');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const handler = createStaticHandler({
+    publicDir: path.join(root, 'public'),
+    dataDir: path.join(root, 'data'),
+    sharedDir: path.join(root, 'shared'),
+  });
+  const srv = http.createServer((req, res) => {
+    const [p, q] = req.url.split('?');
+    handler(req, res, p, q || '');
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.address().port}/test-scene.html`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') || '', /text\/html/);
+    const html = await res.text();
+    const uiThemePos = html.indexOf('/css/ui-theme.css');
+    const regHudPos = html.indexOf('/css/screens/game-reghud.css');
+    const bondPos = html.indexOf('/css/screens/bond.css');
+    const testScenePos = html.indexOf('/css/screens/test-scene.css');
+    assert.ok(regHudPos > 0 && bondPos > regHudPos, 'game-reghud.css and bond.css are present in order');
+    assert.ok(bondPos > 0 && uiThemePos > bondPos, 'ui-theme.css follows screen stylesheets');
+    assert.ok(testScenePos > uiThemePos, 'test-scene.css loads last after synced app styles');
+    assert.doesNotMatch(html, /fonts\.googleapis\.com/, 'external Google Fonts are omitted');
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});

@@ -65,6 +65,7 @@
 
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { MEDIA_PREFIX } from '../../shared/media.js';
 import { SCENE_MESH_ALIAS, splitHashedPath } from '../../shared/assetPaths.js';
 import { ROOT, noopLog } from './config.js';
@@ -111,6 +112,32 @@ const VISUAL_DOC = new RegExp(`^${VISUAL_SETS_URL}([0-9a-f]{${VS_URL_DIGITS}})/$
 const FILE_HASH = new RegExp(`^[0-9a-f]{${FILE_URL_DIGITS}}$`);
 /** /cs/<cs16>/<path> of a content set with gameplay plugins (DESIGN §32.6). */
 const CS_FILE = /^\/cs\/([0-9a-f]{16})\/([A-Za-z0-9._\/-]{1,200})$/;
+
+const APP_STYLE_LINK_RE = /<link\s+rel="stylesheet"\s+href="\/(?:fonts|css)\/[^"]+"\s*\/?>/g;
+const TEST_SCENE_STYLES_MARKER_RE = /<!--\s*SP_APP_STYLES\b[^>]*-->/;
+
+/**
+ * Extract all local app stylesheet links (`/fonts/*`, `/css/*`) from `public/index.html` in cascade order.
+ * External font CDN links are intentionally omitted so standalone pages make no external network requests.
+ * @param {string} indexHtml
+ * @returns {string}
+ */
+export function extractAppStyles(indexHtml) {
+  const matches = String(indexHtml || '').match(APP_STYLE_LINK_RE) || [];
+  return matches.join('\n  ');
+}
+
+/**
+ * Inject the synchronized app stylesheets from `index.html` into `test-scene.html` at the `SP_APP_STYLES` marker.
+ * @param {string} testSceneHtml
+ * @param {string} indexHtml
+ * @returns {string}
+ */
+export function composeTestSceneHtml(testSceneHtml, indexHtml) {
+  const html = String(testSceneHtml || '');
+  if (!TEST_SCENE_STYLES_MARKER_RE.test(html)) return html;
+  return html.replace(TEST_SCENE_STYLES_MARKER_RE, () => extractAppStyles(indexHtml));
+}
 
 /**
  * Create the static request handler.
@@ -294,6 +321,19 @@ export function createStaticHandler({ publicDir, dataDir, sharedDir, simDir = pa
       const view = await views.get(decoded.slice('/data/'.length));
       if (view) {
         await serveBuffer(req, res, { body: view.body, hash: view.hash, type: MIME['.json'], cacheControl: 'no-cache', key: `view:${decoded}`, cache: gzipCache });
+        return;
+      }
+    }
+    if (decoded === '/test-scene.html') {
+      const [tsHtml, idxHtml] = await Promise.all([
+        fsp.readFile(path.join(publicDir, 'test-scene.html'), 'utf8').catch(() => null),
+        fsp.readFile(path.join(publicDir, 'index.html'), 'utf8').catch(() => null),
+      ]);
+      if (tsHtml !== null && idxHtml !== null) {
+        const composed = composeTestSceneHtml(tsHtml, idxHtml);
+        const body = Buffer.from(composed, 'utf8');
+        const hash = createHash('sha256').update(body).digest('hex').slice(0, 16);
+        await serveBuffer(req, res, { body, hash, type: MIME['.html'], cacheControl: 'no-cache', key: 'page:/test-scene.html', cache: gzipCache });
         return;
       }
     }
