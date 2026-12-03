@@ -435,8 +435,8 @@
 .pf__spine canvas { display: block; }
 
 /* 规程 bond discs with the pack's own rings (bondicon/bond_icon_view_item: bg_active / bg_inactive, 75 units on the
-   58-unit disc); the active glyph is light on the pack's disc, as the theme previews show */
-.gm__bonds--pf .bond__core { background: var(--pf-bond-off) center / 129% 129% no-repeat; box-shadow: none; }
-.gm__bonds--pf .bond.is-active .bond__core { background: var(--pf-bond-on) center / 129% 129% no-repeat; box-shadow: none; }
-.gm__bonds--pf .bond.is-active .bond__icon { filter: brightness(0) invert(1); }
-.gm__bonds--pf .bond.is-active .bond__glyph { color: #fff; }
+   58-unit disc); falls back to light icon if bond_rings masks are absent, otherwise bond.css handles bondIconColor */
+.gm__bonds--pf .bond__core { background: var(--pf-bond-off) center / 129.3% 129.3% no-repeat; box-shadow: none; }
+.gm__bonds--pf .bond.is-active .bond__core { background: var(--pf-bond-on) center / 129.3% 129.3% no-repeat; box-shadow: none; }
+.gm__bonds--pf .bond:not(.has-icon-mask).is-active .bond__icon { filter: brightness(0) invert(1); }
+.gm__bonds--pf .bond:not(.has-ring-mask).is-active .bond__glyph { color: #fff; }

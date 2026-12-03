@@ -10,6 +10,7 @@ import { isPluginId } from './plugins/manifest.js';
 import { isTestCommand } from './testMode.js';
 import { PLUGIN_OFFER_SLOTS } from './plugins/limits.js';
 import { LEADER_OPS_MAX } from './leaderOps.js';
+import { isProfileAvatarId, isNamecardId } from './playerProfile.js';
 
 // ---- tiny validators -------------------------------------------------------
 const isInt = (v, lo = -Infinity, hi = Infinity) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -576,6 +577,8 @@ export const C2S = {
   // 名片干员 / 名片形象 (PR #643 split 6, decoupled card skins): the operator / skin whose portrait fills the player's
   // seat card in the waiting room ('' for none; skinId is optional for backwards compatibility). Cosmetic, any room phase.
   'room.card': { charId: (v) => v === '' || isCharId(v), skinId: (v) => v === '' || isSkinId(v), $optional: ['skinId'] },
+  // 官方头像与名牌 (player avatar + namecard skin): cosmetic, accepted in any room phase ('' resets to default).
+  'room.profile': { avatarId: (v) => v === '' || isProfileAvatarId(v), namecardId: (v) => v === '' || isNamecardId(v), $optional: ['avatarId', 'namecardId'] },
   // operator ownership (干员持有, 0.2.0 补位): stored per session / seat; a match takes the list its seat had when it
   // started (an out-of-match setting — during a match it is stored for the next one: ROOM_STARTED)
   'room.ownership': { notOwned: isNotOwnedList },

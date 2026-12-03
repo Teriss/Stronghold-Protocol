@@ -310,7 +310,8 @@ function MatchScreen({ communication = null } = {}) {
   // the pack's bond_icon_view_item rings (img_active / img_inactive, 75 units on a 58-unit disc) behind the bond discs
   const pfBondOn = themePf?.doc?.prefabs?.['bondicon/bond_icon_view_item'] ? themePf.sprite('bg_active') : '';
   const pfBondOff = pfBondOn ? themePf.sprite('bg_inactive') : '';
-  const pfBondRings = pfBondOn && pfBondOff ? { '--pf-bond-on': `url("${pfBondOn}")`, '--pf-bond-off': `url("${pfBondOff}")` } : null;
+  const pfBondTrack = themePf?.doc?.prefabs?.['bondicon/bond_icon_view_item']?.children?.find((c) => c?.name === 'bg_total')?.image?.color || 'rgba(83,83,83,.8)';
+  const pfBondRings = pfBondOn && pfBondOff ? { '--pf-bond-on': `url("${pfBondOn}")`, '--pf-bond-off': `url("${pfBondOff}")`, '--pf-bond-track': pfBondTrack } : null;
   // the strategy column starts under the pack's countdown and the ready face on it (ui/prefab/hud.js countdownFoot), and
   // the DP counter under it moves down as far: 可露希尔's TV covered the strategy commands; the hand-made clock keeps both
   const cdFoot = useMemo(() => countdownFoot(themePf), [themePf]);
@@ -2212,8 +2213,8 @@ function MatchScreen({ communication = null } = {}) {
     bonds: data.list('bonds'), chess: (id) => data.lookup('chess', id), mode: getMode(pub?.modeId),
   }) : null;
 
-  return html`<div class=${cx('screen', 'gm', `gm--${mode}`, communication && 'gm--room-chat', players.length > 4 && 'gm--large-team', regView && 'gm--reg', teamOverviewOpen && 'has-team-overview', isBossPhase(phase) && 'is-boss', drag && 'is-dragging', barCollapsed && 'is-collapsed', deployPartial && 'is-deploy-partial', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', pen && 'is-pen', readyWhy && 'has-readywhy')}
-      data-camera=${pen ? 'pen' : camKind}>
+  return html`<div class=${cx('screen', 'gm', `gm--${mode}`, pfBondRings && 'gm--pf-bond', communication && 'gm--room-chat', players.length > 4 && 'gm--large-team', regView && 'gm--reg', teamOverviewOpen && 'has-team-overview', isBossPhase(phase) && 'is-boss', drag && 'is-dragging', barCollapsed && 'is-collapsed', deployPartial && 'is-deploy-partial', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', pen && 'is-pen', readyWhy && 'has-readywhy')}
+      style=${pfBondRings || null} data-camera=${pen ? 'pen' : camKind}>
     <div class="gm__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
     ${viewKind === 'loading' ? html`<div class="gm__loading"><${Spinner} label="LOADING FIELD" /></div>` : null}
     <div class="gm__vignette" aria-hidden="true"></div>

@@ -35,7 +35,7 @@
 // read once after the screen is up) in place of the event's account data — there are no accounts here.
 
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
-import { html, Button, Icon, useTicker, secondsLeft } from '../ui/components.js';
+import { html, Button, Icon, useTicker, secondsLeft, doctorNo } from '../ui/components.js';
 import { useGameData, BandIcon, RichText, PlayerAvatar, Sprite, Img } from '../ui/gameComponents.js';
 import { StepHeader, ExitModal } from '../ui/matchChrome.js';
 import { MatchInfoDialog, matchInfoModel, MatchBondDialog, regulationCoreAbsent } from '../ui/matchInfo.js';
@@ -52,6 +52,8 @@ import { useRise } from '../ui/transitions.js';
 import { CARD_KEY, CARD_SKIN_KEY, cardStore, cardOperators, cardContext, cardSkinPlayers, rosterOperators, seatCardSelection, seatArtSrc } from '../ui/seatArt.js';
 import { CARD_ROSTER } from '../../../shared/cardRoster.js';
 import { CARD_SKINS } from '../../../shared/cardSkins.js';
+import { PLAYER_PROFILE } from '../../../shared/playerProfile.js';
+import { NAMECARD_KEY, profileStore, resolvePlayerNamecard } from '../ui/playerProfile.js';
 import { operatorCharIds } from '../../../shared/protocol.js';
 import { skinsStore, SKINS_KEY } from '../ui/skins.js';
 import { settingsStore } from '../ui/settingsStore.js';
@@ -233,18 +235,23 @@ function BandText({ band, class: cls }) {
  * @param {{ p: any, i: number, picked: string|null, cur: boolean, self: boolean, arts: (string|null)[]|null, medal: string|null,
  *   gd: any, onPeek: (bandId: string) => void }} props
  */
-function OrderRow({ p, i, picked, cur, self, arts, medal, gd, onPeek }) {
+function OrderRow({ p, i, picked, cur, self, arts, namecard = null, medal, gd, onPeek }) {
   const flash = useRise(!!picked, 1100);
   const [badArt, setBadArt] = useState([]);
-  const art = seatArtSrc(arts, badArt);
+  const [badNc, setBadNc] = useState(false);
+  const ncSrc = !badNc && namecard?.short ? namecard.short : null;
+  const art = ncSrc ? null : seatArtSrc(arts, badArt);
   const pband = picked ? gd.band(picked) : null;
   return html`<div class=${cx('dorder', cur && 'is-cur', picked && 'is-done', self && 'is-self', flash && 'is-flash')} style=${`--i:${i}`}>
-    <div class="dorder__card">
+    <div class=${cx('dorder__card', ncSrc && 'has-nc')}>
+      ${ncSrc ? html`<img key=${ncSrc} class="dorder__nc" src=${ncSrc} alt="" aria-hidden="true" draggable=${false}
+        onError=${() => setBadNc(true)} />` : null}
+      ${ncSrc ? html`<span class="dorder__nc-matte" aria-hidden="true"></span>` : null}
       ${art ? html`<img key=${art} class="dorder__art" src=${art} alt="" aria-hidden="true" draggable=${false}
         onError=${() => setBadArt((b) => (b.includes(art) ? b : [...b, art]))} />` : null}
       <span class="dorder__face"><${PlayerAvatar} player=${p} self=${self} />${self ? html`<span class="dorder__me" title=${t('你')}><${Icon} name="user" /></span>` : null}</span>
       <div class="dorder__text">
-        <b class="dorder__name">${medal ? html`<${Img} src=${medal} class="dorder__medal" />` : null}<span>${p.name || t('博士')}</span>${p.isBot ? html`<span class="dorder__ai">AI</span>` : null}</b>
+        <b class="dorder__name">${medal ? html`<${Img} src=${medal} class="dorder__medal" />` : null}<span class="dorder__nick">${p.name || t('博士')}</span>${!p.isBot && p.playerId != null ? html`<span class="dorder__num num">#${doctorNo(p.playerId)}</span>` : null}${p.isBot ? html`<span class="dorder__ai">AI</span>` : null}</b>
         <span class="dorder__state">${picked ? html`<span class="t-mint">${pband?.name || t('已选择')}</span>`
           : cur ? html`<span class="t-gold">${t('决策中')}</span>` : html`<span class="t-dim">${t('等待中')}</span>`}</span>
       </div>
@@ -378,10 +385,12 @@ export function BandDraftScreen({ held = null } = {}) {
   // so does the cross-period roster — a teammate's card of another period resolves, its outfit from the room's seats,
   // cardSkinPlayers, since the match keeps only the outfits of the operators it plays: only for those the match's data
   // lacks, `matchOps` — an operator of its data wears the match's choice alone, the room's seats being from before the start)
-  useData(CARD_ROSTER, CARD_SKINS);
+  useData(CARD_ROSTER, CARD_SKINS, PLAYER_PROFILE);
   const roster = data.getRaw(CARD_ROSTER);
   const rosterState = data.status(CARD_ROSTER);
   const cardSkins = data.getRaw(CARD_SKINS);
+  const rawProfile = data.getRaw(PLAYER_PROFILE);
+  const myNamecard = useStore((s) => s[NAMECARD_KEY], Object.is, profileStore);
   const cards = useMemo(() => {
     const list = cardOperators(gd.list('chess'), gd.backups);
     const extra = rosterOperators(roster, { exclude: new Set(list.map((c) => c.charId)), lang: data.locale(), localeName: (s) => data.localeName(s) });
@@ -450,8 +459,9 @@ export function BandDraftScreen({ held = null } = {}) {
           ${rows.map((p, i) => {
             const picked = draft.picks.get(p.playerId) || (p.playerId === myId ? myPick : p.bandId) || null;
             const cur = !picked && !allPicked && (solo || draft.turnPid === p.playerId);
+            const nc = resolvePlayerNamecard(p, { myId, myNamecard, roomSeats, profile: rawProfile });
             return html`<${OrderRow} key=${p.playerId} p=${p} i=${i} picked=${picked} cur=${cur} self=${p.playerId === myId}
-              arts=${artOf(p)} medal=${p.playerId === myId ? myMedal : null} gd=${gd} onPeek=${peekBand} />`;
+              arts=${artOf(p)} namecard=${nc} medal=${p.playerId === myId ? myMedal : null} gd=${gd} onPeek=${peekBand} />`;
           })}
         </div>
         ${!solo ? html`<p class="draft-order__tip" data-testid="draft-tip">${draftTip({ timed, turnSeconds: turnLen, autoName: myPick ? null : autoName, selected: open && autoId === sel })}</p>` : null}
@@ -523,7 +533,7 @@ export function BandDraftScreen({ held = null } = {}) {
       status=${infoStatus ? html`<span class=${cx('minfo-dlg__turn', `is-${infoStatus.tone}`)}>
         <${Icon} name=${infoStatus.tone === 'mint' ? 'check' : 'hourglass'} />${infoStatus.text}${infoStatus.secs != null ? html`<b class="num">${infoStatus.secs}s</b>` : null}
       </span>` : null} />
-    <${MatchBondDialog} bondId=${infoOpen ? bondId : null} onClose=${() => setBondId(null)} priv=${priv} banned=${info?.banned} off=${!!info?.sets.off.has(bondId)} coreAbsent=${regulationCoreAbsent(info, bondId)} />
+    <${MatchBondDialog} bondId=${infoOpen ? bondId : null} onClose=${() => setBondId(null)} priv=${priv} banned=${info?.banned} coreAbsent=${regulationCoreAbsent(info, bondId)} />
     ${turnBanner ? html`<${TurnBanner} key=${turnBanner} onDone=${() => setTurnBanner(0)} />` : null}
   </div>`;
 }

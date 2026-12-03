@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { themeDeclarations } from '../../shared/uiTheme.js';
@@ -176,5 +176,30 @@ test('the 规程 look in 盟约 too (§37.206): a 规程 version, or 乌萨斯�
     const src = read(f);
     assert.match(src, /const pack = usePrefabPack\(data\.get\('local'\)\?\.groups, settings\?\.uiTheme\);/, f);
     assert.doesNotMatch(src, /regulationFamily/, f);
+  }
+});
+
+test('themed BondDisc exposes 5-layer mask rings across .gm (BondStrip + TeamOverview + BondPopup)', async () => {
+  const game = read('public/js/screens/game.js');
+  assert.match(game, /pfBondTrack/);
+  assert.match(game, /pfBondRings && 'gm--pf-bond'/);
+  const comp = read('public/js/ui/components.js');
+  assert.match(comp, /bond__ring-total/);
+  assert.match(comp, /bond__ring-actual/);
+  assert.match(comp, /bond__icon-mask/);
+  const panel = read('public/js/ui/teamPanel.js');
+  assert.match(panel, /BondDisc[\s\S]*?'team-ov__bond'/);
+  assert.doesNotMatch(panel, /team-ov__bdisc/);
+
+  const manifestPath = path.join(ROOT, 'data/local-assets.json');
+  if (existsSync(manifestPath)) {
+    const m = JSON.parse(read('data/local-assets.json'));
+    const rings = m.groups?.['ui/bond_rings'];
+    if (rings) {
+      for (const k of ['1_1', '2_1', '2_2', '3_1', '3_2', '3_3', '4_1', '4_2', '4_3', '4_4']) {
+        assert.ok(rings[k]?.path, `ui/bond_rings/${k} missing`);
+        assert.equal(existsSync(path.join(ROOT, 'public', rings[k].path.slice(1))), true, rings[k].path);
+      }
+    }
   }
 });

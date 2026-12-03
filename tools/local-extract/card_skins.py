@@ -10,6 +10,7 @@ from collections import defaultdict
 import fnmatch
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -146,6 +147,7 @@ def build_jobs(skin_table, owners):
         jobs.append({
             'skinId': sid,
             'charId': owner,
+            'rawCharId': str(rec.get('charId') or owner),
             'charName': meta['charName'],
             'appellation': meta['appellation'],
             'rarity': meta['rarity'],
@@ -155,20 +157,32 @@ def build_jobs(skin_table, owners):
             'stage': stage,
             'avatarId': rec.get('avatarId') or None,
             'portraitId': rec.get('portraitId') or None,
+            'illustId': rec.get('illustId') or None,
             'modelId': None if is_default else ((rec.get('battleSkin') or {}).get('skinOrPrefabId') or None),
             'sortId': sort_id if isinstance(sort_id, (int, float)) else 1e9,
         })
     return jobs
 
 
-def seed_existing_assets(jobs, root, assets_doc, local_skins_doc):
+def seed_existing_assets(jobs, root, assets_doc, local_skins_doc, card_skins_doc=None):
     """Populate avatar / portrait / roomPortrait / spine from existing files under public/ when valid."""
     base_chars = (assets_doc or {}).get('chars') or {}
     local_chars = (local_skins_doc or {}).get('chars') or {}
+    prev_skins = {r.get('skinId'): r for r in ((card_skins_doc or {}).get('skins') or []) if isinstance(r, dict) and r.get('skinId')}
 
     for job in jobs:
         cid = job['charId']
         sid = job['skinId']
+        prev = prev_skins.get(sid)
+        if prev:
+            if public_file_exists(root, prev.get('avatar')):
+                job['avatar'] = prev['avatar']
+            if public_file_exists(root, prev.get('portrait')):
+                job['portrait'] = prev['portrait']
+            if public_file_exists(root, prev.get('roomPortrait')):
+                job['roomPortrait'] = prev['roomPortrait']
+            if valid_spine_obj(root, prev.get('spine')):
+                job['spine'] = prev['spine']
         if job['isDefault']:
             bc = base_chars.get(cid) or {}
             lc = local_chars.get(cid) or {}
@@ -180,25 +194,25 @@ def seed_existing_assets(jobs, root, assets_doc, local_skins_doc):
                 av = bc.get('avatar')
                 po = bc.get('portrait')
                 rp = lc.get('roomPortrait')
-            if public_file_exists(root, av):
+            if not job.get('avatar') and public_file_exists(root, av):
                 job['avatar'] = av
-            if public_file_exists(root, po):
+            if not job.get('portrait') and public_file_exists(root, po):
                 job['portrait'] = po
-            if public_file_exists(root, rp):
+            if not job.get('roomPortrait') and public_file_exists(root, rp):
                 job['roomPortrait'] = rp
             sp = (bc.get('spine') or {}).get('front')
-            if valid_spine_obj(root, sp):
+            if not job.get('spine') and valid_spine_obj(root, sp):
                 job['spine'] = sp
         else:
             ls = ((local_chars.get(cid) or {}).get('skins') or {}).get(sid) or {}
-            if public_file_exists(root, ls.get('avatar')):
+            if not job.get('avatar') and public_file_exists(root, ls.get('avatar')):
                 job['avatar'] = ls['avatar']
-            if public_file_exists(root, ls.get('portrait')):
+            if not job.get('portrait') and public_file_exists(root, ls.get('portrait')):
                 job['portrait'] = ls['portrait']
-            if public_file_exists(root, ls.get('roomPortrait')):
+            if not job.get('roomPortrait') and public_file_exists(root, ls.get('roomPortrait')):
                 job['roomPortrait'] = ls['roomPortrait']
             sp = (ls.get('spine') or {}).get('front')
-            if valid_spine_obj(root, sp):
+            if not job.get('spine') and valid_spine_obj(root, sp):
                 job['spine'] = sp
 
 
@@ -453,6 +467,174 @@ def extract_missing_spines(bundle_map, jobs, root, out_dir, node, log, UnityPy):
                 job['spine'] = base
 
 
+# Official Waiting Room Seat Card (`player_solt_item_room.prefab` in [uc]autochessouter) geometry:
+#   group_char viewport: 232x458 centered at (0, 0), Masked
+#   group_char/root (_illustContainer): pos=(0, -39), localScale=(0.73, 0.73)
+ROOM_VP_W = 232.0
+ROOM_VP_H = 458.0
+ROOM_ROOT_X = 0.0
+ROOM_ROOT_Y = -39.0
+ROOM_ROOT_SCALE = 0.73
+ROOM_DPR = 2.0
+ROOM_OUT_W = int(round(ROOM_VP_W * ROOM_DPR))  # 464
+ROOM_OUT_H = int(round(ROOM_VP_H * ROOM_DPR))  # 916
+ROOM_WEBP = {'quality': 90, 'method': 4, 'alpha_quality': 100}
+
+
+def _root_rect_transform(go_tt, objects):
+    for c in go_tt.get('m_Component') or []:
+        cid = (c.get('component') or {}).get('m_PathID')
+        obj = objects.get(cid)
+        if obj is not None and obj.type.name == 'RectTransform':
+            return obj.read_typetree()
+    return None
+
+
+def render_room_portrait_from_prefab(prefab_ref, out_path, Image):
+    """Render an operator illust prefab 1:1 into `player_solt_item_room/group_char` (464x916 RGBA WebP)."""
+    from skins import illust_raster, prefab_image
+
+    prefab_obj = prefab_ref.deref()
+    objects = prefab_obj.assets_file.objects
+    go_tt = prefab_obj.read_typetree()
+    rt = _root_rect_transform(go_tt, objects)
+    if rt is None:
+        return False
+    sprite_obj, alpha_obj = prefab_image(go_tt, objects)
+    if sprite_obj is None:
+        return False
+
+    img = illust_raster(sprite_obj.read(), alpha_obj)
+    if img.mode != 'RGBA':
+        img = img.convert('RGBA')
+
+    ap = rt['m_AnchoredPosition']
+    sd = rt['m_SizeDelta']
+    piv = rt['m_Pivot']
+    sc = rt['m_LocalScale']
+
+    gx = ROOM_ROOT_X + ROOM_ROOT_SCALE * float(ap['x'])
+    gy = ROOM_ROOT_Y + ROOM_ROOT_SCALE * float(ap['y'])
+    rw = ROOM_ROOT_SCALE * abs(float(sd['x']) * float(sc['x']))
+    rh = ROOM_ROOT_SCALE * abs(float(sd['y']) * float(sc['y']))
+    if rw <= 0 or rh <= 0:
+        rw = ROOM_ROOT_SCALE * float(img.width)
+        rh = ROOM_ROOT_SCALE * float(img.height)
+
+    u_left = gx - float(piv['x']) * rw
+    u_right = u_left + rw
+    u_bottom = gy - float(piv['y']) * rh
+    u_top = u_bottom + rh
+
+    dst_x0 = (u_left + ROOM_VP_W * 0.5) * ROOM_DPR
+    dst_x1 = (u_right + ROOM_VP_W * 0.5) * ROOM_DPR
+    dst_y0 = (ROOM_VP_H * 0.5 - u_top) * ROOM_DPR
+    dst_y1 = (ROOM_VP_H * 0.5 - u_bottom) * ROOM_DPR
+
+    ix0 = max(0, int(math.ceil(dst_x0)))
+    iy0 = max(0, int(math.ceil(dst_y0)))
+    ix1 = min(ROOM_OUT_W, int(math.floor(dst_x1)))
+    iy1 = min(ROOM_OUT_H, int(math.floor(dst_y1)))
+
+    canvas = Image.new('RGBA', (ROOM_OUT_W, ROOM_OUT_H), (0, 0, 0, 0))
+    if ix1 > ix0 and iy1 > iy0 and dst_x1 > dst_x0 and dst_y1 > dst_y0:
+        scale_x = float(img.width) / (dst_x1 - dst_x0)
+        scale_y = float(img.height) / (dst_y1 - dst_y0)
+        sx0 = max(0.0, (ix0 - dst_x0) * scale_x)
+        sy0 = max(0.0, (iy0 - dst_y0) * scale_y)
+        sx1 = min(float(img.width), (ix1 - dst_x0) * scale_x)
+        sy1 = min(float(img.height), (iy1 - dst_y0) * scale_y)
+        patch = img.resize((ix1 - ix0, iy1 - iy0), Image.Resampling.LANCZOS, box=(sx0, sy0, sx1, sy1))
+        canvas.paste(patch, (ix0, iy0))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_name(f'.tmp-{out_path.name}')
+    canvas.save(tmp, 'WEBP', **ROOM_WEBP)
+    tmp.replace(out_path)
+    return True
+
+
+def _find_illust_prefab(container, illust_id):
+    want = '/' + illust_id.lower() + '.prefab'
+    hit = next((v for k, v in sorted(container.items()) if k.endswith(want)), None)
+    if hit is not None:
+        return hit
+    return next((v for k, v in sorted(container.items()) if k.endswith('/' + illust_id.lower() + 'b.prefab')), None)
+
+
+def extract_room_portraits(bundle_map, jobs, out_dir, log, UnityPy, force=False):
+    from PIL import Image
+
+    by_bundle = defaultdict(list)
+    ready = 0
+    for job in jobs:
+        rel_file = f'room/{safe_slug(job["skinId"])}.webp'
+        target = out_dir / rel_file
+        if not force and target.is_file():
+            job['roomPortrait'] = URL_PREFIX + rel_file
+            ready += 1
+            continue
+        iid = job.get('illustId')
+        if not iid:
+            continue
+        rcid = str(job.get('rawCharId') or job['charId']).lower()
+        primary = f'skinpack/{rcid}.ab' if not job['isDefault'] else f'chararts/{rcid}.ab'
+        secondary = f'chararts/{rcid}.ab' if primary.startswith('skinpack/') else f'skinpack/{rcid}.ab'
+        bpath = bundle_map.get(primary) or bundle_map.get(secondary)
+        if bpath is None:
+            continue
+        by_bundle[bpath].append((job, rel_file, target, iid, bundle_map.get(secondary)))
+
+    if not by_bundle:
+        log(f'roomPortrait: all {ready} room illusts already extracted')
+        return
+
+    total_jobs = sum(len(v) for v in by_bundle.values())
+    log(f'roomPortrait: rendering {total_jobs} official 1:1 room illusts across {len(by_bundle)} bundles ({ready} cached)...')
+    ok_cnt = 0
+    fallback_queue = defaultdict(list)
+
+    for bpath, items in sorted(by_bundle.items(), key=lambda kv: str(kv[0])):
+        try:
+            env = UnityPy.load(str(bpath))
+            container = {k.lower(): v for k, v in env.container.items() if k.lower().endswith('.prefab')}
+        except Exception as err:
+            log(f'warn room bundle {bpath.name}: {err}')
+            continue
+        for job, rel_file, target, iid, alt_bpath in items:
+            prefab_ref = _find_illust_prefab(container, iid)
+            if prefab_ref is None:
+                if alt_bpath and alt_bpath != bpath:
+                    fallback_queue[alt_bpath].append((job, rel_file, target, iid))
+                continue
+            try:
+                if render_room_portrait_from_prefab(prefab_ref, target, Image):
+                    job['roomPortrait'] = URL_PREFIX + rel_file
+                    ok_cnt += 1
+            except Exception as err:
+                log(f'warn room illust {job["skinId"]} ({iid}): {err}')
+
+    for bpath, items in sorted(fallback_queue.items(), key=lambda kv: str(kv[0])):
+        try:
+            env = UnityPy.load(str(bpath))
+            container = {k.lower(): v for k, v in env.container.items() if k.lower().endswith('.prefab')}
+        except Exception as err:
+            log(f'warn room fallback bundle {bpath.name}: {err}')
+            continue
+        for job, rel_file, target, iid in items:
+            prefab_ref = _find_illust_prefab(container, iid)
+            if prefab_ref is None:
+                continue
+            try:
+                if render_room_portrait_from_prefab(prefab_ref, target, Image):
+                    job['roomPortrait'] = URL_PREFIX + rel_file
+                    ok_cnt += 1
+            except Exception as err:
+                log(f'warn room illust {job["skinId"]} ({iid}): {err}')
+
+    log(f'roomPortrait: rendered {ok_cnt} room illusts ({ready + ok_cnt}/{len(jobs)} total)')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--client', type=Path, default=None, help='Windows Arknights directory containing Arknights_Data')
@@ -462,6 +644,8 @@ def main():
     ap.add_argument('--root', type=Path, default=ROOT)
     ap.add_argument('--node', default='node')
     ap.add_argument('--no-spine', action='store_true')
+    ap.add_argument('--force-room-illust', action='store_true')
+    ap.add_argument('--skip-room-illust', action='store_true')
     args = ap.parse_args()
 
     root = args.root.resolve()
@@ -484,10 +668,12 @@ def main():
     assets_doc = load_json(assets_path) if assets_path.is_file() else {}
     local_skins_path = root / 'data' / 'local-skins.json'
     local_skins_doc = load_json(local_skins_path) if local_skins_path.is_file() else {}
+    prev_card_skins_path = root / 'data' / 'card-skins.json'
+    prev_card_skins_doc = load_json(prev_card_skins_path) if prev_card_skins_path.is_file() else {}
 
     owners = build_owners(char_table, patch_table)
     jobs = build_jobs(skin_table, owners)
-    seed_existing_assets(jobs, root, assets_doc, local_skins_doc)
+    seed_existing_assets(jobs, root, assets_doc, local_skins_doc, prev_card_skins_doc)
 
     import aklz4  # noqa: F401
     import UnityPy
@@ -498,6 +684,8 @@ def main():
 
     bundle_map = active_bundle_map(ab_root, log)
     extract_missing_sprites(bundle_map, jobs, out_dir, log, UnityPy)
+    if not args.skip_room_illust:
+        extract_room_portraits(bundle_map, jobs, out_dir, log, UnityPy, force=args.force_room_illust)
     if not args.no_spine:
         extract_missing_spines(bundle_map, jobs, root, out_dir, args.node, log, UnityPy)
 

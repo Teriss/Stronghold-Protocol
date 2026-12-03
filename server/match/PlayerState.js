@@ -210,6 +210,11 @@ export class PlayerState {
      * loadout these are PUBLIC (a teammate sees your skin), so they travel in Match.publicView().players[]. */
     this.skins = Object.freeze({});
     if (!this.isBot && seat.skins) this.setSkins(seat.skins);
+    /** Official profile presentation (avatar, namecard, seat card/skin): public, cosmetic only. */
+    this.avatar = !this.isBot && typeof seat.avatar === 'string' && seat.avatar ? seat.avatar : null;
+    this.namecard = !this.isBot && typeof seat.namecard === 'string' && seat.namecard ? seat.namecard : null;
+    this.card = !this.isBot && typeof seat.card === 'string' && seat.card ? seat.card : null;
+    this.cardSkin = !this.isBot && typeof seat.cardSkin === 'string' && seat.cardSkin ? seat.cardSkin : null;
     // `specialRefreshCharges` = special refreshes armed but not rolled yet (佩佩 arms one per 2/4/6 upgrade;
     // a garrison's charge is the separate shop.bondRefresh queue): the refresh button shows its special state
     // for as long as either is pending, while `specialRefresh` is only the roll that spent one

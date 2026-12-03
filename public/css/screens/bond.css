@@ -385,3 +385,48 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
 /* With no members, retain every segment but light none of them. */
 .bond.is-empty-progress .bond__disc::before,
 .bond.is-empty-progress .bond__core::before { filter: grayscale(1) brightness(.6); }
+
+/* 5-layer Unity bond_icon_view_item theme rendering inside themed .gm matches:
+   img_active / img_inactive orb (75/58 = 129.3%), bg_total track ring, bg_actual lit ring (skinDarkColor),
+   and tinted bond glyph (bondIconColor when active). Fallback keeps img-only mode when ring masks are absent. */
+.bond__ring-total, .bond__ring-actual, .bond__icon-mask { display: none; }
+.gm--pf-bond .bond.is-sprite .bond__core { background: var(--pf-bond-off) center / 129.3% 129.3% no-repeat; box-shadow: none; }
+.gm--pf-bond .bond.is-sprite.is-active:not(.is-disabled) .bond__core { background: var(--pf-bond-on) center / 129.3% 129.3% no-repeat; }
+.gm--pf-bond .bond.is-sprite.has-ring-mask .bond__disc::before,
+.gm--pf-bond .bond.is-sprite.has-ring-mask .bond__core::before { display: none; }
+.gm--pf-bond .bond.is-sprite.has-ring-mask .bond__ring-total,
+.gm--pf-bond .bond.is-sprite.has-ring-mask .bond__ring-actual {
+  display: block; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 129.3%; height: 129.3%; pointer-events: none;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.gm--pf-bond .bond.is-sprite.has-ring-mask .bond__ring-total {
+  background-color: var(--pf-bond-track, rgba(83, 83, 83, .8));
+  -webkit-mask-image: var(--bond-ring-total); mask-image: var(--bond-ring-total);
+}
+.gm--pf-bond .bond.is-sprite.has-ring-mask .bond__ring-actual {
+  background-color: var(--sp-c-skin-dark, #00ffc4);
+  -webkit-mask-image: var(--bond-ring-actual); mask-image: var(--bond-ring-actual);
+}
+.gm--pf-bond .bond.is-sprite.has-ring-mask.is-disabled .bond__ring-total,
+.gm--pf-bond .bond.is-sprite.has-ring-mask.is-disabled .bond__ring-actual { filter: grayscale(1) brightness(.55); }
+.gm--pf-bond .bond.is-sprite.has-icon-mask .bond__icon { opacity: 0; }
+.gm--pf-bond .bond.is-sprite.has-icon-mask .bond__icon-mask {
+  display: block; position: absolute; width: 66%; height: 66%; pointer-events: none;
+  background-color: rgba(190, 198, 198, .72);
+  -webkit-mask-image: var(--bond-icon-mask); mask-image: var(--bond-icon-mask);
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.gm--pf-bond .bond.is-sprite.has-icon-mask.is-active:not(.is-disabled) .bond__icon-mask {
+  background-color: var(--sp-c-bond-icon, #031712);
+}
+.gm--pf-bond .bond.is-sprite.has-icon-mask.is-disabled .bond__icon-mask {
+  background-color: rgba(130, 136, 134, .65);
+}
+.gm--pf-bond .bond.is-sprite.is-active:not(.is-disabled) .bond__glyph {
+  color: var(--sp-c-bond-icon, #031712);
+}

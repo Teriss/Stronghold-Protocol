@@ -51,6 +51,8 @@ import { skinsStore, SKINS_KEY, SKINS_SYNC_KEY, SKINS_PREF, parseStoredSkins } f
 import { cardStore, CARD_KEY, CARD_SKIN_KEY, CARD_SYNC_KEY, cardOperators, parseStoredCardSkin } from './seatArt.js';
 import { CARD_ROSTER, parseCardRoster } from '../../../shared/cardRoster.js';
 import { CARD_SKINS, parseCardSkins } from '../../../shared/cardSkins.js';
+import { profileStore, AVATAR_KEY, NAMECARD_KEY, PROFILE_SYNC_KEY, parseStoredAvatar, parseStoredNamecard } from './playerProfile.js';
+import { PLAYER_PROFILE, parsePlayerProfile } from '../../../shared/playerProfile.js';
 import { needsContent, serverDefaultVersion } from '../versions.js';
 import { DEFAULT_VERSION, VERSIONS } from '../../../shared/versions.js';
 import { toast } from './toasts.js';
@@ -903,6 +905,49 @@ export function installCardSync({ net, timers, target = cardStore, getChessReady
   return {
     flush: sync.flush,
     dispose() { offRoster?.(); offSkins?.(); sync.dispose(); },
+  };
+}
+
+/**
+ * Wire the player profile (avatar & namecard) sync once: sends `room.profile { avatarId, namecardId }` after every
+ * welcome and on profileStore change.
+ */
+export function installProfileSync({ net, timers, target = profileStore, getProfileReady, listProfile, watchProfile, notify, content = appContentSet, app = store, gate = null } = {}) {
+  const hasExplicit = typeof getProfileReady === 'function';
+  const isBrowser = typeof globalThis.location === 'object' && /^https?:$/.test(globalThis.location?.protocol || '');
+  const readyProfile = getProfileReady || (() => (isBrowser ? (data.status(PLAYER_PROFILE) === 'missing' ? data.invalidate(PLAYER_PROFILE) : data.load(PLAYER_PROFILE)) : Promise.resolve(data.getRaw(PLAYER_PROFILE))));
+  const profileOf = listProfile || (() => data.getRaw(PLAYER_PROFILE));
+  const watch = watchProfile || ((fn) => data.subscribe((n) => { if (n === PLAYER_PROFILE && data.status(PLAYER_PROFILE) === 'ready') fn(); }));
+  let blocked = false;
+  const sync = installPrefSync({
+    net, timers, target, notify, key: [AVATAR_KEY, NAMECARD_KEY], stateKey: PROFILE_SYNC_KEY, msgType: 'room.profile', field: null, tag: 'profile',
+    lockedText: null,
+    content, app, gate, seatBound: false,
+    async prepare() {
+      blocked = false;
+      const wantAvatar = parseStoredAvatar(target.get()[AVATAR_KEY]);
+      const wantNc = parseStoredNamecard(target.get()[NAMECARD_KEY]);
+      if (!wantAvatar && !wantNc) return { avatarId: '', namecardId: '' };
+      const raw = await readyProfile();
+      if (raw == null) {
+        if (!hasExplicit && data.status(PLAYER_PROFILE) === 'missing') return { avatarId: '', namecardId: '' };
+        blocked = true;
+        return null;
+      }
+      const parsed = parsePlayerProfile(profileOf());
+      if (!parsed) {
+        blocked = true;
+        return null;
+      }
+      const avatarId = wantAvatar && parsed.byAvatar.has(wantAvatar) ? wantAvatar : '';
+      const namecardId = wantNc && parsed.byNamecardVariant.has(wantNc) ? wantNc : '';
+      return { avatarId, namecardId };
+    },
+  });
+  const offProfile = watch(() => { if (blocked) { blocked = false; void sync.flush(); } });
+  return {
+    flush: sync.flush,
+    dispose() { offProfile?.(); sync.dispose(); },
   };
 }
 

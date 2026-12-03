@@ -18,15 +18,16 @@
 import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { PHASE } from '../../../shared/constants.js';
 import { html, Icon, Tooltip, BondDisc } from './components.js';
-import { PlayerAvatar, LpTower, GIcon, LocalSprite, BondGlyph, UnitThumb, BandIcon, Img, RichTip, RichText } from './gameComponents.js';
+import { PlayerAvatar, LpTower, GIcon, LocalSprite, UnitThumb, BandIcon, Img, RichTip, RichText } from './gameComponents.js';
 import { EmoteBubble, ChatBubble } from './emotes.js';
-import { STATUS_META, sortedPlayers, teamFrameIds, stripBondList, bondCountCap, bondTier, diyRecordFor, cardStandIn, standInForText } from './gameLogic.js';
+import { STATUS_META, sortedPlayers, teamFrameIds, stripBondList, bondCountCap, diyRecordFor, cardStandIn, standInForText } from './gameLogic.js';
 import { bondDisplay } from './bondStrip.js';
-import { bondEffectRecord } from './bondEffect.js';
 import { bandIconUrl, bondIconUrl } from './assetUrls.js';
 import { MissTag, uniteRemaining } from './hud.js';
 import { WinStreakBadge, BossDamageBadge, avatarBadgeTips } from './avatarBadges.js';
-import { data, localAsset } from '../data.js';
+import { data, useData, localAsset } from '../data.js';
+import { useStore } from '../store.js';
+import { PLAYER_PROFILE, NAMECARD_KEY, profileStore, resolvePlayerNamecard } from './playerProfile.js';
 import { t } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
@@ -520,6 +521,10 @@ export function BondsFlyout({ players, myId, open, onBond = null, flyOps = null,
 export function TeamPanel({ pub, priv = null, gd = null, flyOps = null, seatBonds = null, onFlyToggle = null, online = true, myId, watching, bubbles, onWatch, onBond = null, onChess = null, onOverviewChange = null, compact = false, observe = null, self: selfLive = null, cap = 10, uniteLocal = null, spMarks = null, badges = null }) {
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [bandTipPid, setBandTipPid] = useState(null);
+  useData(PLAYER_PROFILE);
+  const rawProfile = data.getRaw(PLAYER_PROFILE);
+  const myNamecard = useStore((s) => s[NAMECARD_KEY], Object.is, profileStore);
+  const roomSeats = useStore((s) => s.room?.seats);
   // the playerId whose avatar just called onWatch, so the other click of a double-click does not open the view again
   const askedAt = useRef(/** @type {{ id: string|null, at: number }} */ ({ id: null, at: 0 }));
   useEffect(() => { if (!online) setOverviewOpen(false); }, [online]);
@@ -620,6 +625,7 @@ export function TeamPanel({ pub, priv = null, gd = null, flyOps = null, seatBond
           const band = overviewOpen && p.bandId ? (gd?.band ? gd.band(p.bandId) : data.lookup('bands', p.bandId)) : null;
           const bandImg = overviewOpen && p.bandId ? bandIconUrl(assets, p.bandId) : null;
           const bandOpen = overviewOpen && bandTipPid === p.playerId && !!band;
+          const nc = overviewOpen ? resolvePlayerNamecard(p, { myId, myNamecard, roomSeats, profile: rawProfile }) : null;
           return html`<div key=${p.playerId} class=${cx('team__row', self && 'is-self', inTeam && 'is-team', watched && 'is-watched', p.alive === false && 'is-dead', overviewOpen && 'is-open')}>
             <div class="team__avatar-wrap">
               <button type="button" class="team__btn" onClick=${() => click(p, self)} onDblClick=${(e) => dblClick(e, p, self)} title=${tip} aria-expanded=${observe ? String(overviewOpen) : undefined}>
@@ -640,7 +646,9 @@ export function TeamPanel({ pub, priv = null, gd = null, flyOps = null, seatBond
               ${ribbon === 'watching' ? html`<span class="team__ribbon team__ribbon--watching">${t('观战中')}</span>` : null}
             </div>
             ${overviewOpen ? html`
-              <div class="team-ov__who">
+              <div class=${cx('team-ov__who', nc?.short && 'has-nc')}>
+                ${nc?.short ? html`<img class="team-ov__nc" src=${nc.short} alt="" aria-hidden="true" draggable=${false} />` : null}
+                ${nc?.short ? html`<span class="team-ov__nc-matte" aria-hidden="true"></span>` : null}
                 <div class="team-ov__name-row">
                   <span class="team__name">${p.name || t('博士')}</span>
                   ${self ? html`<span class="team-ov__tag is-self">${t('你')}</span>` : null}
@@ -664,20 +672,16 @@ export function TeamPanel({ pub, priv = null, gd = null, flyOps = null, seatBond
               </div>
               <div class="team-ov__bonds" role="list" aria-label=${t('盟约')}>
                 ${bonds.length ? bonds.map((b) => {
-                  const base = data.lookup('bonds', b.bondId);
-                  const rec = bondEffectRecord(base, data.lookup('effects', b.effectId || base?.effectId), b.layers ?? 0);
-                  const th = b.effectId ? rec?.thresholds || [] : Array.isArray(b.thresholds) && b.thresholds.length ? b.thresholds : rec?.thresholds || [];
-                  const tier = bondTier(b.count ?? 0, th) || 1;
-                  const bName = rec?.name || base?.name || b.bondId;
-                  const core = base?.kind === 'core';
-                  return html`<button type="button" key=${b.bondId} role="listitem"
-                    class=${cx('team-ov__bond', core ? 'is-core' : 'is-addon', `is-t${Math.min(3, tier)}`)}
-                    title=${b.hideLayers ? bName : `${bName} · ${(b.layers ?? 0) + (b.tempLayers ?? 0)}`}
-                    onClick=${() => { if (onBond) onBond(b.bondId, p.playerId); }}>
-                    <span class="team-ov__bdisc"><${BondGlyph} bondId=${b.bondId} /></span>
-                    ${b.hideLayers ? null : html`<span class="team-ov__blayer num">${(b.layers ?? 0) + (b.tempLayers ?? 0)}</span>`}
-                    <span class="team-ov__bname">${bName}</span>
-                  </button>`;
+                  const { record: rec, thresholds: th, count, tier, phased, tempLayers, total } = bondDisplay(b.bondId, b);
+                  const bName = rec?.name || b.bondId;
+                  const core = rec?.kind === 'core';
+                  const layers = b.hideLayers ? undefined : (rec?.noStack ? undefined : total);
+                  const tipText = b.hideLayers ? bName : `${bName} · ${total}`;
+                  return html`<${BondDisc} key=${b.bondId} name=${bName} icon=${bondIconUrl(assets, b.bondId)}
+                    layers=${layers} tier=${tier} members=${count} minCount=${th[0] ?? 0}
+                    active=${true} phased=${phased} size="sm" showName=${true} title=${tipText}
+                    class=${cx('team-ov__bond', core ? 'is-core' : 'is-addon', `is-t${Math.min(3, tier || 1)}`, tempLayers > 0 && 'has-temp-layers')}
+                    onClick=${() => { if (onBond) onBond(b.bondId, p.playerId); }} />`;
                 }) : html`<span class="team-ov__empty">${t('暂无已激活盟约')}</span>`}
               </div>
               <div class="team-ov__lineup" aria-label=${t('已放置队伍')}>

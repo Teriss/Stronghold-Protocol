@@ -128,6 +128,7 @@
  * @property {NegSnap[]} [neg]
  * @property {[number, number][]} [stand]
  * @property {[number, number][]} [standCut]
+ * @property {[number, number, number, number][]} [fever] Unit id, charge ratio, active end time (0 when idle), duration
  */
 
 /**

@@ -67,6 +67,8 @@ export const DATA_FILES = Object.freeze({
   local: 'local-assets.json',
   // Decoupled 名片形象 (profile/seat-card skin) catalog (tools/local-extract/card_skins.py).
   'card-skins': 'card-skins.json',
+  // Official player avatars and namecard skins catalog (tools/local-extract/player_profile.py).
+  'player-profile': 'player-profile.json',
 });
 
 const ID_KEYS = ['id', 'chessId', 'bondId', 'itemId', 'bandId', 'enemyKey', 'enemyId', 'stageId', 'bossId', 'tokenId', 'choiceId', 'key'];

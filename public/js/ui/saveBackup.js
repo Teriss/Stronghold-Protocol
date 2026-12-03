@@ -23,6 +23,7 @@ import { OWNERSHIP_PREF, cleanIds, parseStoredOwnership, parseStoredOwnershipCha
 import { diyPrefKey, parseStoredDiy, cleanPicks } from './diyModel.js';
 import { SKINS_PREF, SKINS_KEY, skinsStore, parseStoredSkins, setSkins } from './skins.js';
 import { CARD_PREF, CARD_KEY, CARD_SKIN_PREF, CARD_SKIN_KEY, cardStore, parseStoredCard, parseStoredCardSkin, setCard } from './seatArt.js';
+import { AVATAR_PREF, AVATAR_KEY, NAMECARD_PREF, NAMECARD_KEY, profileStore, parseStoredAvatar, parseStoredNamecard, applyProfile } from './playerProfile.js';
 import { loadoutStore, applySavedLoadoutBundle } from './loadoutSync.js';
 import { settingsStore } from './settingsStore.js';
 import { sanitizeSettings } from './gameLogic.js';
@@ -144,6 +145,12 @@ export function buildSaveBackup(deps = {}) {
   const rawCardSkin = deps.cardSkin !== undefined ? deps.cardSkin : (cardStore.get()[CARD_SKIN_KEY] ?? readPref(CARD_SKIN_PREF, ''));
   const cardSkin = parseStoredCardSkin(rawCardSkin);
 
+  const rawAvatarId = deps.avatarId !== undefined ? deps.avatarId : (profileStore.get()[AVATAR_KEY] ?? readPref(AVATAR_PREF, ''));
+  const avatarId = parseStoredAvatar(rawAvatarId);
+
+  const rawNamecardId = deps.namecardId !== undefined ? deps.namecardId : (profileStore.get()[NAMECARD_KEY] ?? readPref(NAMECARD_PREF, ''));
+  const namecardId = parseStoredNamecard(rawNamecardId);
+
   const rawSettings = deps.settings !== undefined ? deps.settings : settingsStore.get();
   const settings = sanitizeSettings(rawSettings);
 
@@ -171,6 +178,8 @@ export function buildSaveBackup(deps = {}) {
       skins,
       card,
       ...(cardSkin ? { cardSkin } : {}),
+      ...(avatarId ? { avatarId } : {}),
+      ...(namecardId ? { namecardId } : {}),
       settings,
       lang,
       prefs,
@@ -258,11 +267,13 @@ export function parseSaveBackup(raw, currentStats = emptyStats()) {
   const skins = isObj(d.skins) ? parseStoredSkins(d.skins) : null;
   const card = typeof d.card === 'string' ? parseStoredCard(d.card) : null;
   const cardSkin = typeof d.cardSkin === 'string' ? parseStoredCardSkin(d.cardSkin) : '';
+  const avatarId = typeof d.avatarId === 'string' ? parseStoredAvatar(d.avatarId) : '';
+  const namecardId = typeof d.namecardId === 'string' ? parseStoredNamecard(d.namecardId) : '';
   const settings = isObj(d.settings) ? sanitizeSettings(d.settings) : null;
   const lang = cleanLang(d.lang);
   const prefs = isObj(d.prefs) ? sanitizePrefsMap(d.prefs) : null;
 
-  const hasAnySection = !!(name || statsResult || loadout || ownership || diy || skins || card !== null || cardSkin !== '' || settings || lang || (prefs && Object.keys(prefs).length));
+  const hasAnySection = !!(name || statsResult || loadout || ownership || diy || skins || card !== null || cardSkin !== '' || avatarId !== '' || namecardId !== '' || settings || lang || (prefs && Object.keys(prefs).length));
   if (!hasAnySection) return { ok: false, code: 'save-bad-file' };
 
   const loadoutCount = loadout ? Object.keys(loadout.byChar || loadout.entries || {}).length : 0;
@@ -272,7 +283,7 @@ export function parseSaveBackup(raw, currentStats = emptyStats()) {
 
   return {
     ok: true,
-    parsed: { name, stats: statsResult, loadout, ownership, diy, skins, card, cardSkin, settings, lang, prefs },
+    parsed: { name, stats: statsResult, loadout, ownership, diy, skins, card, cardSkin, avatarId, namecardId, settings, lang, prefs },
     summary: {
       name,
       statsTotal: statsResult ? statsResult.total : 0,
@@ -284,7 +295,7 @@ export function parseSaveBackup(raw, currentStats = emptyStats()) {
       notOwnedCount,
       diyCount,
       skinsCount,
-      hasCard: !!(card || cardSkin),
+      hasCard: !!(card || cardSkin || avatarId || namecardId),
       hasSettings: !!settings,
       lang,
     },
@@ -314,6 +325,7 @@ export function applySaveBackup(parsed, deps = {}) {
   const applyLoadout = deps.applyLoadout || applySavedLoadoutBundle;
   const applySkins = deps.setSkins || setSkins;
   const applyCard = deps.setCard || setCard;
+  const applyProf = deps.setProfile || applyProfile;
   const applySettings = deps.setSettings || ((s) => settingsStore.set(sanitizeSettings(s)));
   const writePref = deps.savePref || savePref;
   const writeName = deps.saveName || ((n) => identity.saveName(n));
@@ -339,6 +351,7 @@ export function applySaveBackup(parsed, deps = {}) {
 
   if (parsed.skins) applySkins(parsed.skins);
   if (parsed.card !== null || parsed.cardSkin) applyCard(parsed.card ?? '', parsed.cardSkin || '');
+  if (parsed.avatarId || parsed.namecardId) applyProf(parsed.avatarId || '', parsed.namecardId || '');
   if (parsed.settings) applySettings(parsed.settings);
 
   if (parsed.prefs) {

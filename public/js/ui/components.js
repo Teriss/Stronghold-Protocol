@@ -257,6 +257,21 @@ export function bondFrame({ active = false, disabled = false, members = 0, minCo
  *   gameLogic bondPhased); split: the lit ring N_N by the first threshold whatever the version (bondFrame; the bond
  *   popup's header disc)
  */
+/**
+ * White mask ring sprite keys for themed bond discs (`ui/bond_rings/<key>`).
+ * Returns `{ total, actual }`, where `actual` is null when the disc has 0 lit segments.
+ */
+function bondMaskKeys({ active = false, disabled = false, members = 0, minCount = 0, phased = false, split = !phased } = {}) {
+  const lit = !!active && !disabled;
+  const progress = !active && !disabled && minCount > 0;
+  const n = Math.max(1, Math.min(4, minCount | 0 || 1));
+  const filled = progress ? Math.max(0, Math.min(n, members | 0)) : 0;
+  const fullKey = `${n}_${n}`;
+  const total = lit && !split ? `${1}_1` : fullKey;
+  const actual = lit ? (split ? fullKey : `${1}_1`) : progress && filled > 0 ? `${n}_${filled}` : null;
+  return { total, actual };
+}
+
 export function BondDisc({
   name = '', icon, count, layers, members = 0, minCount = 0, tier = 0, active = false, disabled = false, layersDisabled = false,
   size = 'md', showName = true, onClick, class: cls, title, cross = disabled, tag = null, phased = bondPhased(data.get('config')),
@@ -269,13 +284,21 @@ export function BondDisc({
   const [badFrame, setBadFrame] = useState(null);
   const frameUrl = uiUrl(data.get('assets'), key);
   const frame = badFrame === frameUrl ? null : frameUrl;
+  const maskKeys = bondMaskKeys({ active, disabled, members, minCount, phased, split });
+  const ringTotal = localAsset('ui/bond_rings', maskKeys.total);
+  const ringActual = maskKeys.actual ? localAsset('ui/bond_rings', maskKeys.actual) : null;
   // one sprite draws the ring and, enlarged (bond.css .bond__core::before), the centre plate: 1_1's centre is lit
-  const frameStyle = `--bond-frame: ${frame ? `url("${frame}")` : 'none'}; --bond-frame-size: calc(var(--disc) * ${full ? .815 / .52 : .688 / .52})`;
+  const frameStyle = [
+    `--bond-frame: ${frame ? `url("${frame}")` : 'none'}`,
+    `--bond-frame-size: calc(var(--disc) * ${full ? .815 / .52 : .688 / .52})`,
+    `--bond-ring-total: ${ringTotal ? `url("${ringTotal}")` : 'none'}`,
+    `--bond-ring-actual: ${ringActual ? `url("${ringActual}")` : 'none'}`,
+  ].join('; ');
   const stack = layers ?? count;
   const glyph = (name || '?').trim().charAt(0) || '?';
   const Tag = onClick ? 'button' : 'div';
   return html`<${Tag} type=${onClick ? 'button' : undefined}
-      class=${cx('bond', 'is-sprite', !frame && 'is-frame-missing', full && 'is-full', progress && !filled && 'is-empty-progress', `bond--${size}`, active && 'is-active', disabled && 'is-disabled', layersDisabled && 'is-frozen', onClick && 'is-clickable', cls)}
+      class=${cx('bond', 'is-sprite', !frame && 'is-frame-missing', ringTotal && 'has-ring-mask', imgOk && 'has-icon-mask', full && 'is-full', progress && !filled && 'is-empty-progress', `bond--${size}`, active && 'is-active', disabled && 'is-disabled', layersDisabled && 'is-frozen', onClick && 'is-clickable', cls)}
       style=${frameStyle} onClick=${onClick} title=${title || name} data-tier=${lit && tier > 0 ? tier : undefined}>
     <span class="bond__disc">
       ${frame ? html`<img src=${frame} alt="" hidden onError=${() => setBadFrame(frame)} />` : null}
@@ -283,7 +306,10 @@ export function BondDisc({
         ${imgOk
           ? html`<img class="bond__icon" src=${icon} alt="" draggable=${false} onError=${() => setBadSrc(icon)} />`
           : html`<span class="bond__glyph">${glyph}</span>`}
+        ${imgOk ? html`<span class="bond__icon-mask" aria-hidden="true" style=${`--bond-icon-mask:url("${icon}")`}></span>` : null}
       </span>
+      ${ringTotal ? html`<span class="bond__ring-total" aria-hidden="true"></span>` : null}
+      ${ringTotal && ringActual ? html`<span class="bond__ring-actual" aria-hidden="true"></span>` : null}
       ${stack != null ? html`<span class="bond__count">${stack}</span>` : null}
       ${cross ? html`<span class="bond__ban" aria-label=${t('禁用')}><${Icon} name="close" /></span>` : null}
       ${tag}

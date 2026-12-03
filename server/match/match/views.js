@@ -178,6 +178,10 @@ export class MatchViews {
         // renderer reads the skin off the unit rather than off the local player. Omitted when empty, which is the normal
         // case: the appearance comes from a cosmetic plugin each player switches on for themself, so most have none.
         ...(Object.keys(ps.skins).length ? { skins: ps.skins } : {}),
+        ...(ps.avatar ? { avatar: ps.avatar } : {}),
+        ...(ps.namecard ? { namecard: ps.namecard } : {}),
+        ...(ps.card ? { card: ps.card } : {}),
+        ...(ps.cardSkin ? { cardSkin: ps.cardSkin } : {}),
         // the LP this round's own battle will cost at settlement so far (COMBAT / 联防 only, omitted when 0)
         ...this._pendingLpView(ps),
         // the avatar's 完美连胜 / 领袖伤害 badges (omitted below their first level)

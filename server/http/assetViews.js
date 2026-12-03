@@ -26,7 +26,7 @@ import { LOCAL_SKINS_MANIFEST, LOCAL_SKINS_URL, mergeLocalChars, mergeLocalSkins
 export { mergeLocalChars } from '../plugins/artReferences.js';
 
 /** The manifests that have a view, by their name under data/. */
-export const VIEW_MANIFESTS = Object.freeze(['assets.json', 'local-assets.json', 'local-fx.json', 'card-skins.json']);
+export const VIEW_MANIFESTS = Object.freeze(['assets.json', 'local-assets.json', 'local-fx.json', 'card-skins.json', 'player-profile.json']);
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const ART_URL = /^\/(?:assets|fonts)\/./;

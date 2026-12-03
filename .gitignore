@@ -23,6 +23,8 @@ data/local-assets.json
 data/local-fx.json
 # tools/local-extract/card_skins.py → decoupled profile/seat-card skin catalog
 data/card-skins.json
+# tools/local-extract/player_profile.py → official player avatars and namecard skins catalog
+data/player-profile.json
 # download caches, upstream tables, ledgers, reports, setup state
 .cache/
 # a worktree that links these folders instead of holding them: git sees a symlink as a file, which the patterns

@@ -260,6 +260,7 @@ import { msg, wireMessage } from '../shared/i18n.js';
 import { DEFAULT_VERSION } from '../shared/versions.js';
 import { CARD_ROSTER, cardEntries, parseCardRoster } from '../shared/cardRoster.js';
 import { CARD_SKINS, parseCardSkins } from '../shared/cardSkins.js';
+import { PLAYER_PROFILE, parsePlayerProfile } from '../shared/playerProfile.js';
 import { parseTestModeEnv, testModeGate, unrecognizedTestMode } from './testMode.js';
 
 /** Room code alphabet: uppercase letters without I and O (and no digits, so no 0/1). */
@@ -311,6 +312,8 @@ const noopLog = { info() {}, warn() {}, error() {}, debug() {} };
  *             skins?: Readonly<Record<string, string>> | null,
  *             card?: string | null,
  *             cardSkin?: string | null,
+ *             avatar?: string | null,
+ *             namecard?: string | null,
  *             content?: 'ready' | 'failed' | null, contentGen?: number, loadoutCs?: string | null, notOwnedCs?: string | null,
  *             diyCs?: string | null, consentCs?: string | null }} Seat
  *   content: a room with gameplay plugins — whether the player's page loaded and checked its content (header "Gameplay
@@ -523,6 +526,9 @@ export class Room {
           // 名片干员 / 名片形象 (room.card): only a human seat with a card / cardSkin carries the keys
           ...(!s.isBot && s.card ? { card: s.card } : {}),
           ...(!s.isBot && s.cardSkin ? { cardSkin: s.cardSkin } : {}),
+          // 官方头像 / 名牌 (room.profile): only a human seat with a selection carries the keys
+          ...(!s.isBot && s.avatar ? { avatar: s.avatar } : {}),
+          ...(!s.isBot && s.namecard ? { namecard: s.namecard } : {}),
           // 干员皮肤 (room.skins, PUBLIC like Match.publicView().players[].skins): the seat card's outfit (header);
           // only a human seat with a non-empty map carries the key
           ...(!s.isBot && s.skins && Object.keys(s.skins).length ? { skins: s.skins } : {}) }
@@ -883,6 +889,7 @@ export class Lobby {
       case 'room.diy': return this.diy(session, msg);
       case 'room.skins': return this.skins(session, msg);
       case 'room.card': return this.card(session, msg);
+      case 'room.profile': return this.profile(session, msg);
       case 'room.spectate': return this.spectate(session, msg);
       case 'room.removeSpectator': return this.removeSpectator(session, msg);
       case 'room.setPlugins': return this.setPlugins(session, msg);
@@ -2151,6 +2158,46 @@ export class Lobby {
   }
 
   /**
+   * Official Player Avatar & Namecard catalog (shared/playerProfile.js parsePlayerProfile, parsed once per data object).
+   * @returns {ReturnType<typeof parsePlayerProfile>}
+   */
+  profileCatalog() {
+    return parsePlayerProfile(this.safeData()[PLAYER_PROFILE]);
+  }
+
+  /**
+   * 官方头像与名牌 (room.profile): player avatar and namecard skin, stored on session and human seat; cosmetic, accepted in
+   * any room phase.
+   */
+  profile(session, { avatarId, namecardId }) {
+    const cat = this.profileCatalog();
+    if (avatarId !== undefined) {
+      if (avatarId === '') {
+        session.avatarId = null;
+      } else {
+        if (cat && !cat.byAvatar.has(avatarId)) return fail(ERR.BAD_MSG, 'unknown avatar');
+        session.avatarId = avatarId;
+      }
+    }
+    if (namecardId !== undefined) {
+      if (namecardId === '') {
+        session.namecardId = null;
+      } else {
+        if (cat && !cat.byNamecardVariant.has(namecardId)) return fail(ERR.BAD_MSG, 'unknown namecard');
+        session.namecardId = namecardId;
+      }
+    }
+    const room = this.roomOf(session);
+    const seat = room ? room.seatOf(session.playerId) : null;
+    if (seat && ((seat.avatar || null) !== (session.avatarId || null) || (seat.namecard || null) !== (session.namecardId || null))) {
+      seat.avatar = session.avatarId || null;
+      seat.namecard = session.namecardId || null;
+      this.broadcastState(room);
+    }
+    return OK;
+  }
+
+  /**
    * May a seat card show `(charId, skinId)` in `room`?
    * When `skinId` is provided: any entry of `data/card-skins.json` whose `charId` matches (or omitted `charId`), or a
    * cosmetic plugin skin for an allowed operator. When `skinId` is empty: an operator of `card-roster.json` or the
@@ -2388,6 +2435,10 @@ export class Lobby {
         diy: own ? own.diy : null,
         // 干员皮肤 (docs/SKINS.md): the appearances the human wears, keyed by operator charId (bots always default)
         skins: own ? own.skins : null,
+        ...(!s.isBot && s.card ? { card: s.card } : {}),
+        ...(!s.isBot && s.cardSkin ? { cardSkin: s.cardSkin } : {}),
+        ...(!s.isBot && s.avatar ? { avatar: s.avatar } : {}),
+        ...(!s.isBot && s.namecard ? { namecard: s.namecard } : {}),
       };
     });
     // lastPublic / results: the latest m.public broadcast and the m.result frames (encoded), kept for the replay.
@@ -2778,6 +2829,9 @@ export class Lobby {
     const allowed = (session.card || session.cardSkin) && this.cardAllowed(room, session.card || '', session.cardSkin || '');
     const card = allowed ? (session.card || null) : null;
     const cardSkin = allowed ? (session.cardSkin || null) : null;
+    const cat = this.profileCatalog();
+    const avatar = session.avatarId && (!cat || cat.byAvatar.has(session.avatarId)) ? session.avatarId : null;
+    const namecard = session.namecardId && (!cat || cat.byNamecardVariant.has(session.namecardId)) ? session.namecardId : null;
     return {
       seat: idx, playerId: session.playerId, name: session.name, isBot: false, ready: false, connected: session.connected, left: false,
       loadout: session.loadout || null,
@@ -2790,6 +2844,9 @@ export class Lobby {
       // 名片干员 / 名片形象 (room.card): the operator/skin on this player's seat card (PUBLIC: room.state seats[].card, cardSkin)
       card,
       cardSkin,
+      // 官方头像 / 名牌 (room.profile)
+      avatar,
+      namecard,
       // the content each was checked for (header "Gameplay plugins": filtered at the match start when it is another)
       loadoutCs: session.loadoutCs ?? null,
       notOwnedCs: session.notOwnedCs ?? null,

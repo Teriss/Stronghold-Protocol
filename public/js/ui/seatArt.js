@@ -466,15 +466,17 @@ export function seatCardSelection(seat, ctx, {
     const chess = ctx?.byChar?.get(pickChar) || null;
     if (chess) {
       const skin = seatCardSkin(seat, pickChar, { myId, localSkins, players, otherSkins });
-      const portraits = roomCardPortraitUrls(assets, chess, { skin });
+      const def = defaultSkinForChar(parsed, pickChar);
+      const skinRec = skin ? parsed?.bySkin.get(skin) || null : null;
+      const roomPorts = [skinRec?.roomPortrait, ...(skin ? [] : [def?.roomPortrait]), ...roomCardPortraitUrls(assets, chess, { skin }), def?.roomPortrait];
       return {
         charId: pickChar,
         skinId: skin,
         label: chess.name || pickChar,
         opName: chess.name || pickChar,
         skinName: '',
-        portraits,
-        spine: null,
+        portraits: dedupUrls(roomPorts),
+        spine: skinRec?.spine || def?.spine || null,
         picked: true,
       };
     }
@@ -497,14 +499,17 @@ export function seatCardSelection(seat, ctx, {
   const op = seatOperator(seat, ctx, { myId, myCard });
   if (!op) return null;
   const skin = seatCardSkin(seat, op.chess.charId, { myId, localSkins, players, otherSkins });
+  const def = defaultSkinForChar(parsed, op.chess.charId);
+  const skinRec = skin ? parsed?.bySkin.get(skin) || null : null;
+  const roomPorts = [skinRec?.roomPortrait, ...(skin ? [] : [def?.roomPortrait]), ...roomCardPortraitUrls(assets, op.chess, { skin }), def?.roomPortrait];
   return {
     charId: op.chess.charId,
     skinId: skin,
     label: op.chess.name || op.chess.charId,
     opName: op.chess.name || op.chess.charId,
     skinName: '',
-    portraits: roomCardPortraitUrls(assets, op.chess, { skin }),
-    spine: null,
+    portraits: dedupUrls(roomPorts),
+    spine: skinRec?.spine || def?.spine || null,
     picked: op.picked,
   };
 }

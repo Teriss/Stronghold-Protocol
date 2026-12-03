@@ -8,8 +8,10 @@ import { parseRichText, rtClassName } from './richText.js';
 import { fillShowTags } from './showTags.js';
 import { t as tr } from '../../../shared/i18n.js';
 import { useStore, store } from '../store.js';
-import { skinsStore, ownerSkin, tokenSkinShown } from './skins.js';
+import { skinsStore, SKINS_KEY, ownerSkin, tokenSkinShown } from './skins.js';
 import { settingsStore } from './settingsStore.js';
+import { PLAYER_PROFILE, CARD_SKINS, AVATAR_KEY, profileStore, resolvePlayerAvatarUrl } from './playerProfile.js';
+import { CARD_KEY, CARD_SKIN_KEY, cardStore } from './seatArt.js';
 import {
   uiUrl, chessAvatarUrl, chessPortraitUrl, itemIconUrl, tokenAvatarUrl, enemyIconUrl, bondIconUrl, bandIconUrl,
 } from './assetUrls.js';
@@ -323,11 +325,32 @@ export function RichTip({ text, children, placement = 'top' }) {
 }
 
 /**
- * Seat-coloured player avatar: band icon when a band is picked, else glyph/robot.
- * @param {{ player: any, size?: 'sm'|'md', self?: boolean, class?: string }} props
+ * Seat-coloured player avatar: official Player Avatar for humans when available, else band icon / glyph / robot.
+ * @param {{ player: any, size?: 'sm'|'md', self?: boolean, class?: string, preferBand?: boolean }} props
  */
-export function PlayerAvatar({ player, size = 'md', self = false, class: cls }) {
-  const src = player?.bandId ? bandIconUrl(data.get('assets'), player.bandId) : null;
+export function PlayerAvatar({ player, size = 'md', self = false, class: cls, preferBand = false }) {
+  useData(PLAYER_PROFILE, CARD_SKINS);
+  const myId = useStore((s) => s.me.playerId);
+  const roomSeats = useStore((s) => s.room?.seats);
+  const myAvatar = useStore((s) => s[AVATAR_KEY], Object.is, profileStore);
+  const myCard = useStore((s) => s[CARD_KEY], Object.is, cardStore);
+  const myCardSkin = useStore((s) => s[CARD_SKIN_KEY], Object.is, cardStore);
+  const localSkins = useStore((s) => s[SKINS_KEY], Object.is, skinsStore);
+  const otherSkins = useStore((s) => s.otherSkins !== false, Object.is, settingsStore);
+  const assets = data.get('assets');
+  const profileSrc = !preferBand ? resolvePlayerAvatarUrl(player, {
+    myId,
+    myAvatar,
+    myCard,
+    myCardSkin,
+    roomSeats,
+    profile: data.getRaw(PLAYER_PROFILE),
+    cardSkins: data.getRaw(CARD_SKINS),
+    assets,
+    localSkins,
+    otherSkins,
+  }) : null;
+  const src = profileSrc || (player?.bandId ? bandIconUrl(assets, player.bandId) : null);
   const glyph = [...(player?.name || '').trim()][0] || '?';
   const dead = player?.alive === false || player?.status === 'dead';
   const left = player?.status === 'left';

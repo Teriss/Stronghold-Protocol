@@ -56,7 +56,7 @@
 // Texts go through t() (docs/I18N.md).
 
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
-import { DIFFICULTY_NAMES, DIFFICULTY_COLORS, MAX_SEATS, COOP_ROOM_CAPACITIES, DEFAULT_COOP_CAPACITY, MAX_SPECTATORS, spectatorSeatLimit } from '../../../shared/constants.js';
+import { DIFFICULTY_NAMES, DIFFICULTY_COLORS, COOP_ROOM_CAPACITIES, DEFAULT_COOP_CAPACITY, spectatorSeatLimit } from '../../../shared/constants.js';
 import {
   html, Button, Icon, MicroLabel, PingPill, AvatarFrame, DifficultyIcon, Tooltip, Spinner, confirmDialog, doctorNo, Modal,
   TextField,
@@ -81,6 +81,8 @@ import { CARD_KEY, CARD_SKIN_KEY, cardStore, setCard, cardOperators, cardContext
   seatArtSrc, withCardZh, cardSkinEntries, cardSkinMatches, seatCardSelection } from '../ui/seatArt.js';
 import { CARD_ROSTER } from '../../../shared/cardRoster.js';
 import { CARD_SKINS } from '../../../shared/cardSkins.js';
+import { PLAYER_PROFILE, DEFAULT_AVATAR_ID, ASSISTANT_AVATAR_ID, DEFAULT_NAMECARD_ID, parsePlayerProfile } from '../../../shared/playerProfile.js';
+import { AVATAR_KEY, NAMECARD_KEY, profileStore, setProfileAvatar, setProfileNamecard, resolvePlayerAvatarUrl, resolvePlayerNamecard } from '../ui/playerProfile.js';
 import { skinsStore, SKINS_KEY, ownerSkin } from '../ui/skins.js';
 import { settingsStore } from '../ui/settingsStore.js';
 import { AI_LAST_PREF, difficultyInfo, modeInfo, ProtocolSelect } from './lobby.js';
@@ -277,6 +279,46 @@ const longWord = (name) => String(name || '').split(/\s+/).some((w) => w.length 
 
 const PAGE_SKINS = 120;
 
+/** Custom dark tactical dropdown for outfit series in CardPicker (replaces unreadable native <select>). */
+function SeriesDropdown({ value, options, allLabel, ariaLabel, onChange }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (ev) => {
+      if (wrapRef.current && !wrapRef.current.contains(ev.target)) setOpen(false);
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+  return html`<div ref=${wrapRef} class=${`cardpick__series-wrap${open ? ' is-open' : ''}`}>
+    <button type="button" class="cardpick__series-btn" aria-haspopup="listbox" aria-expanded=${open ? 'true' : 'false'}
+        aria-label=${ariaLabel} title=${value || allLabel} onClick=${() => setOpen((v) => !v)}>
+      <span class="cardpick__series-val">${value || allLabel}</span>
+      <${Icon} name="chevronRight" class="cardpick__series-chev" />
+    </button>
+    ${open ? html`<div class="cardpick__series-menu" role="listbox" aria-label=${ariaLabel}>
+      <button key="" type="button" role="option" aria-selected=${value === '' ? 'true' : 'false'}
+          class=${`cardpick__series-opt${value === '' ? ' is-on' : ''}`}
+          onClick=${() => { onChange(''); setOpen(false); }}>${allLabel}</button>
+      ${options.map((g) => html`<button key=${g} type="button" role="option" aria-selected=${value === g ? 'true' : 'false'}
+          class=${`cardpick__series-opt${value === g ? ' is-on' : ''}`}
+          onClick=${() => { onChange(g); setOpen(false); }}>${g}</button>`)}
+    </div>` : null}
+  </div>`;
+}
+
 function CardPicker({ current, currentSkin = '', list, others = [], byChar = null, pending = false, rosterState = 'ready',
   roomVersion: version = DEFAULT_VERSION, m, cardSkins = null, lang = 'zh', localeName = (s) => s, localSkins = {}, onPick, onClose }) {
   const [q, setQ] = useState('');
@@ -388,11 +430,8 @@ function CardPicker({ current, currentSkin = '', list, others = [], byChar = nul
     </div>` : null}
     <div class="cardpick__bar">
       <${TextField} class="cardpick__search" size="sm" icon="search" value=${q} onInput=${setQ} placeholder=${t('搜索皮肤名、系列、干员名或代号')} />
-      ${tab !== 'default' && seriesList.length ? html`<select class="cardpick__series" aria-label=${t('时装系列')} value=${group}
-          onChange=${(e) => setGroup(e.currentTarget.value)}>
-        <option value="">${t('全部系列')}</option>
-        ${seriesList.map((g) => html`<option key=${g} value=${g}>${g}</option>`)}
-      </select>` : null}
+      ${tab !== 'default' && seriesList.length ? html`<${SeriesDropdown} value=${group} options=${seriesList}
+          allLabel=${t('全部系列')} ariaLabel=${t('时装系列')} onChange=${setGroup} />` : null}
       <div class="cardpick__stars" role="radiogroup" aria-label=${t('稀有度')}>
         ${[0, ...stars].map((v) => html`<button key=${v} type="button" role="radio" aria-checked=${star === v ? 'true' : 'false'}
           class=${star === v ? 'is-on' : ''} onClick=${() => setStar(v)}>${v ? html`<span class="num">${v}★</span>` : t('全部')}</button>`)}
@@ -426,6 +465,156 @@ function CardPicker({ current, currentSkin = '', list, others = [], byChar = nul
   <//>`;
 }
 
+function ProfilePicker({ parsed, currentAvatar = '', currentNamecard = '', mySeat = null, myId = null, myName = '',
+  myCard = '', myCardSkin = '', cardSkins = null, assets = null, localSkins = {}, initialTab = 'avatar',
+  onPickAvatar, onPickNamecard, onClose }) {
+  const [tab, setTab] = useState(initialTab);
+  const [cat, setCat] = useState('ALL');
+  const [ncGroup, setNcGroup] = useState('ALL');
+  const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(PAGE_SKINS);
+  useEffect(() => { setLimit(PAGE_SKINS); }, [tab, cat, ncGroup, q]);
+
+  const effectiveAvatarId = currentAvatar || DEFAULT_AVATAR_ID;
+  const effectiveNcId = currentNamecard || DEFAULT_NAMECARD_ID;
+  const assistantArt = useMemo(() => resolvePlayerAvatarUrl(mySeat || { playerId: myId }, {
+    myId, myAvatar: ASSISTANT_AVATAR_ID, myCard, myCardSkin, profile: parsed ? { version: 1, avatars: parsed.avatars, namecards: parsed.namecards } : null,
+    cardSkins, assets, localSkins, otherSkins: true,
+  }), [mySeat, myId, myCard, myCardSkin, parsed, cardSkins, assets, localSkins]);
+
+  const previewAvatar = useMemo(() => {
+    if (effectiveAvatarId === ASSISTANT_AVATAR_ID) return assistantArt || parsed?.byAvatar.get(DEFAULT_AVATAR_ID)?.art || null;
+    return parsed?.byAvatar.get(effectiveAvatarId)?.art || parsed?.byAvatar.get(DEFAULT_AVATAR_ID)?.art || null;
+  }, [effectiveAvatarId, assistantArt, parsed]);
+  const previewVariant = parsed?.byNamecardVariant.get(effectiveNcId)
+    || parsed?.byNamecardVariant.get(DEFAULT_NAMECARD_ID)
+    || parsed?.namecards?.[0]?.variants?.[0]
+    || null;
+  const currentAvatarRec = parsed?.byAvatar.get(effectiveAvatarId) || null;
+  const needle = q.trim().toLowerCase();
+
+  const filteredAvatars = useMemo(() => {
+    if (!parsed) return [];
+    return parsed.avatars.filter((a) => {
+      if (cat !== 'ALL' && a.type !== cat) return false;
+      if (!needle) return true;
+      return a.name.toLowerCase().includes(needle) || a.desc.toLowerCase().includes(needle) || a.id.toLowerCase().includes(needle);
+    });
+  }, [parsed, cat, needle]);
+
+  const filteredNamecards = useMemo(() => {
+    if (!parsed) return [];
+    return parsed.namecards.filter((nc) => {
+      if (ncGroup !== 'ALL' && nc.groupType !== ncGroup) return false;
+      if (!needle) return true;
+      return nc.name.toLowerCase().includes(needle) || nc.themeName.toLowerCase().includes(needle)
+        || nc.desc.toLowerCase().includes(needle) || nc.id.toLowerCase().includes(needle);
+    });
+  }, [parsed, ncGroup, needle]);
+
+  const visibleAvatars = filteredAvatars.slice(0, limit);
+  const hasMoreAvatars = visibleAvatars.length < filteredAvatars.length;
+  const onAvScroll = (ev) => {
+    if (!hasMoreAvatars) return;
+    const el = ev.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 220) setLimit((n) => Math.min(filteredAvatars.length, n + PAGE_SKINS));
+  };
+
+  return html`<${Modal} open=${true} class="cardpick profpick" micro="DOCTOR PROFILE" title=${t('头像与名牌')} width="min(10.8rem, 96vw)"
+      onClose=${onClose} actions=${html`<${Button} variant="ghost" onClick=${onClose}>${t('关闭')}<//>`}>
+    <div class="cardpick__tabs" role="tablist" aria-label=${t('个人名片设置')}>
+      <button type="button" role="tab" aria-selected=${tab === 'avatar' ? 'true' : 'false'}
+        class=${tab === 'avatar' ? 'is-on' : ''} onClick=${() => { setTab('avatar'); setQ(''); }}>${t('头像')}</button>
+      <button type="button" role="tab" aria-selected=${tab === 'namecard' ? 'true' : 'false'}
+        class=${tab === 'namecard' ? 'is-on' : ''} onClick=${() => { setTab('namecard'); setQ(''); }}>${t('名牌')}</button>
+    </div>
+
+    <div class="profpick__preview">
+      <div class="rseat__plate profpick__plate is-me">
+        ${previewVariant?.short ? html`<img class="rseat__nc" src=${previewVariant.short} alt="" aria-hidden="true" draggable=${false} />` : null}
+        ${previewVariant?.short ? html`<span class="rseat__nc-matte" aria-hidden="true"></span>` : null}
+        <span class="rseat__avbox avatar avatar--sm">
+          ${previewAvatar ? html`<img src=${previewAvatar} alt="" draggable=${false} />` : html`<span class="avatar__glyph">${[...(myName || '?')][0]}</span>`}
+        </span>
+        <span class="rseat__who"><b class="seat__name">${myName || t('博士')}</b><span class="seat__you" aria-hidden="true">${t('你')}</span></span>
+        <small class="rseat__doc">DOCTOR #${doctorNo(myId)}</small>
+      </div>
+      <div class="profpick__curmeta">
+        <b>${tab === 'avatar' ? (currentAvatarRec?.name || effectiveAvatarId) : (previewVariant?.name || effectiveNcId)}</b>
+        <small>${tab === 'avatar' ? (currentAvatarRec?.desc || '') : (previewVariant?.desc || '')}</small>
+      </div>
+      ${(tab === 'avatar' && currentAvatar) || (tab === 'namecard' && currentNamecard)
+        ? html`<${Button} variant="ghost" size="sm" onClick=${() => (tab === 'avatar' ? onPickAvatar('') : onPickNamecard(''))}>${t('恢复默认')}<//>` : null}
+    </div>
+
+    ${!parsed ? html`<p class="cardpick__empty">${t('头像与名牌数据尚未就绪')}</p>` : tab === 'avatar' ? html`
+      <div class="cardpick__tabs profpick__cats" role="tablist" aria-label=${t('头像分类')}>
+        <button type="button" role="tab" aria-selected=${cat === 'ALL' ? 'true' : 'false'} class=${cat === 'ALL' ? 'is-on' : ''} onClick=${() => setCat('ALL')}>${t('全部')}</button>
+        ${parsed.avatarTypes.map((c) => html`<button key=${c.id} type="button" role="tab" aria-selected=${cat === c.id ? 'true' : 'false'}
+          class=${cat === c.id ? 'is-on' : ''} onClick=${() => setCat(c.id)}>${c.name}</button>`)}
+      </div>
+      <div class="cardpick__bar">
+        <${TextField} class="cardpick__search" size="sm" icon="search" value=${q} onInput=${setQ} placeholder=${t('搜索头像名称或来源')} />
+      </div>
+      <div class="cardpick__grid profpick__avgrid" data-testid="avatar-picker" onScroll=${onAvScroll}>
+        ${visibleAvatars.map((av) => {
+          const on = effectiveAvatarId === av.id || (!currentAvatar && av.id === DEFAULT_AVATAR_ID);
+          const thumb = av.assistant ? (assistantArt || parsed.byAvatar.get(DEFAULT_AVATAR_ID)?.art || null) : av.art;
+          return html`<button key=${av.id} type="button" class=${`cardpick__op profpick__av${on ? ' is-on' : ''}`}
+              aria-pressed=${on ? 'true' : 'false'} data-avatar=${av.id} title=${av.desc ? `${av.name}\n${av.desc}` : av.name}
+              onClick=${() => onPickAvatar(av.id === DEFAULT_AVATAR_ID ? '' : av.id)}>
+            <${CardThumb} src=${thumb} name=${av.name} />
+            ${av.dynamic ? html`<span class="profpick__badge">DYN</span>` : null}
+            ${av.assistant ? html`<span class="profpick__badge is-ass">${t('联动')}</span>` : null}
+            <span class="cardpick__name">${av.name}</span>
+          </button>`;
+        })}
+        ${hasMoreAvatars ? html`<button type="button" class="cardpick__more" onClick=${() => setLimit((n) => Math.min(filteredAvatars.length, n + PAGE_SKINS))}>
+          ${t('显示更多（剩余 {n} 项）', { n: filteredAvatars.length - visibleAvatars.length })}
+        </button>` : null}
+      </div>
+      ${filteredAvatars.length ? null : html`<p class="cardpick__empty">${t('没有符合条件的头像')}</p>`}
+    ` : html`
+      <div class="cardpick__tabs profpick__cats" role="tablist" aria-label=${t('名牌分类')}>
+        <button type="button" role="tab" aria-selected=${ncGroup === 'ALL' ? 'true' : 'false'} class=${ncGroup === 'ALL' ? 'is-on' : ''} onClick=${() => setNcGroup('ALL')}>${t('全部')}</button>
+        ${parsed.namecardGroups.map((g) => html`<button key=${g.id} type="button" role="tab" aria-selected=${ncGroup === g.id ? 'true' : 'false'}
+          class=${ncGroup === g.id ? 'is-on' : ''} onClick=${() => setNcGroup(g.id)}>${g.name}</button>`)}
+      </div>
+      <div class="cardpick__bar">
+        <${TextField} class="cardpick__search" size="sm" icon="search" value=${q} onInput=${setQ} placeholder=${t('搜索名牌名称或主题')} />
+      </div>
+      <div class="profpick__ncgrid" data-testid="namecard-picker">
+        ${filteredNamecards.map((nc) => {
+          const activeVariant = nc.variants.find((v) => v.id === effectiveNcId) || nc.variants[0];
+          const isSelected = nc.variants.some((v) => v.id === effectiveNcId) || (!currentNamecard && nc.id === DEFAULT_NAMECARD_ID);
+          return html`<div key=${nc.id} class=${`profpick__nc${isSelected ? ' is-on' : ''}`} style=${`--nc-theme:${nc.themeColor}`}>
+            <button type="button" class="profpick__nc-main" aria-pressed=${isSelected ? 'true' : 'false'} data-namecard=${activeVariant.id}
+                onClick=${() => onPickNamecard(activeVariant.id === DEFAULT_NAMECARD_ID ? '' : activeVariant.id)}>
+              <div class="profpick__nc-art">
+                ${activeVariant.short ? html`<img src=${activeVariant.short} alt=${nc.name} loading="lazy" draggable=${false} />` : null}
+                ${nc.dynamic || nc.groupType === 'DYNAMIC' ? html`<span class="profpick__badge">DYN</span>` : null}
+              </div>
+              <div class="profpick__nc-meta">
+                <b>${nc.name}</b>
+                ${nc.desc ? html`<small>${nc.desc}</small>` : null}
+              </div>
+            </button>
+            ${nc.variants.length > 1 ? html`<div class="profpick__variants" role="group" aria-label=${t('名牌样式')}>
+              ${nc.variants.map((v, idx) => {
+                const von = isSelected && effectiveNcId === v.id;
+                return html`<button key=${v.id} type="button" class=${`profpick__varbtn${von ? ' is-on' : ''}`}
+                  aria-pressed=${von ? 'true' : 'false'} onClick=${() => onPickNamecard(v.id)}>${idx + 1}</button>`;
+              })}
+            </div>` : null}
+          </div>`;
+        })}
+      </div>
+      ${filteredNamecards.length ? null : html`<p class="cardpick__empty">${t('没有符合条件的名牌')}</p>`}
+    `}
+    <p class="cardpick__note"><${Icon} name="info" /><span>${t('选择后，同盟与对局里的博士都会看到你的头像与名牌')}</span></p>
+  <//>`;
+}
+
 /**
  * One seat: a tall card — the top strip (P#), the 名片干员 portrait (or the avatar frame: a bot, no art pack), 创建者, the
  * state at the bottom (准备中 / 待命中 / 已就绪 with its box) — and the name plate under it. The art's text sits in two
@@ -438,7 +627,7 @@ function CardPicker({ current, currentSkin = '', list, others = [], byChar = nul
  * default art and its high-resolution copy): a picture that fails to load gives way to the next, the last to the avatar
  * frame.
  */
-function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot, onKick, onInvite, portraits = [], operator = null, onPickCard = null, onSpectate = null, fresh = false }) {
+function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot, onKick, onInvite, portraits = [], operator = null, avatarUrl = null, namecard = null, onPickCard = null, onPickProfile = null, onSpectate = null, fresh = false }) {
   const [badArt, setBadArt] = useState([]);
   const coop = room.mode !== 'solo';
   // the 转场 flash: a seat that turns ready (or becomes the host's), and an AI teammate added while the room is open
@@ -472,13 +661,15 @@ function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot,
   const canPick = isMe && !seat.isBot && !!onPickCard;
   // an AI teammate's name without its 「AI·」 prefix on a phone (room.css; botNameParts)
   const botPrefix = botNameParts(seat);
+  const isFramed = typeof art === 'string' && art.includes('/card-skins/room/');
+  const canPickProfile = isMe && !seat.isBot && !!onPickProfile;
   return html`<article class=${`seat rseat${isMe ? ' is-me' : ''}${isHostSeat ? ' is-host' : ''}${seat.isBot ? ' is-bot' : ''}${art ? ' has-art' : ''}${lit ? ' is-lit' : ''}${flash ? ' is-flash' : ''} is-${state}`}
       style=${`--i:${index}`}>
     <span class="rseat__clip" aria-hidden="true"></span>
     <header class="rseat__strip"><i></i><span class="num">P${index + 1}</span></header>
     <div class="seat__art rseat__art">
       ${art
-        ? html`<img key=${art} class="seat__portrait" src=${art} alt="" draggable=${false} onError=${() => setBadArt((b) => (b.includes(art) ? b : [...b, art]))} />`
+        ? html`<img key=${art} class=${`seat__portrait${isFramed ? ' is-framed' : ''}`} src=${art} alt="" draggable=${false} onError=${() => setBadArt((b) => (b.includes(art) ? b : [...b, art]))} />`
         : html`<${AvatarFrame} size="xl" name=${seat.name} seat=${index} bot=${seat.isBot} self=${isMe} ready=${state === 'ready'} offline=${offline} />`}
       <div class="rseat__top">
         ${isHostSeat ? html`<span class="rseat__host"><${Icon} name="crown" />${t('创建者')}</span>` : null}
@@ -510,11 +701,21 @@ function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot,
       return html`<button type="button" class="rseat__spectate" data-testid="seat-spectate" disabled=${!!why || !!busy}
         onClick=${onSpectate} title=${why || t('转为观战')} aria-label=${t('转为观战')}><${Icon} name="eye" /></button>`;
     })() : null}
-    <div class="rseat__plate">
+    <div class=${`rseat__plate${namecard?.short ? ' has-nc' : ''}${canPickProfile ? ' is-editable' : ''}`}
+        role=${canPickProfile ? 'button' : undefined} tabIndex=${canPickProfile ? 0 : undefined}
+        data-testid=${canPickProfile ? 'seat-profile-pick' : undefined}
+        title=${canPickProfile ? t('更换头像与名牌') : undefined}
+        onClick=${canPickProfile ? onPickProfile : undefined}
+        onKeyDown=${canPickProfile ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPickProfile(); } } : undefined}>
+      ${namecard?.short ? html`<img class="rseat__nc" src=${namecard.short} alt="" aria-hidden="true" draggable=${false} />` : null}
+      ${namecard?.short ? html`<span class="rseat__nc-matte" aria-hidden="true"></span>` : null}
       ${isMe ? html`<span class="rseat__me" role="img" aria-label=${t('你')} title=${t('你')}><${Icon} name="info" /></span>` : null}
-      <${AvatarFrame} size="sm" name=${seat.name} seat=${index} bot=${seat.isBot} self=${isMe} />
+      ${avatarUrl && !seat.isBot
+        ? html`<span class="rseat__avbox avatar avatar--sm"><img src=${avatarUrl} alt="" draggable=${false} /></span>`
+        : html`<${AvatarFrame} size="sm" name=${seat.name} seat=${index} bot=${seat.isBot} self=${isMe} />`}
       <span class="rseat__who"><b class="seat__name">${botPrefix ? html`<span class="seat__name-pre">${botPrefix[0]}</span>${botPrefix[1]}` : seat.name || t('博士')}</b>${isMe ? html`<span class="seat__you" aria-hidden="true">${t('你')}</span>` : null}</span>
       <small class="rseat__doc">${seat.isBot ? 'AUTONOMOUS UNIT' : `DOCTOR #${doctorNo(seat.playerId)}`}</small>
+      ${canPickProfile ? html`<span class="rseat__plate-edit" aria-hidden="true"><${Icon} name="edit" /></span>` : null}
     </div>
   </article>`;
 }
@@ -716,12 +917,14 @@ export function RoomScreen() {
   // engine sends: ui/loadoutSync.js installCardSync), and the outfits the cards wear — this browser's choices and the
   // 「显示其他玩家的皮肤」 switch (docs/SKINS.md)
   // (#877, DESIGN §37.325: the cross-period roster with them — one small file, never another version's data)
-  useData('chess', 'assets', 'config', 'backups', CARD_ROSTER, CARD_SKINS);
+  useData('chess', 'assets', 'config', 'backups', CARD_ROSTER, CARD_SKINS, PLAYER_PROFILE);
   const chess = data.get('chess');
   const backups = data.get('backups');
   const roster = data.getRaw(CARD_ROSTER);
   const rosterState = data.status(CARD_ROSTER);
   const cardSkins = data.getRaw(CARD_SKINS);
+  const rawProfile = data.getRaw(PLAYER_PROFILE);
+  const parsedProfile = useMemo(() => parsePlayerProfile(rawProfile), [rawProfile]);
   const lang = data.locale();
   // the room version's chess records and 自选编队 pool (ui/seatArt.js cardOperators — the room's part of the server's
   // cardAllowed; each with its Chinese name too in another language, withCardZh, for the picker's search), then the other
@@ -737,9 +940,12 @@ export function RoomScreen() {
     [cardList, backups, others, rosterState]);
   const myCard = useStore((s) => s[CARD_KEY], Object.is, cardStore);
   const myCardSkin = useStore((s) => s[CARD_SKIN_KEY], Object.is, cardStore);
+  const myAvatar = useStore((s) => s[AVATAR_KEY], Object.is, profileStore);
+  const myNamecard = useStore((s) => s[NAMECARD_KEY], Object.is, profileStore);
   const localSkins = useStore((s) => s[SKINS_KEY], Object.is, skinsStore);
   const otherSkins = useStore((s) => s.otherSkins !== false, Object.is, settingsStore);
   const [picking, setPicking] = useState(false);
+  const [pickingProfile, setPickingProfile] = useState(false);
   // the room whose seats are on screen: a seat card that mounts after its first render is new (an AI teammate added)
   const shownRoom = useRef('');
   useEffect(() => { shownRoom.current = room?.code || ''; });
@@ -993,10 +1199,19 @@ export function RoomScreen() {
           myId: me.playerId, myCard, myCardSkin, cardSkins, assets: data.get('assets'),
           localSkins, players: facts.occupied, otherSkins, lang, localeName: (x) => data.localeName(x),
         });
+        const avUrl = resolvePlayerAvatarUrl(s, {
+          myId: me.playerId, myAvatar, myCard, myCardSkin, roomSeats: facts.occupied,
+          profile: rawProfile, cardSkins, assets: data.get('assets'), localSkins, otherSkins,
+        });
+        const nc = resolvePlayerNamecard(s, {
+          myId: me.playerId, myNamecard, roomSeats: facts.occupied, profile: rawProfile,
+        });
         return html`<${SeatCard} key=${s ? `p${s.playerId}` : `e${i}`} seat=${s} index=${i} room=${room} facts=${facts}
           myId=${me.playerId} busy=${busy} onAddBot=${addBot} onRemoveBot=${removeBot} onKick=${kick} onInvite=${() => copy('code')} onSpectate=${spectate}
           portraits=${sel?.portraits || []}
-          operator=${sel ? { name: sel.label } : null} onPickCard=${() => setPicking(true)}
+          operator=${sel ? { name: sel.label } : null}
+          avatarUrl=${avUrl} namecard=${nc}
+          onPickCard=${() => setPicking(true)} onPickProfile=${() => setPickingProfile(true)}
           fresh=${shownRoom.current === room.code} />`;
       })}
       ${coop ? null : html`<aside class="solo-brief rs-brief brackets">
@@ -1051,6 +1266,10 @@ export function RoomScreen() {
     </footer>
     ${picking ? html`<${CardPicker} current=${myCard} currentSkin=${myCardSkin} list=${cardList} others=${others} byChar=${cards.byChar} pending=${cards.pending} rosterState=${rosterState}
       roomVersion=${roomVersion(room)} m=${data.get('assets')} cardSkins=${cardSkins} lang=${lang} localeName=${(x) => data.localeName(x)} localSkins=${localSkins} onPick=${pickCard} onClose=${() => setPicking(false)} />` : null}
+    ${pickingProfile ? html`<${ProfilePicker} parsed=${parsedProfile} currentAvatar=${myAvatar} currentNamecard=${myNamecard}
+      mySeat=${facts.mine} myId=${me.playerId} myName=${me.name} myCard=${myCard} myCardSkin=${myCardSkin}
+      cardSkins=${cardSkins} assets=${data.get('assets')} localSkins=${localSkins}
+      onPickAvatar=${setProfileAvatar} onPickNamecard=${setProfileNamecard} onClose=${() => setPickingProfile(false)} />` : null}
     ${protoOpen ? facts.isHost
       ? html`<${ProtocolSelect} roomMode=${room.mode} difficulty=${ladder ? room.difficulty : protoPick || room.difficulty} onDifficulty=${setProtoPick} onClose=${closeProto}
           onCreate=${confirmDifficulty} busy=${busy === 'diff' ? 'create' : null} online=${online} action=${t('确认')} hint=${protoHint} difficulties=${protoDifficulties}
