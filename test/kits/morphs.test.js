@@ -79,7 +79,7 @@ test('莫菲丝 is fielded from a 自选 pick: kit, stats, bonds, three skills, 
   assert.equal(u.profile.dmgType, 'arts');
   assert.equal(u.profile.attack, 'ranged');
   assert.equal(u.profile.canHitFly, true);
-  assert.equal(u.profile.hitSleep, true);
+  assert.equal(u.profile.hitSleep, false);
   assert.deepEqual(u.def.bonds, ['victoriaShip']);
   assert.equal(u.def.profession, 'CASTER');
   const form = V31.backups.units[CHAR].forms['2/60/7/3'];
@@ -92,6 +92,8 @@ test('莫菲丝 is fielded from a 自选 pick: kit, stats, bonds, three skills, 
   assert.deepEqual([g.base.maxHp, g.base.atk, g.base.def, g.base.res, g.s.blockCnt], [1697, 141, 207, 0, 1]);
   assert.equal(g.profile.dmgType, 'arts');
   assert.equal(g.profile.attack, 'melee');
+  assert.equal(g.profile.hitSleep, true);
+  assert.equal(g.s.flags.noHeal, true);
   quiet(h);
 });
 
@@ -139,7 +141,7 @@ test('S1 打到范围内的敌人和卡尔顿，击倒层数加上下一次', ()
   assert.equal(u.skill.charges, 1);
   const hp1 = tank.hp;
   assert.equal(u.skill.activate('test'), true);
-  approx(hp1 - tank.hp, atk * 5.15, 1, 'S1 next cast');
+  approx(hp1 - tank.hp, atk * 5.75, 1, 'S1 next cast');
   assert.equal(u.mem.morphs.s1, 0);
   assert.equal(u.skill.charges, 0);
   quiet(h);
@@ -182,6 +184,7 @@ test('S2 沉睡变为噩梦，优先打噩梦，醒来溅射，进入时多一�
   h.b.applyStatus(u, 'stun', { duration: 30, source: u });
   h.run(0.12);
   assert.ok(ghosts(u).some((x) => x.tileR === 10 && x.tileC === 6));
+  h.b.rng.chance = () => false;
   const mark = h.hooks.damaged.length;
   h.run(4);
   const wake = h.hooks.damaged.slice(mark).filter((c) => c.target === neighbor && c.dmg?.tags?.includes('morphs:wake'));
@@ -192,9 +195,10 @@ test('S2 沉睡变为噩梦，优先打噩梦，醒来溅射，进入时多一�
 
 test('S3 开场召唤不超过提高后的上限，溅射，伤害转移，模组倍率与穿透，部署击倒卡尔顿', () => {
   const { h, u } = field({ skill: 2, mod: MOD });
-  assert.equal(u.profile.hitSleep, true);
+  assert.equal(u.profile.hitSleep, false);
   u.skill.gainSp(9999, 'test');
   assert.equal(u.skill.activate('test'), true);
+  assert.equal(u.profile.hitSleep, true);
   assert.equal(ghosts(u).length, 4);
   assert.equal(u.skill.active, true);
   const list = ghosts(u);
@@ -250,6 +254,10 @@ test('S3 开场召唤不超过提高后的上限，溅射，伤害转移，模�
   const standing = ghosts(dep.u)[0];
   assert.ok(standing);
   const cid = otherChess();
+  assert.equal(dep.h.b.spawnOperator('p1', cid, standing.tileR, standing.tileC), null);
+  assert.equal(standing.alive, true);
+  dep.u.skill.gainSp(9999, 'test');
+  assert.equal(dep.u.skill.activate('test'), true);
   const op = dep.h.b.spawnOperator('p1', cid, standing.tileR, standing.tileC);
   assert.ok(op);
   assert.equal(standing.alive, false);
@@ -265,4 +273,125 @@ test('S3 开场召唤不超过提高后的上限，溅射，伤害转移，模�
   assert.equal(held.h.b.spawnOperator('p1', cid, kept.tileR, kept.tileC), null);
   assert.equal(kept.alive, true);
   quiet(held.h);
+});
+
+test('卡尔顿堆叠上限 1 并在全部满堆时触发治疗回退 (无视禁疗)', () => {
+  const { h, u } = field({ skill: 0, seed: 10 });
+  for (let i = 0; i < 4; i++) killAt(h, 10, 4);
+  h.run(0.6);
+  assert.equal(ghosts(u).length, 4);
+  const g0 = ghosts(u)[0];
+  g0.hp = 100;
+  killAt(h, 10, 4);
+  h.run(0.2);
+  assert.equal(ghosts(u).length, 4);
+  assert.equal(g0.mem.morphsStacks, 1);
+  assert.equal(g0.s.blockCnt, 2);
+  assert.equal(g0.hp, g0.s.maxHp);
+
+  for (let i = 0; i < 3; i++) killAt(h, 10, 4);
+  h.run(0.5);
+  for (const g of ghosts(u)) {
+    assert.equal(g.mem.morphsStacks, 1);
+    assert.equal(g.s.blockCnt, 2);
+  }
+  g0.hp = 200;
+  killAt(h, 10, 4);
+  h.run(0.2);
+  assert.equal(g0.mem.morphsStacks, 1);
+  assert.equal(g0.s.blockCnt, 2);
+  assert.equal(g0.hp, g0.s.maxHp);
+  quiet(h);
+});
+
+test('满堆卡尔顿连击可命中沉睡敌人并叠加 T2 法穿', () => {
+  const { h, u } = field({ skill: 0, mod: MOD, seed: 11 });
+  for (let i = 0; i < 5; i++) killAt(h, 10, 5);
+  h.run(0.7);
+  const g = ghosts(u).find((x) => (x.mem.morphsStacks ?? 0) === 1);
+  assert.ok(g);
+  const sleeper = foe(h, g.tileR, g.tileC, { res: 0 });
+  h.b.applyStatus(sleeper, 'sleep', { duration: 10, source: u });
+  h.b._buildEnemyIndex();
+  const mark = h.hooks.damaged.length;
+  g.atkCd = 99;
+  assert.equal(h.b.forceAttack(g), true);
+  h.run(0.4);
+  const combo = h.hooks.damaged.slice(mark).filter((c) => c.target === sleeper && c.dmg?.tags?.includes('morphs:combo'));
+  assert.equal(combo.length, 1);
+  approx(combo[0].amount, g.s.atk, 1, 'stacked ghost combo');
+  assert.ok((sleeper.mem.morphsPen?.[u.id] ?? 0) >= 2);
+  quiet(h);
+});
+
+test('满堆卡尔顿致命抵挡保命一次并退堆满血，直接击杀按 1+层数触发击倒', () => {
+  const { h, u } = field({ skill: 0, seed: 12 });
+  for (let i = 0; i < 5; i++) killAt(h, 10, 5);
+  h.run(0.7);
+  const g = ghosts(u).find((x) => (x.mem.morphsStacks ?? 0) === 1);
+  assert.ok(g);
+  const e = foe(h, 10, 6, { atk: 100 });
+  h.b.dealDamage(e, g, { amount: g.s.maxHp * 2, type: 'true' });
+  assert.equal(g.alive, true);
+  assert.equal(g.hp, g.s.maxHp);
+  assert.equal(g.mem.morphsStacks, 0);
+  assert.equal(g.s.blockCnt, 1);
+  assert.equal(u.mem.morphs.s1, 1);
+
+  h.run(0.2);
+  killAt(h, 10, 4);
+  h.run(0.2);
+  const stacked = ghosts(u).find((x) => (x.mem.morphsStacks ?? 0) === 1);
+  assert.ok(stacked);
+  u.mem.morphs.s1 = 0;
+  h.b.kill(stacked, u);
+  assert.equal(stacked.alive, false);
+  assert.equal(u.mem.morphs.s1, 2);
+  quiet(h);
+});
+
+test('S2 惊醒溅射半径为 1.0 且技能结束后仍按缓存攻击结算', () => {
+  const { h, u } = field({ skill: 1, seed: 13 });
+  const bb = V31.backups.units[CHAR].forms['2/60/7/3'].skills.find((s) => s.skillId === 'skchr_morphs_2').bb;
+  u.skill.gainSp(9999, 'test');
+  assert.equal(u.skill.activate('test'), true);
+  const s2Atk = u.s.atk;
+  const sleeper = foe(h, 10, 6, { res: 0 });
+  const inRad = foe(h, 10, 7, { res: 0 });
+  const outRad = foe(h, 9, 7, { res: 0 });
+  h.b.applyStatus(sleeper, 'sleep', { duration: 3.5, source: u });
+  u.skill.end();
+  assert.equal(u.skill.active, false);
+  assert.equal(u.profile.hitSleep, false);
+  assert.ok(u.s.atk < s2Atk);
+  h.b.rng.chance = () => false;
+  h.b.applyStatus(u, 'stun', { duration: 10, source: u });
+  const mark = h.hooks.damaged.length;
+  h.run(4);
+  const wakeIn = h.hooks.damaged.slice(mark).filter((c) => c.target === inRad && c.dmg?.tags?.includes('morphs:wake'));
+  const wakeOut = h.hooks.damaged.slice(mark).filter((c) => c.target === outRad && c.dmg?.tags?.includes('morphs:wake'));
+  assert.equal(wakeIn.length, 1);
+  approx(wakeIn[0].amount, s2Atk * bb['attack@wake_atk_scale'], 1, 'post-S2 wake cached atk');
+  assert.equal(wakeOut.length, 0);
+  quiet(h);
+});
+
+test('S3 结束恢复不可命中沉睡，莫菲丝离场清除敌人身上的 T2 法穿层数', () => {
+  const { h, u } = field({ skill: 2, mod: MOD, seed: 14 });
+  u.skill.gainSp(9999, 'test');
+  assert.equal(u.skill.activate('test'), true);
+  assert.equal(u.profile.hitSleep, true);
+  u.skill.end();
+  assert.equal(u.profile.hitSleep, false);
+
+  const g = ghosts(u)[0];
+  assert.ok(g);
+  const target = foe(h, g.tileR, g.tileC, { res: 0 });
+  h.b.dealDamage(g, target, { amount: 40, type: 'arts' });
+  assert.ok((target.mem.morphsPen?.[u.id] ?? 0) > 0);
+
+  h.b.kill(u, null);
+  assert.equal(target.mem.morphsPen?.[u.id], undefined);
+  assert.equal(ghosts(u).length, 0);
+  quiet(h);
 });

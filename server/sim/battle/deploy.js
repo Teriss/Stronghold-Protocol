@@ -9,12 +9,13 @@ import { fin } from './util.js';
 
 export class BattleDeploy {
   /**
-   * A living 卡尔顿 yields its tile when its owner has 美梦无尽时 selected (`skchr_morphs_3`, active or not).
+   * A living 卡尔顿 yields its tile only while its owner has 美梦无尽时 (`skchr_morphs_3`, Mode 2) active.
    * Any other occupant does not. The deployer is an operator; tokens do not knock 卡尔顿 out.
    */
   yieldsDeployTile(occ) {
     return !!(occ && occ.alive && occ.deployed && occ.defId === 'token_10073_morphs_ghost'
-      && occ.ownerUnit && occ.ownerUnit.alive && occ.ownerUnit.skill && occ.ownerUnit.skill.id === 'skchr_morphs_3');
+      && occ.ownerUnit && occ.ownerUnit.alive && occ.ownerUnit.skill
+      && occ.ownerUnit.skill.id === 'skchr_morphs_3' && occ.ownerUnit.skill.active);
   }
 
   /**

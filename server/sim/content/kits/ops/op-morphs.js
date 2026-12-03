@@ -6,8 +6,9 @@
 // 死芒 (op-necras.js: setExtraRange, spawnToken, a 0.1 s queue). That file is not modified.
 //
 // Sources: backups units.char_4152_morphs forms 2/1/4/0, 2/60/7/1, 2/60/7/3 (skills, talents, SOC-X 低语时光
-// uniequip_002_morphs) and tokens.token_10073_morphs_ghost (卡尔顿: melee arts, block 1, no skill). This pin has no
-// morphs prefab or buff template. Full potential is already the form blackboard (owner decision 2026-10-07).
+// uniequip_002_morphs), tokens.token_10073_morphs_ghost (卡尔顿: melee arts, block 1, no skill), and unpacked official
+// client templates (buff_template_data, charpack/char_4152_morphs.ab, btl_pfb_tokens_6.ab, [uc]skills.ab, [uc]projectiles.ab).
+// Full potential is already the form blackboard (owner decision 2026-10-07).
 //
 // [ASSUMED] where the tables do not settle a choice — see the markers below. 噩梦 is a kit-local buff, not a new STATUS.
 
@@ -23,10 +24,13 @@ const S2 = 'skchr_morphs_2';
 const S3 = 'skchr_morphs_3';
 /** 卡尔顿. Exported so a test can name the token without a second literal. */
 export const GHOST = 'token_10073_morphs_ghost';
-/** [ASSUMED] the summon / rebirth queue steps every 0.1 s, the 死芒 client interval. This pin has no morphs prefab. */
+/** Official spawn_token triggerInterval is 0.1 s. */
 const QUEUE_EVERY = 0.1;
+const WAKE_RADIUS = 1.0;
+const MAX_GHOST_STACKS = 1;
 const STACK_KEY = 'morphs:stack';
 const CRASH_KEY = 'morphs:crash';
+const NO_HEAL_KEY = 'morphs:ghost:noHeal';
 
 const bbOf = (chess, id) => skillRec(chess, id)?.bb ?? {};
 const tileKey = (r, c) => r * COLS + c;
@@ -81,25 +85,33 @@ export default {
     const makeGhost = (battle, unit, r, c) => {
       const g = battle.spawnToken(unit, GHOST, r, c, { dir: unit.dir, anySource: true });
       if (!g) return null;
+      g.profile.hitSleep = true;
+      battle.addBuff(g, { key: NO_HEAL_KEY, flags: { noHeal: true }, persist: true, allowDead: true, tags: ['talent'] });
       stateOf(unit).ghosts.push(g);
       battle.fx('summon', { x: g.x, y: g.y, id: g.id, src: unit.id });
       return g;
     };
 
     /**
-     * [ASSUMED] one stack adds block_cnt only (no HP / ATK key on the talent). The target is the summon with the
-     * fewest stacks, then the lowest HP, then the earliest deploySeq. No stack cap is in the tables.
+     * UpgradeToken: stack one unstacked 卡尔顿 (maxStackCnt 1, raising blockCnt by block_cnt and healing to full HP
+     * bypassing HEAL_FREE). Fallback HealToken heals the lowest-HP-ratio live 卡尔顿 to full HP.
      */
     const stackOne = (battle, unit) => {
       const list = ghostsUp(unit);
-      if (!list.length || !(blockPer > 0)) return false;
-      const g = list.slice().sort((a, b) => (a.mem.morphsStacks ?? 0) - (b.mem.morphsStacks ?? 0)
-        || a.hp - b.hp || a.deploySeq - b.deploySeq)[0];
-      const n = (g.mem.morphsStacks ?? 0) + 1;
-      g.mem.morphsStacks = n;
-      battle.addBuff(g, {
-        key: STACK_KEY, mods: { blockCnt: n * blockPer }, persist: true, allowDead: true, refresh: 'replace', tags: ['talent'],
-      });
+      if (!list.length) return false;
+      const unstacked = list.filter((g) => (g.mem.morphsStacks ?? 0) < MAX_GHOST_STACKS);
+      if (unstacked.length && blockPer > 0) {
+        const g = unstacked.slice().sort((a, b) => a.hp - b.hp || a.deploySeq - b.deploySeq)[0];
+        const n = (g.mem.morphsStacks ?? 0) + 1;
+        g.mem.morphsStacks = n;
+        battle.addBuff(g, {
+          key: STACK_KEY, mods: { blockCnt: n * blockPer }, persist: true, allowDead: true, refresh: 'replace', tags: ['talent'],
+        });
+        g.hp = g.s.maxHp;
+        return true;
+      }
+      const g = list.slice().sort((a, b) => (a.hp / a.s.maxHp) - (b.hp / b.s.maxHp) || a.deploySeq - b.deploySeq)[0];
+      g.hp = g.s.maxHp;
       return true;
     };
 
@@ -144,9 +156,16 @@ export default {
       }
     };
 
+    const penMax = num(t2['morphs_t_2[penetrate].max_stack_cnt'], 18);
+    const addPen = (unit, enemy) => {
+      if (!(penMax > 0) || !enemy?.alive || enemy.side !== 'enemy') return;
+      const mem = enemy.mem.morphsPen ?? (enemy.mem.morphsPen = {});
+      mem[unit.id] = Math.min(penMax, (mem[unit.id] ?? 0) + 1);
+    };
+
     /**
-     * [ASSUMED] 碰碰撞圆舞曲 radius is also the S2 wake splash and the S3 splash (no radius key on those skills).
-     * Centre check, Euclidean. The crash does not refresh a crash already on that enemy (不可叠加).
+     * 碰碰撞圆舞曲 radius (1.5) triggers on ghost knockdown; each tick hits and adds one T2 pen stack (ignoring sleep).
+     * The crash does not refresh a crash already on that enemy (不可叠加).
      */
     const crash = (battle, unit, ghost) => {
       const scale = num(t2.damage_scale);
@@ -161,22 +180,40 @@ export default {
         key: CRASH_KEY, source: unit, duration: dur, interval: every, refresh: 'keep', tags: ['talent'],
         onTick: ({ battle: btl, unit: tgt }) => {
           if (!tgt.alive || !up(unit)) return;
-          btl.dealDamage(unit, tgt, { amount: unit.s.atk * scale, type: 'arts', tags: ['talent', 'morphs:crash'] });
+          btl.dealDamage(unit, tgt, { amount: unit.s.atk * scale, type: 'arts', ignoreSleep: true, tags: ['talent', 'morphs:crash'] });
+          addPen(unit, tgt);
         },
       });
     };
 
-    const wakeSplash = (battle, unit, enemy) => {
-      const scale = num(b2['attack@wake_atk_scale']);
-      if (!(scale > 0) || !(crashRadius > 0)) return;
-      const amount = unit.s.atk * scale;
-      for (const e of battle.foesInRadius(enemy.x, enemy.y, crashRadius, true)) {
-        if (e.alive) battle.dealDamage(unit, e, { amount, type: 'arts', isSkill: true, ignoreSleep: true, tags: ['skill', 'morphs:wake'] });
+    const onGhostKnockdown = (battle, unit, g, killer, count) => {
+      const byHer = killer === unit || killer?.def?.charId === CHAR;
+      const p = byHer ? num(t0.spawn_prob_morphs, 1) : num(t0.spawn_prob);
+      const s1Max = num(b1.max_stack_cnt, 5);
+      const extra = num(b3['talent@skill_spawn_prob']);
+      for (let i = 0; i < count; i++) {
+        if (unit.skill?.id === S1) stateOf(unit).s1 = Math.min(s1Max, stateOf(unit).s1 + 1);
+        if (p >= 1 || (p > 0 && battle.rng.chance(p))) {
+          queue(battle, unit, { kind: 'rebirth', hint: [g.tileR, g.tileC] });
+        }
+        crash(battle, unit, g);
+        if (s3On(unit) && (extra >= 1 || (extra > 0 && battle.rng.chance(extra)))) {
+          queue(battle, unit, { kind: 'extra', avoid: tileKey(g.tileR, g.tileC) });
+        }
       }
-      battle.fx('aoe', { x: enemy.x, y: enemy.y, radius: crashRadius, id: unit.id, skill: 'morphs:wake' });
     };
 
-    /** Marker tracks the sleep. `entered` queues one extra 卡尔顿 on that enemy's tile. Skill end removes the marker only. */
+    const wakeSplash = (battle, unit, enemy, cachedAtk) => {
+      const scale = num(b2['attack@wake_atk_scale']);
+      if (!(scale > 0) || !(WAKE_RADIUS > 0)) return;
+      const amount = (cachedAtk ?? unit.s.atk) * scale;
+      for (const e of battle.foesInRadius(enemy.x, enemy.y, WAKE_RADIUS, true)) {
+        if (e.alive) battle.dealDamage(unit, e, { amount, type: 'arts', isSkill: true, ignoreSleep: true, tags: ['skill', 'morphs:wake'] });
+      }
+      battle.fx('aoe', { x: enemy.x, y: enemy.y, radius: WAKE_RADIUS, id: unit.id, skill: 'morphs:wake' });
+    };
+
+    /** Marker tracks the sleep. `entered` queues one extra 卡尔顿 on that enemy's tile. Persists across S2 end. */
     const syncNight = (battle, unit, enemy, duration, entered) => {
       if (!enemy?.alive || !(duration > 0)) return;
       const key = nightKey(unit);
@@ -184,13 +221,18 @@ export default {
       if (prev) {
         prev.timeLeft = Math.max(prev.timeLeft, duration);
         prev.duration = Math.max(prev.duration, duration);
+        if (s2On(unit) && prev.data) prev.data.cachedAtk = unit.s.atk;
         return;
       }
       battle.addBuff(enemy, {
-        key, source: unit, duration, refresh: 'keep', flags: { sleep: true, noBlock: true }, tags: ['skill'],
-        onExpire: ({ battle: btl, unit: tgt }) => {
+        key, source: unit, duration, interval: 0.1, refresh: 'keep', flags: { sleep: true, noBlock: true }, tags: ['skill'],
+        data: { cachedAtk: unit.s.atk },
+        onTick: ({ buff }) => {
+          if (s2On(unit)) buff.data.cachedAtk = unit.s.atk;
+        },
+        onExpire: ({ battle: btl, unit: tgt, buff }) => {
           if (!tgt?.alive || !up(unit)) return;
-          wakeSplash(btl, unit, tgt);
+          wakeSplash(btl, unit, tgt, buff.data?.cachedAtk);
         },
       });
       if (entered) queue(battle, unit, { kind: 'summon', hint: [Math.round(enemy.y), Math.round(enemy.x)] });
@@ -204,11 +246,11 @@ export default {
           // Charged: data maxChargeTime 2. One charge per cast (skills.js activate).
           kind: 'charges',
           onStart({ battle, unit }) {
-            // [ASSUMED] the whole knockdown stack is spent on this cast, then deaths during the cast count for the next one.
+            // Official morphs_s_1[atk_scale]: base_atk_scale * (1 + extra_atk_scale * stacks).
             const st = stateOf(unit);
             const stacks = st.s1;
             st.s1 = 0;
-            const scale = num(b1.base_atk_scale) + num(b1.extra_atk_scale) * stacks;
+            const scale = num(b1.base_atk_scale) * (1 + num(b1.extra_atk_scale) * stacks);
             if (!(scale > 0)) return;
             const amount = unit.s.atk * scale;
             const keys = new Set(unit.rangeKeys ?? []);
@@ -230,20 +272,15 @@ export default {
           targeting: { maxTargets: 99 },
           onStart({ battle, unit }) {
             unit.profile.hitSleep = true;
-            // [ASSUMED] sleep already on an enemy becomes 噩梦 at the cast, and that entry also summons.
+            // Sleep already on an enemy becomes 噩梦 at the cast, and that entry also summons.
             for (const e of battle.enemies) {
               if (!e.alive) continue;
               const sl = e.findBuff('sleep');
               if (sl) syncNight(battle, unit, e, sl.timeLeft, true);
             }
           },
-          onEnd({ battle, unit }) {
+          onEnd({ unit }) {
             unit.profile.hitSleep = false;
-            const key = nightKey(unit);
-            for (const e of battle.enemies) {
-              const marker = e.buffs?.find((x) => x.key === key && x.source === unit);
-              if (marker) battle.removeBuff(e, marker);
-            }
           },
         },
         [S3]: {
@@ -277,8 +314,12 @@ export default {
             },
           },
           onStart({ battle, unit }) {
+            unit.profile.hitSleep = true;
             const n = Math.max(0, Math.floor(num(b3.spawn_cnt_start)));
             if (n > 0) summonNow(battle, unit, n);
+          },
+          onEnd({ unit }) {
+            unit.profile.hitSleep = false;
           },
         },
       },
@@ -291,40 +332,57 @@ export default {
             if (!bodyInRange(e, ownRange(unit))) return;
             queue(battle, unit, { kind: 'summon', hint: [Math.round(e.y), Math.round(e.x)] });
           }, { owner: unit });
-          // 卡尔顿 knocked out: S1 stack, rebirth, crash, S3's extra summon.
+          // Stacked 卡尔顿 guard (morphs_ghost_t_1[guard]): lethal damage consumes 1 stack, heals to full, triggers 1 knockdown.
+          battle.on('fatal', (ctx) => {
+            const g = ctx.unit;
+            if (!g || ctx.prevented || !mineGhost(unit, g) || !up(unit)) return;
+            const stacks = g.mem.morphsStacks ?? 0;
+            if (!(stacks > 0)) return;
+            ctx.prevented = true;
+            const next = stacks - 1;
+            g.mem.morphsStacks = next;
+            if (next > 0) {
+              battle.addBuff(g, { key: STACK_KEY, mods: { blockCnt: next * blockPer }, persist: true, allowDead: true, refresh: 'replace', tags: ['talent'] });
+            } else {
+              battle.removeBuff(g, STACK_KEY);
+            }
+            g.hp = g.s.maxHp;
+            onGhostKnockdown(battle, unit, g, ctx.credit ?? ctx.source, 1);
+          }, { owner: unit, priority: -50 });
+          // 卡尔顿 knocked out: triggers 1 + remaining stack count procs (S1 stack, rebirth, crash, S3 extra).
           battle.on('death', (ctx) => {
             const g = ctx.unit;
             if (!g || !mineGhost(unit, g) || ctx.reason !== 'killed' || !up(unit)) return;
-            if (unit.skill?.id === S1) {
-              const max = num(b1.max_stack_cnt, 5);
-              stateOf(unit).s1 = Math.min(max, stateOf(unit).s1 + 1);
-            }
-            // [ASSUMED] spawn_prob_morphs when the killer is this 莫菲丝 (or any char_4152_morphs). A transfer kill keeps the original credit.
-            const byHer = ctx.killer === unit || ctx.killer?.def?.charId === CHAR;
-            const p = byHer ? num(t0.spawn_prob_morphs, 1) : num(t0.spawn_prob);
-            if (p >= 1 || (p > 0 && battle.rng.chance(p))) {
-              queue(battle, unit, { kind: 'rebirth', hint: [g.tileR, g.tileC] });
-            }
-            crash(battle, unit, g);
-            if (s3On(unit)) {
-              const extra = num(b3['talent@skill_spawn_prob']);
-              if (extra >= 1 || (extra > 0 && battle.rng.chance(extra))) {
-                queue(battle, unit, { kind: 'extra', avoid: tileKey(g.tileR, g.tileC) });
-              }
-            }
+            onGhostKnockdown(battle, unit, g, ctx.killer, 1 + (g.mem.morphsStacks ?? 0));
           }, { owner: unit });
-          // Summons leave with her (塑灵术师). Retreat is not a knock-out, so it does not rebirth.
+          // Summons leave with her (塑灵术师) and T2 pen stacks on enemies expire (ON_OWNER_FINISH).
           battle.on('death', (ctx) => {
             if (ctx.unit !== unit) return;
             const st = stateOf(unit);
             st.queue.length = 0;
             for (const g of ghostsUp(unit)) battle.retreat(g, { reason: 'expired', permanent: true });
+            for (const e of battle.enemies) {
+              if (e.mem?.morphsPen) delete e.mem.morphsPen[unit.id];
+            }
           }, { owner: unit });
         } },
       ],
       install(battle, unit) {
-        // [ASSUMED] S1's 可攻击沉睡 and S3's 可攻击处于沉睡的敌人 hold for the whole time that skill is selected, not only during S3's duration.
-        if (unit.skill?.id === S1 || unit.skill?.id === S3) unit.profile.hitSleep = true;
+        unit.profile.hitSleep = false;
+        // Stacked 卡尔顿 combo (morphs_ghost_t_1[combo]): +1 extra strike per stack on each attack.
+        battle.on('attack', (ctx) => {
+          const g = ctx.attacker;
+          if (!g || !mineGhost(unit, g) || !up(unit)) return;
+          const extra = g.mem.morphsStacks ?? 0;
+          if (!(extra > 0)) return;
+          for (const t of ctx.targets ?? []) {
+            if (!t || !t.alive || t.side !== 'enemy') continue;
+            for (let i = 0; i < extra; i++) {
+              if (!t.alive) break;
+              battle.dealDamage(g, t, { amount: g.s.atk, type: 'arts', ignoreSleep: true, tags: ['talent', 'morphs:combo'] });
+            }
+          }
+        }, { owner: unit });
         const blockedKeys = () => {
           if (!up(unit)) return [];
           const keys = [];
@@ -357,13 +415,7 @@ export default {
           const src = c.source;
           if (!src || !c.target || c.target.side !== 'enemy' || !(c.amount > 0) || !c.dmg) return;
           if (c.type === 'element' || isHpLoss(c.dmg)) return;
-          if (mineGhost(unit, src)) {
-            const max = num(t2['morphs_t_2[penetrate].max_stack_cnt'], 18);
-            if (max > 0) {
-              const mem = c.target.mem.morphsPen ?? (c.target.mem.morphsPen = {});
-              mem[unit.id] = Math.min(max, (mem[unit.id] ?? 0) + 1);
-            }
-          }
+          if (mineGhost(unit, src)) addPen(unit, c.target);
           if (!s2On(unit)) return;
           if (src !== unit && !mineGhost(unit, src)) return;
           if (c.type !== 'phys' && c.type !== 'arts') return;
