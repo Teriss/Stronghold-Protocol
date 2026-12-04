@@ -254,3 +254,27 @@ test('b.progress ops is optional and strict', () => {
     'ops',
   ]) assert.notEqual(validateC2S({ ...base, ops: bad }), null, JSON.stringify(bad).slice(0, 80));
 });
+
+test('leaderTop rows attach diy pick and standInFor for the owning player', () => {
+  const h = regulation();
+  const m = h.m;
+  try {
+    const p1 = m.order[0];
+    const p2 = m.order[1];
+    p1.setDiy({ chess_char_5_diy1_a: { charId: 'char_003_kalts', skillIndex: 2, uniEquipId: null } });
+    p2.setNotOwned(['chess_char_3_02_a']);
+    const n = openBoss(h, false);
+    const f = n.fields.find((x) => x.players.includes(p1.playerId));
+    const other = n.fields.find((x) => x.players.includes(p2.playerId));
+    h.sched.advance(4000);
+    report(n, f, [row(p1.playerId, 1, 5000, 'chess_char_5_diy1_b', 5)]);
+    report(n, other, [row(p2.playerId, 2, 3000, 'chess_char_3_02_a', 3)]);
+    const top = n.publicView().leaderTop;
+    const diyRow = top.find((r) => r.pid === p1.playerId && r.uid === 1);
+    const siRow = top.find((r) => r.pid === p2.playerId && r.uid === 2);
+    assert.deepEqual(diyRow.diy, { charId: 'char_003_kalts', skillIndex: 2, uniEquipId: null });
+    assert.equal(diyRow.standInFor, undefined);
+    assert.equal(siRow.standInFor, 'char_426_billro');
+    assert.equal(siRow.diy, undefined);
+  } finally { m.dispose(); }
+});

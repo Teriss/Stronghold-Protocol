@@ -266,6 +266,13 @@ export class MatchBoss {
     return leaderTopRows(pool, (pid) => {
       const ps = this.players.get(pid);
       return ps && Number.isInteger(ps.seat) ? ps.seat : 1e9;
+    }, (r) => {
+      const ps = this.players.get(r.pid);
+      if (!ps) return null;
+      const pick = typeof ps.diyPickOf === 'function' ? ps.diyPickOf(r.chess) : null;
+      if (pick) return { diy: { charId: pick.charId, skillIndex: pick.skillIndex, uniEquipId: pick.uniEquipId } };
+      const si = typeof ps.fieldsStandIn === 'function' && ps.fieldsStandIn(r.chess) ? this.gd.standIn(r.chess) : null;
+      return si && si.standInFor ? { standInFor: si.standInFor } : null;
     });
   }
 

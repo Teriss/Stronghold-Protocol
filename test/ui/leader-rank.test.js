@@ -158,3 +158,60 @@ test('a tall right column (可露希尔\'s TV + the overtime warning) moves the 
   assert.equal(v.props.style, 'top:248px;right:73px');
   assert.equal(LeaderRank({ rows: ROWS, players: PLAYERS, maxHp: 100, hidden: false, onToggle() {} }).props.style, null);
 });
+
+test('自选 and 补位 rows pass the resolved operator record to UnitThumb instead of the empty slot', async () => {
+  const { data } = await import('../../public/js/data.js');
+  const prevFetch = globalThis.fetch;
+  try {
+    // Fallback when backups/chess are not loaded yet: row.diy still yields charId/isGolden/avatar
+    const fallbackVnode = LeaderRank({
+      rows: [{ pid: 'p1', uid: 1, chess: 'chess_char_5_diy1_b', tier: 5, dmg: 20, diy: { charId: 'char_003_kalts', skillIndex: 2, uniEquipId: null } }],
+      players: PLAYERS,
+      maxHp: 100,
+      hidden: false,
+      onToggle() {},
+    });
+    const fallbackThumb = [...walk(fallbackVnode)].find((v) => v.type && v.type.name === 'UnitThumb');
+    assert.equal(fallbackThumb.props.rec?.charId, 'char_003_kalts');
+    assert.equal(fallbackThumb.props.rec?.isGolden, true);
+    assert.equal(fallbackThumb.props.rec?.assets?.avatar, 'char_003_kalts');
+
+    globalThis.fetch = async (url) => {
+      const name = String(url).split('/').pop();
+      try {
+        const body = readFileSync(path.join(ROOT, 'data', name), 'utf8');
+        return { ok: true, status: 200, json: async () => JSON.parse(body) };
+      } catch {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+    };
+    await data.loadAll('chess', 'backups');
+
+    const shown = LeaderRank({
+      rows: [
+        { pid: 'p1', uid: 1, chess: 'chess_char_5_diy1_b', tier: 5, dmg: 30, diy: { charId: 'char_003_kalts', skillIndex: 0, uniEquipId: null } },
+        { pid: 'p2', uid: 2, chess: 'chess_char_5_diy1_a', tier: 5, dmg: 20 },
+        { pid: 'p1', uid: 3, chess: 'chess_char_3_01_a', tier: 3, dmg: 10, standInFor: 'char_103_angel' },
+      ],
+      players: [
+        { playerId: 'p1', name: '博士甲' },
+        { playerId: 'p2', name: 'DoctorB', lineup: [{ id: 'chess_char_5_diy1_a', diy: { charId: 'char_003_kalts', skillIndex: 0, uniEquipId: null } }] },
+      ],
+      maxHp: 100,
+      hidden: false,
+      onToggle() {},
+    });
+    const thumbs = [...walk(shown)].filter((v) => v.type && v.type.name === 'UnitThumb');
+    assert.equal(thumbs.length, 3);
+    assert.equal(thumbs[0].props.rec?.charId, 'char_003_kalts');
+    assert.equal(thumbs[0].props.rec?.isGolden, true);
+    assert.equal(thumbs[0].props.rec?.diyFor, 'chess_char_5_diy1_a');
+    assert.equal(thumbs[1].props.rec?.charId, 'char_003_kalts', 'falls back to players[].lineup diy when row.diy is absent');
+    assert.equal(thumbs[1].props.rec?.isGolden, false);
+    assert.equal(thumbs[2].props.rec?.standInFor, 'char_103_angel');
+    assert.equal(thumbs[2].props.rec?.charId, 'char_603_csnipe');
+    assert.ok(thumbs[2].props.title.includes('替补'));
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

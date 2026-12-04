@@ -153,8 +153,9 @@ export function foldServerLeaderHits(pool, f) {
  * and at least 1, so a hit smaller than half a point is not a 0% row. [ASSUMED] display rounding.
  * @param {{ ops: Map<string, any>|null|undefined }} pool
  * @param {(pid: string) => number} seatOf
+ * @param {((row: { pid: string, uid: number, chess: string, tier: number, dmg: number }) => ({ diy?: any, standInFor?: string }|null))|null} [metaOf]
  */
-export function leaderTopRows(pool, seatOf) {
+export function leaderTopRows(pool, seatOf, metaOf = null) {
   if (!pool || !pool.ops) return [];
   const rows = [];
   for (const row of pool.ops.values()) if (row.dmg > DUST) rows.push(row);
@@ -166,11 +167,17 @@ export function leaderTopRows(pool, seatOf) {
     return a.uid - b.uid;
   });
   const top = rows.length > 3 ? rows.slice(0, 3) : rows;
-  return top.map((r) => ({
-    pid: r.pid,
-    uid: r.uid,
-    chess: r.chess,
-    tier: r.tier,
-    dmg: Math.max(1, Math.round(r.dmg)),
-  }));
+  return top.map((r) => {
+    const out = {
+      pid: r.pid,
+      uid: r.uid,
+      chess: r.chess,
+      tier: r.tier,
+      dmg: Math.max(1, Math.round(r.dmg)),
+    };
+    const meta = typeof metaOf === 'function' ? metaOf(r) : null;
+    if (meta && meta.diy) out.diy = meta.diy;
+    if (meta && typeof meta.standInFor === 'string' && meta.standInFor) out.standInFor = meta.standInFor;
+    return out;
+  });
 }

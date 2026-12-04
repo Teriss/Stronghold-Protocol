@@ -7,6 +7,9 @@
 import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { html, Icon } from './components.js';
 import { UnitThumb } from './gameComponents.js';
+import { diyRecordFor } from './gameLogic/diy.js';
+import { cardStandIn, standInForText } from './gameLogic/standIn.js';
+import { data } from '../data.js';
 import { t } from '../../../shared/i18n.js';
 import { loadPref, savePref } from '../store.js';
 
@@ -109,6 +112,33 @@ export function useLeaderRankSpot(active) {
 }
 
 /**
+ * Resolve the thumbnail record for a leader-ranking row: a 自选 slot draws its picked operator (from row.diy, or the
+ * player's lineup entry when omitted) instead of the empty 「甄选干员」 slot, and a 补位 row draws its stand-in.
+ */
+function leaderRowThumb(row, players) {
+  const chess = data.lookup('chess', row.chess);
+  const player = Array.isArray(players) ? players.find((p) => p && p.playerId === row.pid) : null;
+  const lineupEntry = !row.diy && !row.standInFor && Array.isArray(player?.lineup)
+    ? player.lineup.find((u) => u && u.id === row.chess && (u.diy || u.standInFor))
+    : null;
+  const diy = row.diy || lineupEntry?.diy || null;
+  const backups = data.get('backups');
+  let rec = diy && chess ? diyRecordFor(chess, diy, { chess: data.get('chess'), backups }) : null;
+  if (!rec && diy?.charId) {
+    rec = {
+      charId: diy.charId,
+      isGolden: !!(chess?.isGolden || (typeof row.chess === 'string' && /_b$/.test(row.chess))),
+      tier: row.tier ?? chess?.tier,
+      assets: { avatar: diy.charId },
+    };
+  }
+  const unitMeta = row.standInFor ? row : lineupEntry;
+  const si = !rec && chess && unitMeta?.standInFor ? cardStandIn(chess, { unit: unitMeta, backups }) : null;
+  const title = si ? t('{name}（{note}）', { name: si.name, note: standInForText(chess.name) }) : undefined;
+  return { rec: rec || si, title };
+}
+
+/**
  * Hook-free. `rows` is m.public.leaderTop, `players` is m.public.players, `maxHp` is bossHp.max; `spot` (useLeaderRankSpot)
  * moves the list off a tall right column. Hidden: only the show button remains.
  * @param {{ rows: any[]|null|undefined, players: any[]|null|undefined, maxHp: number, hidden: boolean, onToggle: () => void, spot?: { top: number, right: number }|null }} props
@@ -123,11 +153,14 @@ export function LeaderRank({ rows, players, maxHp, hidden, onToggle, spot = null
       style=${spot ? `top:${spot.top}px;right:${spot.right}px` : null}>
     <button type="button" class="ldmg__toggle" onClick=${onToggle}>${hidden ? t('显示') : t('隐藏')}</button>
     ${hidden ? null : html`<ol class="ldmg__list">
-      ${list.map((row) => html`<li key=${`${row.pid}:${row.uid}`} class="ldmg__row">
-        <${UnitThumb} kind="chess" id=${row.chess} tier=${row.tier} size="xs" ownerId=${row.pid} />
-        <span class="ldmg__name">${names.get(row.pid) || row.pid}</span>
-        <span class="ldmg__share" title=${t('对领袖伤害占比')}><${Icon} name="sword" />${`${leaderSharePct(row.dmg, maxHp)}%`}</span>
-      </li>`)}
+      ${list.map((row) => {
+        const { rec, title } = leaderRowThumb(row, players);
+        return html`<li key=${`${row.pid}:${row.uid}`} class="ldmg__row">
+          <${UnitThumb} kind="chess" id=${row.chess} tier=${row.tier} size="xs" ownerId=${row.pid} rec=${rec} title=${title} />
+          <span class="ldmg__name">${names.get(row.pid) || row.pid}</span>
+          <span class="ldmg__share" title=${t('对领袖伤害占比')}><${Icon} name="sword" />${`${leaderSharePct(row.dmg, maxHp)}%`}</span>
+        </li>`;
+      })}
     </ol>`}
   </aside>`;
 }
