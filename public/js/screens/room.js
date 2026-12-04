@@ -164,7 +164,7 @@ export function spectatorStripCompact(count) {
  */
 export function spectateSwitchReason(room, facts, myId) {
   if (room?.inMatch) return t('模拟已开始');
-  if ((facts?.spectators?.length || 0) >= spectatorSeatLimit(room?.maxSpectators)) return t('观战席已满');
+  if ((facts?.spectators?.filter((s) => s && s.connected !== false).length || 0) >= spectatorSeatLimit(room?.maxSpectators)) return t('观战席已满');
   if (!facts?.humans?.some((s) => s.playerId !== myId && s.connected)) return t('至少保留一名参赛博士');
   return '';
 }

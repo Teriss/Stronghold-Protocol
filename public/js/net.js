@@ -712,6 +712,12 @@ export class Net {
     if (typeof window === 'undefined' || this._hooked) return;
     this._hooked = true;
     window.addEventListener('online', () => this.retryNow());
+    // Close cleanly when the tab/browser unloads so the server notices disconnects immediately.
+    window.addEventListener('pagehide', () => {
+      if (this.ws && this.ws.readyState === WS_OPEN) {
+        try { this.ws.close(1000, 'pagehide'); } catch { /* ignore */ }
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
       if (this.status === 'reconnecting') this.retryNow();
@@ -820,6 +826,7 @@ export function createIdentity(deps = {}) {
     if (owned && saved?.hash === tokenHash(owned) && Number.isFinite(saved.at) && saved.at >= 0) welcomeAt = saved.at;
   } catch { /* old / damaged storage: the session token still claims its seat */ }
   let welcomed = false; // this document has received welcome (a copied stamp alone is not a live holder)
+  let spectating = false; // spectators reload in the same tab (sessionStorage) without auto-resuming across browser close
 
   const readRecent = () => {
     try {
@@ -1006,7 +1013,15 @@ export function createIdentity(deps = {}) {
       current = token;
       sset(session, K_TOKEN, token);
       sset(session, K_WELCOME, JSON.stringify({ hash: tokenHash(token), at: welcomeAt }));
-      writeRecent([token, ...readRecent().filter((t) => t !== token)]);
+      if (!spectating) writeRecent([token, ...readRecent().filter((t) => t !== token)]);
+    },
+    /** Spectators reload via sessionStorage (same tab), never auto-resuming via localStorage after closing the browser. */
+    setSpectating(on) {
+      spectating = !!on;
+      const t = current || sget(session, K_TOKEN);
+      if (!t) return;
+      if (spectating) writeRecent(readRecent().filter((x) => x !== t));
+      else if (welcomed) writeRecent([t, ...readRecent().filter((x) => x !== t)]);
     },
     /** Forget this tab's token (e.g. the server said the session is invalid). */
     clearToken() {

@@ -266,9 +266,13 @@ import { parseTestModeEnv, testModeGate, unrecognizedTestMode } from './testMode
 /** Room code alphabet: uppercase letters without I and O (and no digits, so no 0/1). */
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
+/** Default grace period (ms) before a disconnected spectator seat is freed (survives quick reloads). */
+export const DEFAULT_SPECTATOR_GRACE_MS = 5_000;
+
 /** Tunables. */
 export const LOBBY_DEFAULTS = Object.freeze({
   lobbyGraceMs: 60_000,   // disconnected humans keep their lobby seat this long
+  spectatorGraceMs: null, // disconnected spectators keep their seat this long (null = min(DEFAULT_SPECTATOR_GRACE_MS, lobbyGraceMs))
   maxRooms: 1000,
   maxRoomsPerAddr: 16,    // rooms created from one client network that may exist at once (0 = unlimited)
   maxMatchesPerAddr: 8,   // matches started from one client network that may run at once (0 = unlimited)
@@ -941,15 +945,15 @@ export class Lobby {
     seat.contentGen = (seat.contentGen || 0) + 1;
     // a voter's socket dropped: the version vote is void (header "Official versions")
     if (player && room.versionVote?.voters.includes(session.playerId)) this.voidVersionVote(room, 'members');
-    // a spectator's seat is kept like a player's (nothing to tell the match: it plays no field)
-    if (room.match) {
-      if (player) {
+    // Disconnected spectators only hold their slot for a brief grace period (both in lobby and in match).
+    if (player) {
+      if (room.match) {
         // a match in a match host hears it in order with the room's messages (header "Gameplay plugins") — not at
         // all when the player is back by then (the resync after the reconnect tells it onReconnect)
         if (this.queuedRoom(session)) this.queueEvent(room, () => { if (!session.connected) this.callMatch(room, 'onDisconnect', session.playerId); });
         else this.callMatch(room, 'onDisconnect', session.playerId);
-      }
-    } else this.startGrace(room, seat);
+      } else this.startGrace(room, seat);
+    } else this.startGrace(room, seat, { spectator: true });
     this.broadcastState(room);
   }
 
@@ -1125,7 +1129,7 @@ export class Lobby {
     // room, and every retry would push another entry until the spectator seats are full.
     if (room.seatOf(session.playerId) || room.spectatorOf(session.playerId)) return fail(ERR.ROOM_STARTED, 'you left this match');
     if (room.mode === 'solo') return fail(ERR.ROOM_FULL, 'solo room');
-    if (room.spectators.length >= (room.maxSpectators ?? MAX_SPECTATORS)) return fail(ERR.ROOM_FULL, 'no free spectator seat');
+    if (!this.freeOfflineSpectator(room)) return fail(ERR.ROOM_FULL, 'no free spectator seat');
     if (cur) this.removeMember(cur, session.playerId);
     room.spectators.push({ playerId: session.playerId, name: session.name, connected: session.connected });
     session.roomCode = room.code;
@@ -1140,11 +1144,11 @@ export class Lobby {
   becomeSpectator(room, session) {
     if (room.match) return fail(ERR.ROOM_STARTED);
     if (room.mode === 'solo') return fail(ERR.ROOM_FULL, 'solo room');
-    if (room.spectators.length >= (room.maxSpectators ?? MAX_SPECTATORS)) return fail(ERR.ROOM_FULL, 'no free spectator seat');
     const seat = room.seatOf(session.playerId);
     if (!seat || seat.left || seat.isBot) return fail(ERR.NOT_IN_ROOM);
     // A disconnected seat is not a successor: the room would have nobody online who can start or vote.
     if (!room.activeHumans().some((s) => s.playerId !== session.playerId && s.connected)) return fail(ERR.NOT_READY, 'at least one player must remain seated');
+    if (!this.freeOfflineSpectator(room)) return fail(ERR.ROOM_FULL, 'no free spectator seat');
     this.clearGrace(session.playerId);
     this.dropReplay(room, session.playerId);
     room.seats[seat.seat] = null;
@@ -1432,8 +1436,8 @@ export class Lobby {
         bots,
         occupied: r.capacity - freeSeats,
         freeSeats,
-        spectators: r.spectators.length,
-        maxSpectators: MAX_SPECTATORS,
+        spectators: r.spectators.filter((s) => s.connected).length,
+        maxSpectators: r.maxSpectators ?? MAX_SPECTATORS,
         inMatch: !!r.match,
         ...(round != null ? { round } : {}),
         ...(r.version !== DEFAULT_VERSION ? { version: r.version } : {}),
@@ -2551,7 +2555,7 @@ export class Lobby {
       s.ready = false;
       if (!s.connected) this.startGrace(room, s);
     }
-    for (const s of room.spectators) if (!s.connected) this.startGrace(room, s);
+    for (const s of room.spectators) if (!s.connected && !this.graceTimers.has(s.playerId)) this.startGrace(room, s, { spectator: true });
     const host = room.hostId ? room.seatOf(room.hostId) : null;
     if (!host || host.isBot || host.left) this.migrateHost(room);
     if (room.activeHumans().length === 0) this.disposeRoom(room, 'empty');
@@ -2861,14 +2865,14 @@ export class Lobby {
   /**
    * Remove a human from a room permanently (leave, grace timeout, expiry, switching rooms).
    * In LOBBY the seat is freed; during a match it is marked departed and match.onLeave is called.
-   * @param {Room} room @param {string} playerId
+   * @param {Room} room @param {string} playerId @param {{ broadcast?: boolean }} [opts]
    */
-  removeMember(room, playerId) {
+  removeMember(room, playerId, { broadcast = true } = {}) {
     const session = this.registry.byId(playerId);
     if (session && session.roomCode === room.code) session.roomCode = null;
     this.clearGrace(playerId);
     this.dropReplay(room, playerId);
-    if (this.freeSpectatorSeat(room, playerId)) return;
+    if (this.freeSpectatorSeat(room, playerId, { broadcast })) return;
     const seat = room.seatOf(playerId);
     if (!seat || seat.isBot || seat.left || room.disposed) return;
     if (room.match) {
@@ -2884,21 +2888,51 @@ export class Lobby {
     if (room.disposed) return; // onLeave may have ended the match and emptied the room
     if (room.hostId === playerId) this.migrateHost(room);
     if (room.activeHumans().length === 0) this.disposeRoom(room, 'empty');
-    else this.broadcastState(room);
+    else if (broadcast) this.broadcastState(room);
   }
 
   /**
    * Free a spectator seat (removeMember): the match forgets the spectator; never a host change or a disposal — a
    * spectator neither holds the host nor keeps a room alive. @returns {boolean} true when it was a spectator seat
    */
-  freeSpectatorSeat(room, playerId) {
+  freeSpectatorSeat(room, playerId, { broadcast = true } = {}) {
     const i = room.spectators.findIndex((s) => s.playerId === playerId);
     if (i < 0) return false;
     room.spectators.splice(i, 1);
     if (room.disposed) return true;
     this.callMatch(room, 'removeSpectator', playerId);
-    this.broadcastState(room);
+    if (broadcast) this.broadcastState(room);
     return true;
+  }
+
+  /** Grace period (ms) before a disconnected spectator seat is freed. */
+  spectatorGraceMs() {
+    const o = this.opts.spectatorGraceMs;
+    if (typeof o === 'number' && Number.isFinite(o) && o >= 0) return o;
+    return Math.min(DEFAULT_SPECTATOR_GRACE_MS, this.opts.lobbyGraceMs);
+  }
+
+  /** Mark a timed-out member for notice/replay on next resume and remove them from `room`. */
+  expireMember(room, playerId, opts) {
+    const session = this.registry.byId(playerId);
+    if (session && session.roomCode === room.code) {
+      session.notice = 'timeout';
+      session.pendingResult = this.replayFor(room, playerId); // still shown after room.closed on resume
+    }
+    this.removeMember(room, playerId, opts);
+  }
+
+  /**
+   * Ensure a spectator slot is available when `room.spectators` is at capacity by evicting the oldest disconnected
+   * spectator immediately. @returns {boolean}
+   */
+  freeOfflineSpectator(room) {
+    const cap = room.maxSpectators ?? MAX_SPECTATORS;
+    if (room.spectators.length < cap) return true;
+    const offline = room.spectators.find((s) => !s.connected);
+    if (!offline) return false;
+    this.expireMember(room, offline.playerId, { broadcast: false });
+    return room.spectators.length < cap;
   }
 
   /** Lowest-seat connected human becomes host (else lowest-seat human, else null). */
@@ -2916,21 +2950,26 @@ export class Lobby {
     if (room.match && room.hostId !== prev) this.callMatch(room, 'setHost', room.hostId);
   }
 
-  startGrace(room, seat) {
+  startGrace(room, seat, { spectator = false } = {}) {
     const playerId = seat.playerId;
     this.clearGrace(playerId);
+    const delayMs = spectator ? this.spectatorGraceMs() : this.opts.lobbyGraceMs;
+    const expire = () => {
+      if (room.disposed) return;
+      if (!spectator && room.match) return;
+      const s = spectator ? room.spectatorOf(playerId) : room.seatOf(playerId);
+      if (!s || s.connected) return;
+      this.expireMember(room, playerId);
+    };
     const t = setTimeout(() => {
       this.graceTimers.delete(playerId);
-      if (room.disposed || room.match) return;
-      const s = room.seatOf(playerId) || room.spectatorOf(playerId);
-      if (!s || s.connected) return;
-      const session = this.registry.byId(playerId);
-      if (session && session.roomCode === room.code) {
-        session.notice = 'timeout';
-        session.pendingResult = this.replayFor(room, playerId); // still shown after room.closed on resume
+      if (room.disposed) return;
+      if (spectator && (room.match?.hosted === true || room.queue.pending > 0)) {
+        this.queueEvent(room, expire);
+        return;
       }
-      this.removeMember(room, playerId);
-    }, this.opts.lobbyGraceMs);
+      expire();
+    }, delayMs);
     t.unref?.();
     this.graceTimers.set(playerId, t);
   }
