@@ -201,6 +201,7 @@ test('the isolated match host takes prep rules from the verified content set rat
   assert.deepEqual(await proxy.handle('p_0', { t: 'g.band', bandId: 'band_bldsk' }), { ok: true });
   await until('PREP');
   assert.deepEqual(await proxy.setLoadout('p_0', { chess_char_1_01_a: { skill: 0 } }), { ok: true });
+  assert.deepEqual(await proxy.setSkins('p_0', { char_002_amiya: 'char_002_amiya@winter#1' }), { ok: true });
   proxy.dispose();
 });
 
