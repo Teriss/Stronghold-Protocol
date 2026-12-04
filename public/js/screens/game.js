@@ -115,6 +115,7 @@ import { MatchBondDialog, matchInfoModel, regulationCoreAbsent } from '../ui/mat
 import { Ticker } from '../ui/ticker.js';
 import { EmoteWheel, emoteBubbleMs, onEmoteDuration } from '../ui/emotes.js';
 import { MatchCommunication } from '../ui/matchCommunication.js';
+import { ChatDanmaku } from '../ui/chatDanmaku.js';
 import { EndlessVote } from '../ui/endlessVote.js';
 import { BandCommand, CommandDraft } from '../ui/bandCommand.js';
 import { EffectsList } from '../ui/effectsList.js';
@@ -1298,24 +1299,12 @@ function MatchScreen({ communication = null } = {}) {
     prevActive.current = activeBonds;
   }, [activeBonds]);
 
-  // emote + chat bubbles (and a sound for teammates' emotes)
-  const chatMessages = useStore((s) => s.chat?.messages);
+  // emote bubbles (and a sound for teammates' emotes); live chat messages render as danmaku
+  const chat = useStore((s) => s.chat);
   const [, bumpEmoteDur] = useState(0);
   useEffect(() => onEmoteDuration(() => bumpEmoteDur((n) => n + 1)), []);
   const bubbleMs = (gd.config?.timers?.chatBubble ?? 3) * 1000;
-  const chatBubbleMs = Math.max(4000, bubbleMs);
-  const nowMs = Date.now();
-  const bubbles = activeBubbles(emotes, nowMs, bubbleMs, (id) => emoteBubbleMs(id, bubbleMs));
-  if (Array.isArray(chatMessages)) {
-    for (const m of chatMessages) {
-      if (!m || !m.playerId || typeof m.text !== 'string' || !m.receivedAt) continue;
-      if (nowMs - m.receivedAt >= chatBubbleMs) continue;
-      const cur = bubbles.get(m.playerId);
-      if (!cur || m.receivedAt >= (cur.at || 0)) {
-        bubbles.set(m.playerId, { kind: 'chat', text: m.text, seq: m.seq, at: m.receivedAt, ttl: chatBubbleMs });
-      }
-    }
-  }
+  const bubbles = activeBubbles(emotes, Date.now(), bubbleMs, (id) => emoteBubbleMs(id, bubbleMs));
   useTicker(bubbles.size ? 500 : 0); // re-render only while a bubble is showing (to expire it)
   const lastEmote = useRef(emotes.length ? emotes[emotes.length - 1].seq : 0);
   useEffect(() => {
@@ -2313,6 +2302,7 @@ function MatchScreen({ communication = null } = {}) {
         : html`<div class="gm__dead" role="status"><${Icon} name="close" />${t('你已被淘汰 · 可继续观战队友')}</div>`) : null}
 
       <${Ticker} />
+      ${communication && chat?.id ? html`<${ChatDanmaku} chatId=${chat.id} messages=${chat.messages} players=${players} myId=${myId} />` : null}
 
       ${isBossPhase(phase) && Array.isArray(pub?.leaderTop) ? html`<${LeaderRank} rows=${pub.leaderTop} players=${pub.players}
         maxHp=${pub.bossHp && pub.bossHp.max} hidden=${leaderHidden} onToggle=${toggleLeaderRank} spot=${leaderSpot} />` : null}
