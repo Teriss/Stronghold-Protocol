@@ -198,7 +198,7 @@
   transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast), filter var(--t-fast), opacity var(--t-fast);
 }
 .gtop__iconbtn .icon { width: .24rem; height: .24rem; }
-.gtop__iconbtn:hover, .gtop__iconbtn.is-on { background: var(--mint-a20); color: var(--mint-400); border-color: var(--mint-500); }
+.gtop__iconbtn:hover, .gtop__iconbtn.is-on { background-color: var(--mint-a20); color: var(--mint-400); border-color: var(--mint-500); }
 .gtop__iconbtn.is-on:not(.has-sprite) { opacity: .6; }
 .gtop__iconbtn .enemybtn__chev { color: #fff; }
 .gtop__right { display: flex; flex-direction: column; align-items: flex-end; gap: .1rem; justify-self: end; }
@@ -423,8 +423,8 @@
 }
 .enemybtn .icon { width: .24rem; height: .24rem; }
 .enemybtn__chev { font-size: .18rem; letter-spacing: -.12em; margin-left: .02rem; }
-.enemybtn:hover:not(.is-grey) { background: rgba(246, 163, 41, .2); box-shadow: 0 0 .16rem rgba(246, 163, 41, .35); }
-.enemybtn.is-grey { border-color: rgba(246, 163, 41, .32); color: rgba(255, 255, 255, .35); background: rgba(20, 20, 20, .8); }
+.enemybtn:hover:not(.is-grey) { background-color: rgba(246, 163, 41, .2); box-shadow: 0 0 .16rem rgba(246, 163, 41, .35); }
+.enemybtn.is-grey { border-color: rgba(246, 163, 41, .32); color: rgba(255, 255, 255, .35); background-color: rgba(20, 20, 20, .8); }
 .enemybtn[aria-disabled="true"] { cursor: not-allowed; }
 /* official sprites: the picture is the whole button */
 .gtop__iconbtn.has-sprite, .enemybtn.has-sprite {
@@ -432,8 +432,7 @@
   background: var(--chk-sprite) center / 100% 100% no-repeat;
 }
 .gtop__iconbtn.has-sprite.is-wide, .enemybtn.has-sprite.is-wide { width: .967rem; }
-.gtop__iconbtn.has-sprite:hover, .enemybtn.has-sprite:hover:not(.is-grey) { background: var(--chk-sprite) center / 100% 100% no-repeat; filter: brightness(1.2); box-shadow: none; }
-.gtop__iconbtn.has-sprite.is-on { background: var(--chk-sprite) center / 100% 100% no-repeat; }
+.gtop__iconbtn.has-sprite:hover, .enemybtn.has-sprite:hover:not(.is-grey) { filter: brightness(1.2); box-shadow: none; }
 
 /* the 准备 question (funds left, an unused command — §37.201): its sentences, then the 「本局不再提醒」 box */
 .ready-ask .modal__text + .modal__text { margin-top: .06rem; }
@@ -1110,7 +1109,7 @@
 .effect--band { border-color: var(--mint-800); }
 .effect--team { border-color: rgba(78, 216, 175, .6); }
 .effect__n { position: absolute; right: -.05rem; bottom: -.05rem; min-width: .2rem; font-size: .12rem; line-height: 1.4; text-align: center; background: var(--gold); color: #1d1400; padding: 0 .03rem; }
-.effect__progress { position: absolute; right: calc(100% + .08rem); top: 50%; transform: translateY(-50%); padding: .04rem .08rem; border: 1px solid var(--mint-800); background: rgba(8, 11, 10, .85); color: var(--mint-400); font-size: max(calc(.16 * var(--t)), 10px); line-height: 1.2; white-space: nowrap; pointer-events: none; }
+.effect__progress { padding: .04rem .08rem; border: 1px solid var(--mint-800); background: rgba(8, 11, 10, .85); color: var(--mint-400); font-size: max(calc(.16 * var(--t)), 10px); line-height: 1.2; white-space: nowrap; pointer-events: none; }
 .strategy-progress { display: flex; flex-direction: column; gap: .03rem; margin-top: .06rem; }
 .strategy-progress p { display: flex; align-items: baseline; gap: .08rem; margin: 0; color: var(--text-lo); font-size: max(calc(.14 * var(--t)), 10px); line-height: 1.5; }
 .strategy-progress strong { color: var(--mint-400); white-space: nowrap; }

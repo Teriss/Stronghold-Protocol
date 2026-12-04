@@ -312,7 +312,7 @@ export function DiyCheckScreen() {
       <div class="diy-choose__tips" style=${tipsArt ? `--pf-tips:url("${tipsArt}")` : null}>
         <p class="diy-check__lead">
           <span>${t('每阶至多带入 {n} 名，未选择的干员不会进入本次模拟', { n })}</span>
-          ${!pub.diyCheck?.untimed ? html` · <span class="diy-check__hint">${t('超时未确认时，按槽位顺序自动带入')}</span>` : null}
+          ${!pub.diyCheck?.untimed ? html` · <span class="diy-check__hint">${t('超时未确认，本局不带入自选')}</span>` : null}
         </p>
       </div>
       <div class="diy-choose__actions">
