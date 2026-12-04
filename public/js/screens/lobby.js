@@ -48,6 +48,7 @@
 
 import { TestMark } from '../ui/testConsole.js';
 import { ResumeMatchButton } from '../ui/resumeMatch.js';
+import { HomeUpdateBanner } from '../ui/repoUpdate.js';
 import { RemoteHostLobbyChip } from '../ui/remoteHost.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { DIFFICULTIES, DIFFICULTY_NAMES, DIFFICULTY_COLORS, ROOM_CODE_LEN, MAX_SEATS, spectatorSeatLimit, modeIdFor, ERR } from '../../../shared/constants.js';
@@ -1216,6 +1217,7 @@ export function LobbyScreen() {
         </div>
       </div>
       <div class="topbar__right">
+        <${HomeUpdateBanner} variant="lobby" />
         <${LobbyPluginTag} />
         <${VersionSwitch} />
         <${ResumeMatchButton} />

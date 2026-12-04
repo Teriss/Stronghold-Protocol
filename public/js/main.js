@@ -40,6 +40,7 @@
 // Polyfills first (older Safari / Firefox ESR): every module evaluated after this one sees them.
 import './ui/compat.js';
 import { ReleaseNotesHost } from './ui/releaseNotes.js';
+import { RepoUpdateHost, startRepoUpdateWatch } from './ui/repoUpdate.js';
 import { render } from '../vendor/preact.module.js';
 import { useErrorBoundary } from '../vendor/hooks.module.js';
 import { html, UiHosts, Button, MicroLabel, closeAllDialogs } from './ui/components.js';
@@ -433,6 +434,7 @@ function App() {
     <${UiHosts} />
     <${GuideHost} />
     <${ReleaseNotesHost} />
+    <${RepoUpdateHost} />
     <${LoadoutHost} />
     <${LobbyPluginHost} />
     <${StatsHost} />
@@ -589,6 +591,11 @@ async function boot() {
     });
   } catch (err) {
     console.warn('[app] build guard failed to start', err);
+  }
+  try {
+    startRepoUpdateWatch();
+  } catch (err) {
+    console.warn('[app] repo update watch failed to start', err);
   }
 }
 

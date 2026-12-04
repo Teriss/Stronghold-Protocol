@@ -26,6 +26,7 @@
 // the page never asks for its catalogue — and the title page loads none of the panel's code.
 
 import { ReleaseNotesButton } from '../ui/releaseNotes.js';
+import { HomeUpdateBanner } from '../ui/repoUpdate.js';
 import { ResumeMatchButton } from '../ui/resumeMatch.js';
 import { ResourceManagerButton } from '../ui/resourceManager.js';
 import { RemoteHostTitleButton } from '../ui/remoteHost.js';
@@ -283,6 +284,8 @@ export function TitleScreen() {
         <${MicroLabel} tone="hi">TARGET POINT<//><br /><${MicroLabel}>STRONGHOLD PROTOCOL<//>
       </div>
     </div>
+
+    <${HomeUpdateBanner} variant="title" />
 
     ${regStill ? html`<i class="title-reg-gap" aria-hidden="true"></i>` : null}
     <main class=${`title-main${regStill ? ' title-main--reg' : ''}`}>
