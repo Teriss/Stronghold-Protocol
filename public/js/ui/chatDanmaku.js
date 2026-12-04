@@ -16,17 +16,7 @@ export const DANMAKU_MAX_HOLD_MS = 12000;
 const DANMAKU_MIN_MS = 4500;
 const DANMAKU_MAX_MS = 22000;
 
-/**
- * Estimate the rendered pill width (px) of a single-line danmaku item (avatar + padding + text).
- * Used only to pace lanes without layout reflow; the DOM element itself has no width cap.
- * @param {string} text
- * @param {number} [remPx]
- * @param {number} [fontSizePx]
- * @returns {number}
- */
-export function estimateDanmakuWidthPx(text, remPx = 100, fontSizePx = Math.max(13, 0.17 * remPx)) {
-  const safeRem = Number.isFinite(remPx) && remPx > 0 ? remPx : 100;
-  const safeFont = Number.isFinite(fontSizePx) && fontSizePx > 0 ? fontSizePx : 17;
+function measureTextPx(text, fontSizePx) {
   let textPx = 0;
   for (const ch of String(text || '')) {
     const code = ch.codePointAt(0) || 0;
@@ -35,17 +25,34 @@ export function estimateDanmakuWidthPx(text, remPx = 100, fontSizePx = Math.max(
       code <= 0x11ff || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7af)
       || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe10 && code <= 0xfe6f) || (code >= 0xff01 && code <= 0xff60)
     ));
-    textPx += safeFont * (wide ? 1.05 : 0.6);
+    textPx += fontSizePx * (wide ? 1.05 : 0.6);
   }
+  return textPx;
+}
+
+/**
+ * Estimate the rendered pill width (px) of a single-line danmaku item (avatar + optional spectator badge + padding + text).
+ * Used only to pace lanes without layout reflow; the DOM element itself has no width cap.
+ * @param {string} text
+ * @param {number} [remPx]
+ * @param {number} [fontSizePx]
+ * @param {boolean} [spectator]
+ * @returns {number}
+ */
+export function estimateDanmakuWidthPx(text, remPx = 100, fontSizePx = Math.max(13, 0.17 * remPx), spectator = false) {
+  const safeRem = Number.isFinite(remPx) && remPx > 0 ? remPx : 100;
+  const safeFont = Number.isFinite(fontSizePx) && fontSizePx > 0 ? fontSizePx : 17;
+  const textPx = measureTextPx(text, safeFont);
+  const badgePx = spectator ? measureTextPx(t('观众'), Math.max(11, safeFont * 0.78)) + 0.24 * safeRem : 0;
   const chromePx = Math.max(22, 0.32 * safeRem) + 0.34 * safeRem;
-  return Math.ceil(chromePx + textPx * 1.08);
+  return Math.ceil(chromePx + badgePx + textPx * 1.08);
 }
 
 /**
  * Assign a lane and travel window for a live chat message so items on the same lane travel at the same speed
  * and leave a horizontal gap before the next item enters.
  * @param {number[]} lanesFreeAt mutable per-lane timestamps (ms) when the lane's tail clears the right edge + gap
- * @param {{ seq: number, playerId?: string, name?: string, text: string, receivedAt?: number }} message
+ * @param {{ seq: number, playerId?: string, name?: string, text: string, spectator?: boolean, receivedAt?: number }} message
  * @param {{ now: number, stageWidth?: number, remPx?: number, fontSizePx?: number, speedRem?: number, gapRem?: number, maxHoldMs?: number }} opts
  */
 export function scheduleDanmaku(lanesFreeAt, message, opts) {
@@ -58,7 +65,7 @@ export function scheduleDanmaku(lanesFreeAt, message, opts) {
   const maxHoldMs = Number.isFinite(opts?.maxHoldMs) && opts.maxHoldMs >= 0 ? opts.maxHoldMs : DANMAKU_MAX_HOLD_MS;
 
   const speedPx = Math.max(80, speedRem * remPx);
-  const widthPx = estimateDanmakuWidthPx(message.text, remPx, fontSizePx);
+  const widthPx = estimateDanmakuWidthPx(message.text, remPx, fontSizePx, !!message.spectator);
   const durationMs = Math.max(DANMAKU_MIN_MS, Math.min(DANMAKU_MAX_MS, Math.round(((stageWidth + widthPx) / speedPx) * 1000)));
   const clearMs = Math.round(((widthPx + gapRem * remPx) / speedPx) * 1000);
   const baseAt = Number.isFinite(message.receivedAt) ? message.receivedAt : now;
@@ -80,6 +87,7 @@ export function scheduleDanmaku(lanesFreeAt, message, opts) {
     playerId: message.playerId,
     name: message.name,
     text: message.text,
+    ...(message.spectator ? { spectator: true } : {}),
     lane,
     startAt,
     durationMs,
@@ -124,12 +132,14 @@ function readViewportMetrics(stageEl) {
  */
 function DanmakuItem({ item, player, isSelf, onDone }) {
   const [age] = useState(() => Math.round(Date.now() - item.startAt));
+  const isSpectator = !!item.spectator;
   const style = `--dm-lane:${item.lane};--dm-dur:${item.durationMs}ms;--dm-age:${age}ms`;
-  return html`<div class=${cx('cdanmaku__item', isSelf && 'is-self')} style=${style}
+  return html`<div class=${cx('cdanmaku__item', isSelf && 'is-self', isSpectator && 'is-spectator')} style=${style}
     onAnimationEnd=${(e) => {
       if (e.target === e.currentTarget) onDone(item.seq);
     }}>
     <${PlayerAvatar} player=${player} self=${isSelf} size="sm" class="cdanmaku__avatar" />
+    ${isSpectator ? html`<span class="cdanmaku__badge">${t('观众')}</span>` : null}
     <span class="cdanmaku__text" dir="auto">${item.text}</span>
   </div>`;
 }
@@ -216,7 +226,7 @@ export function ChatDanmaku({ chatId = null, messages = [], players = [], myId =
 
   return html`<div class="cdanmaku" ref=${stageRef} style=${`--dm-w:${Math.round(stageWidth)}px`} aria-live="polite" aria-label=${t('聊天消息')}>
     ${active.map((item) => {
-      const sender = playersById.get(item.playerId);
+      const sender = item.spectator ? null : playersById.get(item.playerId);
       const isSelf = !!myId && item.playerId === myId;
       const avatarPlayer = sender
         ? { ...sender, alive: true, status: 'acting' }

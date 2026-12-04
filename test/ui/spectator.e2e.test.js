@@ -1,8 +1,8 @@
 // Real-server browser E2E — spectator seats (community report #26, a remake feature: the official room has none). The
 // lobby's 观战 takes a spectator seat; the room lists it under 观战席 (the host's ✕ frees one — that spectator is told
 // room.closed {kicked}); the spectator's room view has 观战中 instead of the ready button; in the match it has no shop,
-// no ready toggle, no emote wheel and reads 观战中 (never "你已被淘汰"), is shown the first player's board in 休整期 by
-// itself and the first field in battle, never holds an m.private, sends nothing but g.watch (plus its own room.spectate /
+// no ready toggle, no emotes (chat-only 聊天 button, never the emote wheel) and reads 观战中 (never "你已被淘汰"), is shown the first player's board in 休整期 by
+// itself and the first field in battle, never holds an m.private, sends nothing but g.watch / g.chat (plus its own room.spectate /
 // room.loadout), gets its seat back after a reload, and 离开观战 returns it to the lobby.
 // Server side: test/lobby.test.js, test/match/spectator.test.js, test/match/lobby-integration.test.js.
 //
@@ -17,7 +17,7 @@ import { Client, ROOT, sleep, hasChrome, startRealServer, problemsOf } from '../
 import { TestClient } from '../helpers/wsClient.js';
 
 const ENABLED = process.env.SP_E2E === '1' && hasChrome() && existsSync(path.join(ROOT, 'public/assets'));
-const ALLOWED = new Set(['room.spectate', 'room.loadout', 'g.watch', 'g.leave', 'room.leave']);
+const ALLOWED = new Set(['room.spectate', 'room.loadout', 'g.watch', 'g.chat', 'g.leave', 'room.leave']);
 
 /** The spectator's own view of the store: still a spectator, never a private view. */
 const specState = (c) => c.page.evaluate(() => {
@@ -91,7 +91,7 @@ describe('spectator seats (community report #26, real server)', { skip: !ENABLED
         }
         await sleep(300);
       }
-      // 休整期: the first player's board by itself, read-only; no shop / ready / 交流
+      // 休整期: the first player's board by itself, read-only; no shop / ready / emotes (chat-only allowed)
       await spec.waitFor((s) => s.phase === 'PREP', 'spectator in prep', 30000);
       await spec.page.waitForSelector('.gm__watching', { timeout: 10000 });
       await spec.page.waitForSelector('.gm__dead--spectator', { timeout: 10000 });
@@ -101,13 +101,30 @@ describe('spectator seats (community report #26, real server)', { skip: !ENABLED
         pill: document.querySelector('.gm__dead')?.textContent || '',
         shop: !!document.querySelector('.shopbar, .shopbar-tab'),
         ready: !!document.querySelector('.readybtn'),
-        emote: !!document.querySelector('.ewheel'),
+        chatBtn: document.querySelector('.ewheel__btn')?.textContent?.trim() || '',
       }));
       assert.match(prep.watching, /凯尔希/, 'the host\'s board is shown');
       assert.equal(prep.back, 0, 'no 返回自己 — a spectator has no board');
       assert.match(prep.pill, /观战中/);
       assert.doesNotMatch(prep.pill, /淘汰/);
-      assert.deepEqual([prep.shop, prep.ready, prep.emote], [false, false, false]);
+      assert.deepEqual([prep.shop, prep.ready, prep.chatBtn], [false, false, '聊天']);
+      await spec.click('.ewheel__btn');
+      await spec.page.waitForSelector('.match-chat__form', { timeout: 5000 });
+      const chatOnlyView = await spec.page.evaluate(() => ({
+        tabs: !!document.querySelector('.ewheel__tabs'),
+        emotes: document.querySelectorAll('.ewheel__item').length,
+      }));
+      assert.deepEqual(chatOnlyView, { tabs: false, emotes: 0 });
+      await spec.click('.match-chat__form input');
+      await spec.page.keyboard.type('观战加油');
+      await spec.click('.match-chat__form button[type="submit"]');
+      await host.page.waitForSelector('.cdanmaku__item.is-spectator .cdanmaku__badge', { timeout: 8000 });
+      const hostDanmaku = await host.page.evaluate(() => ({
+        badge: document.querySelector('.cdanmaku__item.is-spectator .cdanmaku__badge')?.textContent || '',
+        text: document.querySelector('.cdanmaku__item.is-spectator .cdanmaku__text')?.textContent || '',
+      }));
+      assert.deepEqual(hostDanmaku, { badge: '观众', text: '观战加油' });
+      await spec.click('.ewheel__btn');
       const sp1 = await specState(spec);
       assert.deepEqual([sp1.spectating, sp1.priv], [true, false]);
       assert.equal(sp1.field?.prep, true);
@@ -125,11 +142,11 @@ describe('spectator seats (community report #26, real server)', { skip: !ENABLED
       const hud = await spec.page.evaluate(() => ({
         text: document.querySelector('.chud')?.textContent || '',
         back: !!document.querySelector('.chud__back'),
-        emote: !!document.querySelector('.ewheel'),
+        chatBtn: document.querySelector('.ewheel__btn')?.textContent?.trim() || '',
       }));
       assert.match(hud.text, /凯尔希/);
       assert.doesNotMatch(hud.text, /淘汰/);
-      assert.deepEqual([hud.back, hud.emote], [false, false]);
+      assert.deepEqual([hud.back, hud.chatBtn], [false, '聊天']);
       await sleep(1500);
       await spec.shot('battle');
 

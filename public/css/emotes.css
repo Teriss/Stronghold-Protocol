@@ -140,6 +140,18 @@
 .match-chat__messages { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 .match-chat__line { padding: .03rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .match-chat__meta, .match-chat__form { display: flex; gap: .08rem; }
+.match-chat__meta { align-items: center; }
+.match-chat__badge {
+  flex: none;
+  padding: 0 .06rem;
+  border-radius: .04rem;
+  background: rgba(246, 163, 41, .18);
+  border: 1px solid rgba(246, 163, 41, .5);
+  color: #ffc266;
+  font-size: max(calc(.12 * var(--t)), 11px);
+  font-weight: 700;
+  line-height: 1.3;
+}
 .match-chat__meta, .match-chat__note, .match-chat__empty { color: var(--text-lo); }
 .match-chat__form input {
   flex: 1; min-width: 0; padding: .04rem .09rem; border: 1px solid var(--line-2);
@@ -216,6 +228,9 @@
   will-change: transform;
   animation: cdanmaku-fly var(--dm-dur) linear calc(0ms - var(--dm-age)) both;
 }
+.cdanmaku__item.is-spectator {
+  border-color: rgba(246, 163, 41, .55);
+}
 .cdanmaku__item.is-self {
   background: rgba(12, 28, 24, .88);
   border-color: rgba(93, 240, 198, .55);
@@ -225,6 +240,18 @@
   flex: none;
   border-radius: 50%;
   overflow: hidden;
+}
+.cdanmaku__badge {
+  flex: none;
+  padding: .01rem .08rem;
+  border-radius: 999px;
+  background: rgba(246, 163, 41, .2);
+  border: 1px solid rgba(246, 163, 41, .55);
+  color: #ffc266;
+  font-size: max(calc(.13 * var(--t)), 11px);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 .cdanmaku__text {
   white-space: nowrap;

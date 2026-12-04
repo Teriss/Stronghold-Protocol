@@ -377,11 +377,11 @@ export function EmoteBubble({ id, class: cls, ttl, at }) {
 
 /**
  * 交流 button + emote panel.
- * @param {{ onSend: (id:string)=>void, open: boolean, onToggle: (open:boolean)=>void, disabled?: boolean,
+ * @param {{ onSend?: ((id:string)=>void)|null, open: boolean, onToggle: (open:boolean)=>void, disabled?: boolean,
  *   cooldownMs?: number, chat?: any, chatOpen?: boolean, onTab?: ((tab: string) => void)|null,
- *   chatOnly?: boolean, unread?: number }} props
+ *   chatOnly?: boolean, label?: string|null, unread?: number }} props
  */
-export function EmoteWheel({ onSend, open, onToggle, disabled = false, cooldownMs = EMOTE_COOLDOWN_MS, chat = null, chatOpen = false, onTab = null, chatOnly = false, unread = 0 }) {
+export function EmoteWheel({ onSend = null, open, onToggle, disabled = false, cooldownMs = EMOTE_COOLDOWN_MS, chat = null, chatOpen = false, onTab = null, chatOnly = false, label = null, unread = 0 }) {
   useData('local', 'assets');
   useEffect(() => { ensureEmoteCss(); }, []);
   const themes = allEmoteThemes();
@@ -436,7 +436,7 @@ export function EmoteWheel({ onSend, open, onToggle, disabled = false, cooldownM
     if (swallowClick.current) { swallowClick.current = false; return; }
     const e = resolveEmoteInfo(id);
     const now = Date.now();
-    if (!e || cooling || disabled || cooldownLeft(lastSentAt, now, cooldownMs) > 0) return;
+    if (!e || chatOnly || typeof onSend !== 'function' || cooling || disabled || cooldownLeft(lastSentAt, now, cooldownMs) > 0) return;
     lastSentAt = now;
     rememberTheme(e.themeId, live.current.themes);
     setCooling(true);
@@ -480,15 +480,17 @@ export function EmoteWheel({ onSend, open, onToggle, disabled = false, cooldownM
 
   const safePage = clampPage(page, themes);
   const theme = themes[safePage];
-  const btnSprite = emoteUiSprite(disabled || cooling ? 'emoji_btn_disable' : 'emoji_btn');
+  const emoteDisabled = !chatOnly && (disabled || cooling);
+  const btnSprite = emoteUiSprite(emoteDisabled ? 'emoji_btn_disable' : 'emoji_btn');
   const panelBg = emoteUiSprite('emoji_bkg');
   const cellBg = emoteUiSprite('emoji_cell_bkg');
   const panelStyle = [panelBg && `--ewheel-bg:url("${panelBg}")`, cellBg && `--ewheel-cell:url("${cellBg}")`].filter(Boolean).join(';');
+  const btnLabel = label || t('交流');
   return html`<div class="ewheel">
-    <button type="button" class=${cx('ewheel__btn', btnSprite && 'has-sprite', open && 'is-on', cooling && 'is-cooling')}
+    <button type="button" class=${cx('ewheel__btn', btnSprite && 'has-sprite', open && 'is-on', !chatOnly && cooling && 'is-cooling')}
       style=${btnSprite ? `--ewheel-btn:url("${btnSprite}")` : ''} onClick=${() => onToggle(!open)}
       aria-expanded=${open ? 'true' : 'false'} aria-haspopup="dialog" disabled=${!chat && (disabled || cooling)}>
-      ${btnSprite ? null : html`<${GIcon} name="emote" />`}<span class="ewheel__label">${t('交流')}</span>
+      ${btnSprite ? null : html`<${GIcon} name="emote" />`}<span class="ewheel__label">${btnLabel}</span>
     </button>
     ${unread ? html`<span class="ewheel__unread" aria-label=${t('未读消息') + ' ' + unread}>${unread}</span>` : null}
     ${open ? html`<div class=${cx('ewheel__panel', chatOpen && 'has-chat', panelBg && !chatOpen && 'has-sprite', cellBg && 'has-cell')} style=${panelStyle} role="dialog" aria-label=${t('交流')}>

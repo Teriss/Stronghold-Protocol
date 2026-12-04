@@ -190,9 +190,9 @@
 //     match runs (▸ solo rooms: ROOM_FULL). A spectator is not a player: never in `seats`, never counted for the 1–4 players
 //     or the start gate, never host, never keeps a room alive (a room whose last human leaves closes with room.closed
 //     {empty} for its spectators). It receives room.state (`spectators: [{ playerId, name, connected }]`) and every match
-//     broadcast (m.public, m.ticker, m.emote, b.pool — public data); the match registers it (opts.spectators /
+//     broadcast (m.public, m.ticker, m.emote, m.chat, b.pool — public data); the match registers it (opts.spectators /
 //     addSpectator) and shows it fields like an eliminated player (b.start watch / m.field), never an m.private. It may
-//     only g.watch (the heavy bucket, like every watcher), g.leave / room.leave, and room.loadout / room.ownership /
+//     only g.watch (the heavy bucket, like every watcher), g.chat (non-emote chat), g.leave / room.leave, and room.loadout / room.ownership /
 //     room.diy (stored for its session, never handed to the match); anything else → SPECTATOR (▸ emotes too). Host: room.removeSpectator { playerId } any
 //     time → room.closed {kicked} to it. A spectator in a LOBBY room may take a free player seat with room.join of the same
 //     code. Before a match a player may switch to a free spectator seat if another connected human remains (a
@@ -1136,7 +1136,11 @@ export class Lobby {
     session.notice = null;
     session.pendingResult = null;
     this.broadcastState(room);
-    if (room.match) this.callMatch(room, 'addSpectator', session.playerId);
+    if (room.match) {
+      this.callMatch(room, 'addSpectator', session.playerId);
+      const chat = room.matchCtx?.chat;
+      if (chat) sendSession(session, { t: 'm.chat.history', matchId: chat.id, messages: chat.messages });
+    }
     return OK;
   }
 
@@ -2598,7 +2602,7 @@ export class Lobby {
     }
     if (frames.size === 0) return null;
     const chat = ctx.chat && encode({ t: 'm.chat.history', matchId: ctx.chat.id, messages: ctx.chat.messages });
-    const chatMembers = new Set(room.activeHumans().map((s) => s.playerId));
+    const chatMembers = new Set(frames.keys());
     return { publicFrame: ctx.lastPublic, frames, pending: new Set(frames.keys()), chat, chatMembers };
   }
 
@@ -2657,10 +2661,11 @@ export class Lobby {
     if (!room) return;
     session.resyncAt = this.now();
     if (room.match) {
-      this.callMatch(room, room.spectatorOf(session.playerId) ? 'addSpectator' : 'onReconnect', session.playerId);
+      const spectator = room.spectatorOf(session.playerId);
+      this.callMatch(room, spectator ? 'addSpectator' : 'onReconnect', session.playerId);
       const chat = room.matchCtx?.chat;
       const seat = room.seatOf(session.playerId);
-      if (chat && seat && !seat.isBot && !seat.left) {
+      if (chat && ((seat && !seat.isBot && !seat.left) || spectator)) {
         sendSession(session, { t: 'm.chat.history', matchId: chat.id, messages: chat.messages });
       }
       return;
@@ -2720,9 +2725,9 @@ export class Lobby {
       this.removeMember(room, session.playerId);
       return OK;
     }
+    if (msg.t === 'g.chat') return this.sendChat(room, session, msg);
     // a spectator only watches (header): nothing else of it ever reaches the match
     if (msg.t !== 'g.watch' && !(room.test && msg.t === 'g.test') && room.spectatorOf(session.playerId)) return fail(ERR.SPECTATOR);
-    if (msg.t === 'g.chat') return this.sendChat(room, session, msg);
     let res;
     try {
       res = room.match.handle(session.playerId, msg);
@@ -2752,7 +2757,9 @@ export class Lobby {
     const ctx = room.matchCtx;
     const chat = ctx?.chat;
     if (!chat || !ctx.live || ctx.ended || chat.id !== msg.matchId) return fail(ERR.WRONG_PHASE);
-    const sender = room.seatOf(session.playerId);
+    const seat = room.seatOf(session.playerId);
+    const spectator = !seat ? room.spectatorOf(session.playerId) : null;
+    const sender = seat || spectator;
     if (!sender || sender.isBot || sender.left || !session.connected) return fail(ERR.NOT_IN_ROOM);
     const text = chatText(msg.text);
     if (text === null) return fail(ERR.BAD_MSG);
@@ -2760,13 +2767,20 @@ export class Lobby {
     const prev = chat.last.get(sender.playerId);
     if (prev !== undefined && now - prev < CHAT_COOLDOWN_MS) return fail(ERR.RATE);
     chat.last.set(sender.playerId, now);
-    const message = { seq: ++chat.seq, playerId: sender.playerId, name: sender.name, at: now, text };
+    const message = {
+      seq: ++chat.seq,
+      playerId: sender.playerId,
+      name: sender.name,
+      at: now,
+      text,
+      ...(spectator ? { spectator: true } : {}),
+    };
     chat.messages.push(message);
     if (chat.messages.length > CHAT_HISTORY_LIMIT) chat.messages.shift();
     const frame = { t: 'm.chat', matchId: chat.id, message };
     const encoded = encode(frame);
     for (const peer of this.memberSessions(room)) {
-      if (room.seatOf(peer.playerId)) sendSession(peer, frame, encoded);
+      sendSession(peer, frame, encoded);
     }
     return OK;
   }

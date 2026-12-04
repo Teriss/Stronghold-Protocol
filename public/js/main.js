@@ -262,7 +262,8 @@ const CLOSE_REASON = {
 
 function receiveChat(msg, messages, live = false) {
   const s = store.get();
-  if (typeof msg.matchId !== 'string' || !s.room?.seats?.some((seat) => seat?.playerId === s.me.playerId)) return;
+  const inRoom = s.room?.seats?.some((seat) => seat?.playerId === s.me.playerId) || isSpectating(s.room, s.me.playerId);
+  if (typeof msg.matchId !== 'string' || !inRoom) return;
   if (s.room.inMatch && s.room.chatId !== msg.matchId) return;
   if (!s.room.inMatch && !s.match.result) return;
   const previous = s.chat?.id === msg.matchId ? s.chat.messages : [];

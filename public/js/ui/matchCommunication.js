@@ -5,14 +5,17 @@ import { EmoteWheel } from './emotes.js';
 import { actions } from './gameActions.js';
 import { t } from '../../../shared/i18n.js';
 import { net } from '../net.js';
-import { useStore } from '../store.js';
+import { isSpectating, useStore } from '../store.js';
 
+const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
-export function MatchCommunication({ ended }) {
+export function MatchCommunication({ ended, spectator: spectatorProp = undefined }) {
   const chat = useStore((s) => s.chat);
   const myId = useStore((s) => s.me.playerId);
   const online = useStore((s) => s.connection.status === 'online');
+  const isSpectator = useStore((s) => isSpectating(s.room, s.me.playerId));
+  const spectator = spectatorProp ?? isSpectator;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('emotes');
   const [draft, setDraft] = useState('');
@@ -25,7 +28,8 @@ export function MatchCommunication({ ended }) {
   const pending = useRef(false);
   const messages = chat?.messages || [];
   const last = messages.at(-1)?.seq || 0;
-  const showChat = ended || tab === 'chat';
+  const chatOnly = ended || spectator;
+  const showChat = chatOnly || tab === 'chat';
 
   useEffect(() => {
     if (!open || !showChat) return;
@@ -59,8 +63,8 @@ export function MatchCommunication({ ended }) {
       setStick(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
     }}>
       ${messages.length === 0 ? html`<li class="match-chat__empty">${t('暂无消息')}</li>` : null}
-      ${messages.map((line) => html`<li key=${line.seq} class="match-chat__line">
-        <div class="match-chat__meta"><b>${line.name}</b><time>${timeFormat.format(line.at)}</time></div>
+      ${messages.map((line) => html`<li key=${line.seq} class=${cx('match-chat__line', line.spectator && 'is-spectator')}>
+        <div class="match-chat__meta"><b>${line.name}</b>${line.spectator ? html`<span class="match-chat__badge">${t('观众')}</span>` : null}<time>${timeFormat.format(line.at)}</time></div>
         <div dir="auto">${line.text}</div>
       </li>`)}
     </ol>
@@ -79,6 +83,6 @@ export function MatchCommunication({ ended }) {
     </form>`}
     ${error ? html`<div class="match-chat__error" role="status">${error}</div>` : null}
   </section>`;
-  return html`<${EmoteWheel} open=${open} onToggle=${setOpen} onSend=${actions.emote} disabled=${!online}
-    chat=${panel} chatOpen=${showChat} onTab=${setTab} chatOnly=${ended} unread=${unread} />`;
+  return html`<${EmoteWheel} open=${open} onToggle=${setOpen} onSend=${spectator ? null : actions.emote} disabled=${!online}
+    chat=${panel} chatOpen=${showChat} onTab=${setTab} chatOnly=${chatOnly} label=${spectator ? t('聊天') : t('交流')} unread=${unread} />`;
 }

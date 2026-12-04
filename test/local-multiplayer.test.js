@@ -20,7 +20,7 @@ import { createRng } from '../server/sim/rng.js';
 import { buildBattleSpec, compactResult, createBattleFromSpec } from '../server/sim/spec.js';
 import { chatText } from '../shared/chat.js';
 import { validateC2S } from '../shared/protocol.js';
-import { PHASE } from '../shared/constants.js';
+import { EMOTES, PHASE } from '../shared/constants.js';
 import { normalizeSp } from '../public/js/ui/gameLogic/draft.js';
 import { makeMatch } from './match/harness.js';
 
@@ -86,15 +86,23 @@ test('room capacity and private chat on real WebSocket connections', { timeout: 
   assert.equal(match.order.length, 8);
   assert.equal(match.gd.teamScale, 2);
   assert.equal((await outside.request('g.chat', { matchId: outsideRoom.chatId, text: 'other room' })).t, 'ok');
-  assert.equal((await spectator.request('g.chat', { matchId: active.chatId, text: 'watcher' })).code, 'SPECTATOR');
+  assert.equal((await spectator.request('g.emote', { id: EMOTES[0] })).code, 'SPECTATOR');
+  assert.equal((await spectator.request('g.chat', { matchId: active.chatId, text: '  watcher 弹幕  ' })).t, 'ok');
+  const specLine = await host.find((f) => f.t === 'm.chat' && f.message?.playerId === spectator.welcome.playerId);
+  assert.equal(specLine.message.text, 'watcher 弹幕');
+  assert.equal(specLine.message.name, 'Spectator');
+  assert.equal(specLine.message.spectator, true);
+  assert.equal((await spectator.request('g.chat', { matchId: active.chatId, text: 'spec too soon' })).code, 'RATE');
   assert.equal((await player.request('g.chat', { matchId: outsideRoom.chatId, text: 'wrong match' })).code, 'WRONG_PHASE');
   assert.equal((await player.request('g.chat', { matchId: active.chatId, text: '  局域网 <b> P8  ' })).t, 'ok');
-  const line = await host.find((f) => f.t === 'm.chat');
+  const line = await host.find((f) => f.t === 'm.chat' && f.message?.playerId === player.welcome.playerId);
   assert.equal(line.message.text, '局域网 <b> P8');
   assert.equal(line.message.name, 'P8');
   assert.equal(line.message.playerId, player.welcome.playerId);
+  assert.equal(line.message.spectator, undefined);
   assert.equal((await player.request('g.chat', { matchId: active.chatId, text: 'too soon' })).code, 'RATE');
-  assert.equal(spectator.frames.some((f) => f.t.startsWith('m.chat')), false);
+  const specGotPlayer = await spectator.find((f) => f.t === 'm.chat' && f.message?.playerId === player.welcome.playerId);
+  assert.deepEqual(specGotPlayer.message, line.message);
   assert.equal(outside.frames.some((f) => f.matchId === active.chatId), false);
 
   player.ws.close();
@@ -102,7 +110,19 @@ test('room capacity and private chat on real WebSocket connections', { timeout: 
   const resumed = await client(t, server, 'P8', player.welcome.token);
   assert.equal(resumed.welcome.resumed, true);
   const history = await resumed.find((f) => f.t === 'm.chat.history');
-  assert.deepEqual(history.messages, [line.message]);
+  assert.deepEqual(history.messages, [specLine.message, line.message]);
+
+  spectator.ws.close();
+  await once(spectator.ws, 'close');
+  const resumedSpec = await client(t, server, 'Spectator', spectator.welcome.token);
+  assert.equal(resumedSpec.welcome.resumed, true);
+  const specHistory = await resumedSpec.find((f) => f.t === 'm.chat.history');
+  assert.deepEqual(specHistory.messages, [specLine.message, line.message]);
+
+  const lateSpec = await client(t, server, 'LateSpec');
+  assert.equal((await lateSpec.request('room.spectate', { code })).t, 'ok');
+  const lateHistory = await lateSpec.find((f) => f.t === 'm.chat.history');
+  assert.deepEqual(lateHistory.messages, [specLine.message, line.message]);
 
   match.guard(() => { match.round = 3; match.enterSpDraft(); });
   assert.equal(match.sp.family, 'bounty');
