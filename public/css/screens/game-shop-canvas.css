@@ -15,6 +15,15 @@
   pointer-events: none;
   animation: shop-up var(--t-slow) var(--ease-out);
 }
+.split-pane > .shop-webgl.shop-webgl--game {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: .04rem;
+  z-index: 6;
+  pointer-events: none;
+  animation: shop-up var(--t-slow) var(--ease-out);
+}
 
 .shop-webgl--game .shop-webgl__stage {
   position: relative;
@@ -51,6 +60,11 @@
   outline-offset: -2px;
 }
 
+.shop-webgl--game .shop-webgl__hit--freeze:focus-visible,
+.shop-webgl--game .shop-webgl__hit--refresh:focus-visible {
+  border-radius: 999px;
+}
+
 /* A blocked control must look blocked (the old bar dims disabled buttons; the canvas cannot): the hotspot stays a
    native button (a real `disabled` would swallow the title tooltip and the click that reports the reason), so the
    blocked state is aria-disabled. */
@@ -65,6 +79,9 @@
    Update: The 70% is folded into the stage's one scale in public/js/ui/shop/host.js
    and handled by canvasShopScale (by setting partial = true when calling). */
 .gm.is-deploy-partial .gm__hud > .shop-webgl.shop-webgl--game {
+  animation: none;
+}
+.gm.is-deploy-partial .split-pane > .shop-webgl.shop-webgl--game {
   animation: none;
 }
 

@@ -87,6 +87,7 @@ export const ICONS = {
   // 大厅背景与音乐 (ui/lobbyMedia.js): a framed picture (ridges and a sun) and a beamed pair of notes
   image: { d: 'M3 4h18v16H3zM5 6v9.6l4-4.6 3.5 4 2.5-3 4 4.4V6zM16 7.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z', eo: true },
   music: { d: 'M18 3h2v13h-2zM8 5.4h2V18H8zM8 5.4 20 3v3L8 8.4zM14 16a3 3 0 1 1 6 0 3 3 0 1 1-6 0zM4 18a3 3 0 1 1 6 0 3 3 0 1 1-6 0z' },
+  send: { d: 'M2.01 21 23 12 2.01 3 2 10l15 2-15 2z' },
 };
 
 /**
@@ -723,24 +724,26 @@ export function placeTooltip(r, b, { placement = 'top', vw, vh, m = 8, bounds = 
  */
 const TOUCH_TIP_MS = 450;
 
-export function Tooltip({ text, aside = null, placement = 'top', delay = 120, block = false, tap = false, id, class: cls, tipClass = null,
+export function Tooltip({ text, aside = null, placement = 'top', delay = 120, block = false, tap = false, disabled = false, id, class: cls, tipClass = null,
   anchor = null, within = null, avoid = null, children }) {
   const ref = useRef(null);
   const idRef = useRef(0);
   const timer = useRef(null);
   const textRef = useRef(text);
   const asideRef = useRef(aside);
+  const disabledRef = useRef(!!disabled);
   const pressed = useRef(false); // pointer pressed inside: the focus that follows is not a keyboard focus
   textRef.current = text;
   asideRef.current = aside;
+  disabledRef.current = !!disabled;
   if (!idRef.current) idRef.current = ++tipSeq;
   const show = (wait = delay) => {
     clearTimeout(timer.current);
-    if (textRef.current == null || textRef.current === '') return;
+    if (disabledRef.current || textRef.current == null || textRef.current === '') return;
     timer.current = setTimeout(() => {
       const el = ref.current;
       const content = textRef.current; // the text of the render current when the delay ends (a click may change it)
-      if (!el || !el.isConnected || content == null || content === '') return;
+      if (disabledRef.current || !el || !el.isConnected || content == null || content === '') return;
       const at = (anchor && el.querySelector(anchor)) || el;
       const box = within ? el.closest(within) : null;
       let keepOff;
@@ -797,6 +800,7 @@ export function Tooltip({ text, aside = null, placement = 'top', delay = 120, bl
     }
   };
   useEffect(() => () => { clearTimeout(longTimer.current); hide(); }, []);
+  useEffect(() => { if (disabled) hide(); }, [disabled]);
   // Keep the visible tooltip's content fresh when `text` changes (and hide it when text goes away).
   useEffect(() => {
     if (tipState?.id !== idRef.current) return;

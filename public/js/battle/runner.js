@@ -286,6 +286,15 @@ export function createBattleRunner(deps) {
     parked = { host, cs };
   }
   let cur = null;              // entry on screen
+  /** Extra fieldIds currently displayed in split-screen panes (stepped and emitted alongside `cur`). */
+  const extraFields = new Set();
+  const isShown = (e) => !!e && (e === cur || (typeof e.fieldId === 'string' && extraFields.has(e.fieldId)));
+  const entryByField = (fieldId) => {
+    if (fieldId == null) return cur;
+    if (cur && cur.fieldId === fieldId) return cur;
+    for (const e of entries.values()) if (e.fieldId === fieldId) return e;
+    return null;
+  };
   let simP = null;
   /** the content set simP was loaded for (null: the original content) */
   let simCs = null;
@@ -362,10 +371,13 @@ export function createBattleRunner(deps) {
       for (const [pid, m] of Object.entries(e.live)) out[pid] = { ...(out[pid] || {}), ...m };
     }
     // Temporary totals use this battle's permanent base, never a newer converted settlement view.
-    if (!loading && cur) {
-      for (const [pid, own] of Object.entries(cur.tempLive || {})) {
-        for (const id of Object.keys(own)) {
-          (out[pid] ||= {})[id] = Number(cur.battle.getPlayer(pid)?.bonds?.[id]?.layers) || 0;
+    if (!loading) {
+      for (const e of entries.values()) {
+        if (!isShown(e) || !e.battle) continue;
+        for (const [pid, own] of Object.entries(e.tempLive || {})) {
+          for (const id of Object.keys(own)) {
+            (out[pid] ||= {})[id] = Number(e.battle.getPlayer(pid)?.bonds?.[id]?.layers) || 0;
+          }
         }
       }
     }
@@ -373,8 +385,13 @@ export function createBattleRunner(deps) {
   }
 
   function tempLayerMap() {
-    if (loading || !cur || !cur.tempLive) return {};
-    return Object.fromEntries(Object.entries(cur.tempLive).map(([pid, layers]) => [pid, { ...layers }]));
+    if (loading) return {};
+    const out = {};
+    for (const e of entries.values()) {
+      if (!isShown(e) || !e.tempLive) continue;
+      for (const [pid, layers] of Object.entries(e.tempLive)) out[pid] = { ...(out[pid] || {}), ...layers };
+    }
+    return out;
   }
 
   /**
@@ -530,7 +547,7 @@ export function createBattleRunner(deps) {
 
   function emitFrame(e, catchingUp) {
     // the hidden-tab backlog overflowed: the view starts again from the field meta (UnitInfo carries every unit's form)
-    if (e.stale) { show(e); return; }
+    if (e.stale) { if (e === cur) show(e); else emitField(e); return; }
     const gt = Number(e.battle.time) || 0;
     // the hidden-tab backlog first, batched by the game time each tuple was drained at (a tuple put there by hand: now)
     const held = e.held;
@@ -556,7 +573,7 @@ export function createBattleRunner(deps) {
    */
   function hold(e) {
     const batches = drainSlices(e, Number(e.battle.time) || 0);
-    if (e !== cur || e.stale) return;
+    if (!isShown(e) || e.stale) return;
     for (const s of batches) for (const x of s.ev) if (keepsState(x)) { e.held.push(x); heldAt.set(x, s.gt); }
     if (e.held.length > HELD_MAX) {
       e.held = compactHeld(e.held);
@@ -569,8 +586,9 @@ export function createBattleRunner(deps) {
    * delivers its backlog and last snapshot now — else the view kept the pre-hide state for the rest of the phase.
    */
   function flushHidden() {
-    const e = cur;
-    if (e && e.battle.finished && (e.held.length || e.stale)) emitFrame(e, false);
+    for (const e of entries.values()) {
+      if (isShown(e) && e.battle.finished && (e.held.length || e.stale)) emitFrame(e, false);
+    }
   }
 
   function progress(e, force = false) {
@@ -724,7 +742,7 @@ export function createBattleRunner(deps) {
     const finishStep = (dt) => {
       if (e.failed || entries.get(e.battleId) !== e) return;
       if (dt > stats.maxFrameMs) stats.maxFrameMs = dt;
-      if (render && e === cur) emitFrame(e, catchingUp);
+      if (render && isShown(e)) emitFrame(e, catchingUp);
       else hold(e);
       noteLeaks(e);
       progress(e);
@@ -762,13 +780,13 @@ export function createBattleRunner(deps) {
     publishState(); schedule();
   }
 
-  function running(e) { return !e.failed && !e.battle.finished && (e === cur || (e.authoritative && !e.resultSent)); }
+  function running(e) { return !e.failed && !e.battle.finished && (isShown(e) || (e.authoritative && !e.resultSent)); }
 
   function frame() {
     rafH = null;
     stats.frames++;
     const t = clock();
-    for (const e of [...entries.values()]) if (running(e)) advance(e, t, e === cur);
+    for (const e of [...entries.values()]) if (running(e)) advance(e, t, isShown(e));
     flushLeaks();
     schedule();
   }
@@ -789,15 +807,10 @@ export function createBattleRunner(deps) {
     else if (!needPump && ivH != null) { clearIv(ivH); ivH = null; }
   }
 
-  /** Put an entry on screen: field meta into the store (the game screen enters it), then its current frame. */
-  function show(e) {
-    cur = e;
-    e.held = [];
-    e.slices = [];
-    e.stale = false;
+  function buildFieldMeta(e) {
     let meta;
     try { meta = e.battle.fieldMeta(); } catch { meta = { units: [] }; }
-    const field = {
+    return {
       t: 'm.field', ...meta, fieldId: e.fieldId, kind: e.kind, rect: meta.rect ?? e.spec.rect, stageId: meta.stageId ?? e.spec.stageId,
       live: !e.done, battleId: e.battleId, players: e.members.slice(), local: true, speed: e.speed,
       // the watched player's effects column (user playtest #2; undefined for 联防 / boss pairs and server-run fields)
@@ -805,6 +818,27 @@ export function createBattleRunner(deps) {
       // which half each player holds (联防: the first helper takes the right half; boss pairs: L / R)
       sides: Object.fromEntries((e.spec.players || []).filter((p) => p && p.playerId).map((p) => [p.playerId, p.side === 'R' || Number(p.colOffset) >= 8 ? 'R' : 'L'])),
     };
+  }
+
+  /** Emit a split-screen entry's field meta and current snapshot without changing `cur` or `store.match.field`. */
+  function emitField(e) {
+    e.held = [];
+    e.slices = [];
+    e.stale = false;
+    const field = buildFieldMeta(e);
+    emit('field', field);
+    try { e.battle.drainEvents(); } catch { /* the view starts from the meta + this frame */ }
+    emit('snap', frameOf(e));
+    schedule();
+  }
+
+  /** Put an entry on screen: field meta into the store (the game screen enters it), then its current frame. */
+  function show(e) {
+    cur = e;
+    e.held = [];
+    e.slices = [];
+    e.stale = false;
+    const field = buildFieldMeta(e);
     emit('field', field);
     try { store.patch('match', { field }); } catch { /* ignore */ }
     publishState();
@@ -813,11 +847,24 @@ export function createBattleRunner(deps) {
     schedule();
   }
 
+  function setExtraFields(fieldIds) {
+    const next = new Set(Array.isArray(fieldIds) ? fieldIds.filter((x) => typeof x === 'string' && x) : []);
+    const added = [...next].filter((id) => !extraFields.has(id));
+    extraFields.clear();
+    for (const id of next) extraFields.add(id);
+    for (const id of added) {
+      const e = entryByField(id);
+      if (e && e.battle && !e.failed && e !== cur) emitField(e);
+    }
+    schedule();
+  }
+
   function evict() {
-    if (entries.size <= MAX_ENTRIES) return;
+    const cap = extraFields.size ? Math.max(MAX_ENTRIES, MAX_SEATS) : MAX_ENTRIES;
+    if (entries.size <= cap) return;
     for (const [id, e] of entries) {
-      if (entries.size <= MAX_ENTRIES) break;
-      if (e === cur || (e.authoritative && !e.resultSent) || e.own || e.delivery === 'pending' || e.delivery === 'undelivered') continue;
+      if (entries.size <= cap) break;
+      if (isShown(e) || (e.authoritative && !e.resultSent) || e.own || e.delivery === 'pending' || e.delivery === 'undelivered') continue;
       rememberCombat(e);
       e.host?.stop();
       entries.delete(id);
@@ -829,11 +876,15 @@ export function createBattleRunner(deps) {
   async function onStart(msg) {
     if (!msg || typeof msg !== 'object' || !msg.spec || typeof msg.battleId !== 'string') return;
     const speed = Number(msg.speed) > 0 ? Number(msg.speed) : 2;
-    const seq = ++startSeq;
+    const split = msg.split === true;
+    const seq = split ? startSeq : ++startSeq;
     const prep = pending.get(msg.battleId);
     const existing = entries.get(msg.battleId) || prep;
     if (existing) {
-      existing.seq = seq;
+      if (!split) {
+        existing.seq = seq;
+        existing.split = false;
+      }
       const was = existing.authoritative;
       existing.authoritative = !!msg.authoritative && !existing.failed && !existing.resultSent && csAccepted(existing.spec.cs, { loading: !existing.battle });
       existing.watch = !!msg.watch;
@@ -850,19 +901,27 @@ export function createBattleRunner(deps) {
       }
       if (prep) {
         // being prepared: the view asked for again, shown when ready (one Battle per battleId)
-        loading = prep;
-        publishState();
+        if (!split) {
+          loading = prep;
+          publishState();
+        }
         return prep.ready;
       }
-      loading = null;
+      if (!split) loading = null;
       // a resend of what is already on screen (reconnect / resync) only updates the state; switching back shows it
       if (existing.failed) return;
+      if (split) {
+        if (cur !== existing && extraFields.has(existing.fieldId)) emitField(existing);
+        else schedule();
+        return;
+      }
       if (cur !== existing) show(existing);
       else { publishState(); schedule(); }
       return;
     }
     const e = {
       battleId: msg.battleId, fieldId: msg.fieldId || msg.spec.fieldId, kind: msg.kind || msg.spec.kind, spec: msg.spec,
+      split,
       // built by prepare(); `seq` = its latest b.start, `elapsed` = the field clock to start from, `endReason` = the first
       // forced / timeout b.end (applied once the Battle exists), `ready` = the preparation (a promise)
       sim: null, battle: null, meter: null, seq, elapsed: Number(msg.elapsed) || 0, endReason: null, ready: null,
@@ -889,8 +948,10 @@ export function createBattleRunner(deps) {
       held: [], stale: false, slices: [],
     };
     pending.set(e.battleId, e);
-    loading = e;
-    publishState();
+    if (!split) {
+      loading = e;
+      publishState();
+    }
     e.ready = prepare(e);
     return e.ready;
   }
@@ -902,7 +963,8 @@ export function createBattleRunner(deps) {
    * authority (it must finish and report) or the server already ended it (switching back shows the end).
    */
   async function prepare(e) {
-    const wanted = () => pending.get(e.battleId) === e && (e.seq === startSeq || e.authoritative || !!e.endReason);
+    const isWantedSplit = () => typeof e.fieldId === 'string' && extraFields.has(e.fieldId);
+    const wanted = () => pending.get(e.battleId) === e && (e.split ? isWantedSplit() : (e.seq === startSeq || e.authoritative || !!e.endReason));
     try {
       let sim;
       try { sim = await ensureSim(e.spec.cs); } catch (err) {
@@ -929,7 +991,7 @@ export function createBattleRunner(deps) {
             await e.host.load(sim.cs, sim.content);
             if (!wanted()) return;
           }
-          await e.host.start(e.spec);
+          await e.host.start(e.spec, { metrics: metricsEnabled() });
         } else { e.host.sim = sim; e.host.start(e.spec, { logger }); }
         battle = e.host.battle;
       } catch (err) {
@@ -942,15 +1004,22 @@ export function createBattleRunner(deps) {
       e.sim = sim;
       e.battle = battle;
       e.meter = e.host.meter;
-      // The Worker page holds wire state only (time, ids): no `damaged` hook and no `heal`, so trackCombat cannot
-      // run there. An in-page Battle gets the meter only when 作战统计 is on (default off; a test may pin it).
-      if (metricsEnabled() && !e.host.remote) e.combatMetrics = trackCombat(battle);
+      if (metricsEnabled()) {
+        if (e.host.remote) {
+          const fallback = { seconds: 0, owners: (e.spec?.players || []).map((p) => p.playerId), rows: [] };
+          const readRemote = () => e.host?.combatMetrics?.() || fallback;
+          readRemote.stop = () => { e.host?.stopCombatMetrics?.(); };
+          e.combatMetrics = readRemote;
+        } else {
+          e.combatMetrics = trackCombat(battle);
+        }
+      }
       e.t0 = clock() - (e.elapsed / e.speed) * 1000;
       if (lastPool) await e.host.syncPool(lastPool.hp, lastPool.acked ? lastPool.acked[e.fieldId] : undefined);
       if (e.endReason) await endBattle(e);
       // silent catch-up to the field's clock before it is shown (a reconnect / observing a running field) — for the view
       // asked for; a superseded authority catches up in the background (advance)
-      while (!battle.finished && e.seq === startSeq && targetTick(e, clock()) - battle.tickCount > ticksPerFrameCap(e.speed)) {
+      while (!battle.finished && (e.split ? isWantedSplit() : e.seq === startSeq) && targetTick(e, clock()) - battle.tickCount > ticksPerFrameCap(e.speed)) {
         applySurrenders(e);
         const n = Math.min(PREPARE_SLICE, targetTick(e, clock()) - battle.tickCount);
         await stepEntry(e, n);
@@ -966,7 +1035,8 @@ export function createBattleRunner(deps) {
       evict();
       noteLeaks(e);
       leaksDirty = true; // its leak count / bond layers join the published state
-      if (e.seq === startSeq) { loading = null; show(e); }
+      if (!e.split && e.seq === startSeq) { loading = null; show(e); }
+      else if (e.split && isWantedSplit()) { emitField(e); }
       if (battle.finished) finished(e);
       flushLeaks();
       schedule();
@@ -1043,13 +1113,13 @@ export function createBattleRunner(deps) {
     if (e.host.remote) return e.host.forceEnd(e.endReason).then(() => {
       if (e.failed || (!entries.has(e.battleId) && !pending.has(e.battleId))) return;
       e.meter = e.host.meter;
-      if (e === cur) emitFrame(e, false);
+      if (isShown(e)) emitFrame(e, false);
       finished(e); flushLeaks(); schedule();
     }, err => failWorker(e, err));
     if (!e.battle.finished) {
       try { e.host.forceEnd(e.endReason); } catch { /* ignore */ }
     }
-    if (e === cur) emitFrame(e, false);
+    if (isShown(e)) emitFrame(e, false);
     finished(e);
     flushLeaks();
     schedule();
@@ -1276,7 +1346,7 @@ export function createBattleRunner(deps) {
      * @param {number} unitId @param {string|null} [fieldId]
      */
     unitStats(unitId, fieldId = null) {
-      const e = cur;
+      const e = entryByField(fieldId);
       if (!e || !Number.isInteger(unitId) || (fieldId != null && e.fieldId !== fieldId)) return null;
       try { return e.host.unitStats(unitId); } catch { return null; }
     },
@@ -1286,7 +1356,7 @@ export function createBattleRunner(deps) {
      * @param {number} uid @param {string} ownerId @param {string|null} [fieldId]
      */
     unitIdOf(uid, ownerId, fieldId = null) {
-      const e = cur;
+      const e = entryByField(fieldId);
       if (!e || !Number.isInteger(uid) || (fieldId != null && e.fieldId !== fieldId)) return null;
       const list = Array.isArray(e.battle.allyUnits) ? e.battle.allyUnits : [];
       const u = list.find((x) => x && x.uid === uid && x.ownerId === ownerId);
@@ -1300,12 +1370,18 @@ export function createBattleRunner(deps) {
      * @param {string} ownerId @param {string|null} [fieldId]
      */
     ownerOps(ownerId, fieldId = null) {
-      const e = cur;
+      const e = entryByField(fieldId);
       if (!e || typeof ownerId !== 'string' || !ownerId || (fieldId != null && e.fieldId !== fieldId)) return [];
       return e.host.ownerOps(ownerId);
     },
-    /** Re-show the current battle (the game screen remounted). */
-    reshow() { if (cur) show(cur); },
+    /** Re-show the current battle (or a specific split fieldId). */
+    reshow(fieldId = null) {
+      if (fieldId == null) { if (cur) show(cur); return; }
+      const e = entryByField(fieldId);
+      if (e && e.battle && !e.failed) { if (e === cur) show(e); else emitField(e); }
+    },
+    setExtraFields,
+    isFieldDone(fieldId) { return !!entryByField(fieldId)?.done; },
     /** Test / debug hooks. */
     _entries: entries,
     _frame: frame,

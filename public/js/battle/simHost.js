@@ -123,19 +123,21 @@ export class WorkerSimHost {
     this.meter = packet.meter;
     return packet;
   }
-  async start(spec) {
+  async start(spec, opts = {}) {
     this.spec = spec;
     // A reused worker still has the previous battle's events and stat RPCs. Drop them after `start` returns so a
     // step that was already in flight cannot append onto the new battle, and ignore stat replies from the old one.
     this.statsGeneration = (this.statsGeneration || 0) + 1;
     this.statsPending.clear();
-    const packet = await this.rpc('start', [spec]);
+    const packet = await this.rpc('start', [spec, { metrics: !!opts?.metrics }]);
     this.events.length = 0;
     this.statsCache.clear();
     this.accept(packet);
     return this;
   }
   async step(n, opts) { return this.accept(await this.rpc('step', [n, opts])); }
+  combatMetrics() { return this.packet?.combatMetrics || null; }
+  stopCombatMetrics() { return this.rpc('stopMetrics', []).catch(() => {}); }
   tempLayersSnapshot() {
     if (this.stopped) return {};
     return Object.fromEntries(Object.entries(this.packet?.tempLayersSnapshot || {}).map(([pid, own]) => [pid, { ...own }]));

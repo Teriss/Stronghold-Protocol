@@ -547,6 +547,8 @@ export class Match {
     this.runner = null;
     /** playerId → fieldId */
     this.watchers = new Map();
+    /** playerId → Set<fieldId> for split-screen multi-field watching */
+    this.splitWatchers = new Map();
     /**
      * Watch preference (community report of 2026-10-06, item 56; the idea of PR #189): viewer playerId → the player it
      * last chose to watch with a manual g.watch. Every phase reset starts an eliminated human or a spectator seat on that

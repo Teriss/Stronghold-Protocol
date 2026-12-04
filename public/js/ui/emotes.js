@@ -381,7 +381,7 @@ export function EmoteBubble({ id, class: cls, ttl, at }) {
  *   cooldownMs?: number, chat?: any, chatOpen?: boolean, onTab?: ((tab: string) => void)|null,
  *   chatOnly?: boolean, label?: string|null, unread?: number }} props
  */
-export function EmoteWheel({ onSend = null, open, onToggle, disabled = false, cooldownMs = EMOTE_COOLDOWN_MS, chat = null, chatOpen = false, onTab = null, chatOnly = false, label = null, unread = 0 }) {
+export function EmoteWheel({ onSend = null, open, onToggle, disabled = false, cooldownMs = EMOTE_COOLDOWN_MS, chat = null, chatOpen = false, onTab = null, chatOnly = false, iconOnly = false, label = null, unread = 0 }) {
   useData('local', 'assets');
   useEffect(() => { ensureEmoteCss(); }, []);
   const themes = allEmoteThemes();
@@ -481,17 +481,23 @@ export function EmoteWheel({ onSend = null, open, onToggle, disabled = false, co
   const safePage = clampPage(page, themes);
   const theme = themes[safePage];
   const emoteDisabled = !chatOnly && (disabled || cooling);
-  const btnSprite = emoteUiSprite(emoteDisabled ? 'emoji_btn_disable' : 'emoji_btn');
+  const btnSprite = iconOnly ? null : emoteUiSprite(emoteDisabled ? 'emoji_btn_disable' : 'emoji_btn');
   const panelBg = emoteUiSprite('emoji_bkg');
   const cellBg = emoteUiSprite('emoji_cell_bkg');
   const panelStyle = [panelBg && `--ewheel-bg:url("${panelBg}")`, cellBg && `--ewheel-cell:url("${cellBg}")`].filter(Boolean).join(';');
   const btnLabel = label || t('交流');
   return html`<div class="ewheel">
-    <button type="button" class=${cx('ewheel__btn', btnSprite && 'has-sprite', open && 'is-on', !chatOnly && cooling && 'is-cooling')}
-      style=${btnSprite ? `--ewheel-btn:url("${btnSprite}")` : ''} onClick=${() => onToggle(!open)}
-      aria-expanded=${open ? 'true' : 'false'} aria-haspopup="dialog" disabled=${!chat && (disabled || cooling)}>
-      ${btnSprite ? null : html`<${GIcon} name="emote" />`}<span class="ewheel__label">${btnLabel}</span>
-    </button>
+    ${iconOnly
+      ? html`<button type="button" class=${cx('gm__gear', 'ewheel__iconbtn', open && 'is-on', cooling && 'is-cooling')}
+          onClick=${() => onToggle(!open)} aria-expanded=${open ? 'true' : 'false'} aria-haspopup="dialog"
+          aria-label=${t('表情')} title=${t('表情')} disabled=${emoteDisabled} data-testid="emote-toggle">
+          <${GIcon} name="emote" />
+        </button>`
+      : html`<button type="button" class=${cx('ewheel__btn', btnSprite && 'has-sprite', open && 'is-on', !chatOnly && cooling && 'is-cooling')}
+          style=${btnSprite ? `--ewheel-btn:url("${btnSprite}")` : ''} onClick=${() => onToggle(!open)}
+          aria-expanded=${open ? 'true' : 'false'} aria-haspopup="dialog" disabled=${!chat && (disabled || cooling)}>
+          ${btnSprite ? null : html`<${GIcon} name="emote" />`}<span class="ewheel__label">${btnLabel}</span>
+        </button>`}
     ${unread ? html`<span class="ewheel__unread" aria-label=${t('未读消息') + ' ' + unread}>${unread}</span>` : null}
     ${open ? html`<div class=${cx('ewheel__panel', chatOpen && 'has-chat', panelBg && !chatOpen && 'has-sprite', cellBg && 'has-cell')} style=${panelStyle} role="dialog" aria-label=${t('交流')}>
       ${chat && !chatOnly ? html`<div class="ewheel__tabs" role="group" aria-label=${t('交流')}>

@@ -503,9 +503,68 @@ export function PauseButton({ paused, busy = false, onToggle }) {
  *     `left` (a leaker in 联防): its enemies still standing — the capsule's ×N tag
  *   held: the HUD waits hidden under 协议启动！ — a phase change's capsule scene waits for it (useCapsuleFx)
  */
+/**
+ * Top-right controls shared by the global TopBar and split-screen own-pane header:
+ * optional info/enemy check buttons, countdown / team-ready wait, surrender, solo pause, overtime warning, ready toggle.
+ */
+export function TopRightControls({
+  pub, priv, total, onReady, readyBusy, readyCount, playerCount,
+  config = null, frozenAt = null, pause = null, surrender = null, spectator = false,
+  drawer = null, pen = false, penAvail = false, onDrawer = null, onPen = null, includeChecks = false,
+}) {
+  const phase = pub?.phase;
+  const boss = isBossPhase(phase);
+  const showReady = phase === PHASE.PREP && !spectator && priv?.alive !== false;
+  const waitForTeam = phase === PHASE.PREP && pub?.prepUnlimited === true;
+  const otLive = boss && Number(pub?.overtimeAt) > 0;
+  useTicker(otLive && frozenAt == null ? 250 : 0);
+  const now = Number.isFinite(frozenAt) ? frozenAt : serverNow();
+  const ot = otLive ? overtimeState(pub, now, { perSec: overtimeDrainPerSec(config) }) : null;
+  const frozenSecs = Number.isFinite(frozenAt) ? remainAt(pub?.deadline, frozenAt) : null;
+  const settings = useSettings();
+  const pack = usePrefabPack(data.get('local')?.groups, settings?.uiTheme);
+  const pf = packHud(pack);
+  const pfRemain = pf.countdown ? (frozenSecs != null ? frozenSecs : secondsLeft(pub?.deadline)) : null;
+  const pfClock = !waitForTeam && pf.countdown && (pfRemain != null || (phase === PHASE.PREP && (playerCount ?? 1) <= 1));
+  const corner = useMemo(() => (pf.countdown && pf.ready ? cornerOffset(pack) : null), [pack, pf.countdown, pf.ready]);
+  useTicker(pf.countdown && frozenSecs == null && pfRemain != null ? 1000 : 0);
+  const btn = includeChecks ? checkButtons({ pen, penAvail, infoOpen: !!drawer }) : null;
+  const onLeft = () => (pen ? onPen?.(false) : onDrawer?.('info'));
+  const onRight = () => (pen ? onPen?.(false) : penAvail ? onPen?.(true) : null);
+  return html`<div class="gtop__right">
+    ${includeChecks && btn ? html`<div class="gtop__split-checks">
+      <${Tooltip} text=${btn.left.tip} placement="bottom">
+        <${CheckBtn} sprite=${btn.left.sprite} cls=${cx('gtop__iconbtn', btn.left.back && 'is-back')} label=${btn.left.label}
+          chev=${btn.left.back ? '◀◀' : null} on=${!!drawer && !pen} onClick=${onLeft} testid="check-player" />
+      <//>
+      <${Tooltip} text=${btn.right.tip} placement="bottom">
+        <${CheckBtn} sprite=${btn.right.sprite} cls=${cx('enemybtn', btn.right.grey && 'is-grey')} label=${btn.right.label}
+          chev=${btn.right.grey ? null : '▶▶'} disabled=${btn.right.grey && !pen} onClick=${onRight} testid="check-enemy" />
+      <//>
+    </div>` : null}
+    ${pub?.endless ? html`<span class="gtop__endless">${t('无尽第 {n} 轮', { n: pub.endless.cycle })}</span>` : null}
+    <div class=${cx('gtop__clock', pf.countdown && 'gtop__clock--pf')} style=${corner ? { '--pf-rx': corner.x, '--pf-ry': corner.y } : null}>
+      ${waitForTeam ? html`<span class="gtop__team-ready" role="status" data-testid="prep-wait-team">
+          ${t('等待全员就绪')} <b class="num">${readyCount}/${playerCount}</b>
+        </span>` : pf.countdown
+        ? (pfClock ? html`<div class="pfclock" role="timer" aria-label=${pfRemain == null ? t('无倒计时') : t('剩余{remain}秒', { remain: pfRemain })}>
+            <${RegCountdown} pack=${pack} remain=${pfRemain} total=${total ?? null} ready=${showReady && !!priv?.ready} still=${!settings?.themeMotion} />
+          </div>` : null)
+        : frozenSecs != null
+          ? html`<${Countdown} seconds=${frozenSecs} total=${total ?? undefined} size="md" label="PAUSED" />`
+          : html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />`}
+      ${surrender ? html`<${Button} size="sm" data-testid="surrender" onClick=${surrender}>${t('投降')}<//>` : null}
+      ${pause && (pause.show || pause.paused) ? html`<${PauseButton} paused=${!!pause.paused} busy=${pause.busy} onToggle=${pause.onToggle} />` : null}
+      ${corner && pfClock && showReady ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} pack=${pack} corner=${true} />` : null}
+    </div>
+    <${OvertimeWarning} ot=${ot} />
+    ${showReady && !(corner && pfClock) ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${waitForTeam ? null : playerCount} pack=${pf.ready ? pack : null} />` : null}
+  </div>`;
+}
+
 export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onReady, readyBusy, readyCount, playerCount, pen = false, penAvail = false, onPen = () => {},
   config = null, frozenAt = null, pause = null, surrender = null, live = null, spectator = false,
-  spectators = null, myId = null, isHost = false, onRemoveSpectator = null, room = null, held = false }) {
+  spectators = null, myId = null, isHost = false, onRemoveSpectator = null, room = null, held = false, split = null }) {
   const phase = pub?.phase;
   const boss = isBossPhase(phase);
   const lp = boss && Number.isFinite(pub?.teamLp) ? pub.teamLp : Number.isFinite(priv?.lp) ? priv.lp : null;
@@ -513,10 +572,6 @@ export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, 
   const pending = !boss && Number.isFinite(lp) && live && live.pending > 0 ? Math.min(lp, live.pending) : 0;
   const hidden = phase === PHASE.HIDDEN_CORE || (Number.isFinite(pub?.lastRound) && pub.round > pub.lastRound);
   const roundText = hidden ? '??' : pub?.round > 0 ? String(pub.round) : '--';
-  // a spectator seat (no m.private, community report #26) never readies
-  const showReady = phase === PHASE.PREP && !spectator && priv?.alive !== false;
-  const waitForTeam = phase === PHASE.PREP && pub?.prepUnlimited === true;
-  // boss rounds: the overtime warning follows the clock (4 Hz while live; frozen while paused)
   const otLive = boss && Number(pub?.overtimeAt) > 0;
   useTicker(otLive && frozenAt == null ? 250 : 0);
   const now = Number.isFinite(frozenAt) ? frozenAt : serverNow();
@@ -524,39 +579,62 @@ export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, 
   const draining = ot?.state === 'drain';
   const lowLp = (Number.isFinite(lp) && lp - pending <= 5) || draining;
   const cap = Number(config?.lpCapPerRound) > 0 ? Number(config.lpCapPerRound) : 10;
-  const frozenSecs = Number.isFinite(frozenAt) ? remainAt(pub?.deadline, frozenAt) : null;
   const btn = checkButtons({ pen, penAvail, infoOpen: !!drawer });
   const fx = useCapsuleFx(phase, pub?.round, held);
   useEffect(() => { preloadCapsuleArt(); }, []);
-  // 乌萨斯齐心团 / 可露希尔 installed: the pack's own top bar, countdown and ready button (ui/prefab/hud.js) — in 规程, and in
-  // 盟约 too since §37.206 (the owner: the 规程 themes in full on 盟约); prefabPackUrl gives no pack for any other theme
   const settings = useSettings();
   const pack = usePrefabPack(data.get('local')?.groups, settings?.uiTheme);
   const pf = packHud(pack);
-  const pfRemain = pf.countdown ? (frozenSecs != null ? frozenSecs : secondsLeft(pub?.deadline)) : null;
-  // untimed: the solo rest shows the pack's single-player picture (content_single_plain); elsewhere nothing, like the
-  // hand-made countdown (user playtest #4 item 3)
-  const pfClock = !waitForTeam && pf.countdown && (pfRemain != null || (phase === PHASE.PREP && (playerCount ?? 1) <= 1));
-  const corner = useMemo(() => (pf.countdown && pf.ready ? cornerOffset(pack) : null), [pack, pf.countdown, pf.ready]);
-  useTicker(pf.countdown && frozenSecs == null && pfRemain != null ? 1000 : 0);
   const onLeft = () => (pen ? onPen(false) : onDrawer('info'));
   const onRight = () => (pen ? onPen(false) : penAvail ? onPen(true) : null);
-  return html`<header class=${cx('gtop', pen && 'is-pen', pf.band && 'gtop--pf')}>
+  const hideRight = !!(split?.active && split?.hideRight);
+  return html`<header class=${cx('gtop', pen && 'is-pen', pf.band && 'gtop--pf', split?.active && 'is-split')}>
     <div class="gtop__left">
       <${Button} variant="danger" size="lg" square=${true} icon="exit" onClick=${onExit} aria-label=${t('离开')} title=${t('离开 / 暂离')} class="gtop__exit tapx" />
       <div class="gtop__meta">
         <div class="gtop__net">
           <${PingPill} ms=${conn?.ping} online=${conn?.status === 'online'} />
           <${SpectatorPill} spectators=${spectators} myId=${myId} isHost=${isHost} onRemove=${onRemoveSpectator} />
+          ${split?.available ? html`<div class=${cx('splitctrl', split.active && 'is-active', split.suspended && 'is-suspended')} data-testid="split-controls">
+            ${split.active ? html`
+              <span class="splitctrl__count num" title=${t('分屏窗口数：{count}/{max}', { count: split.count, max: split.max })}>${t('分屏')} ${split.count}/${split.max}</span>
+              <button type="button" class="splitctrl__btn" disabled=${split.count >= split.max} onClick=${split.onAdd}
+                aria-label=${t('添加分屏窗口')} title=${split.count >= split.max ? t('已达最大分屏数（总人数上限）') : t('添加分屏窗口')} data-testid="split-add">
+                <${Icon} name="plus" />
+              </button>
+              <button type="button" class="splitctrl__btn is-exit" onClick=${split.onExit}
+                aria-label=${t('退出分屏')} title=${t('退出分屏')} data-testid="split-exit">
+                <${Icon} name="close" />
+              </button>
+            ` : split.suspended ? html`
+              <button type="button" class="splitctrl__entry" disabled=${true}
+                aria-label=${t('联防阶段暂以单屏展示')} title=${t('联防阶段暂以单屏展示，结束后自动恢复分屏')} data-testid="split-suspended">
+                <${Icon} name="plus" /><span>${t('分屏 · 联防暂休')}</span>
+              </button>
+            ` : html`<button type="button" class="splitctrl__entry" onClick=${split.onAdd}
+                aria-label=${t('添加分屏战场')} title=${t('添加分屏战场（最多不超过总人数）')} data-testid="split-add">
+              <${Icon} name="plus" /><span>${t('分屏')}</span>
+            </button>`}
+          </div>` : null}
         </div>
         ${pub?.difficulty ? html`<${DifficultyTag} difficulty=${pub.difficulty} size="sm" name=${ladderName(pub)} />` : null}
         ${pub?.test ? html`<${TestMark} class="gtop__test" />` : null}
         <${UnofficialMark} room=${room} compact=${true} class="gtop__mod" />
         ${ruleLine(room?.content?.rules) ? html`<span class="gtop__rules" data-testid="plugin-rules">${ruleLine(room?.content?.rules)}</span>` : null}
+        ${split?.active && !hideRight ? html`<div class="gtop__split-checks">
+          <${Tooltip} text=${btn.left.tip} placement="bottom">
+            <${CheckBtn} sprite=${btn.left.sprite} cls=${cx('gtop__iconbtn', btn.left.back && 'is-back')} label=${btn.left.label}
+              chev=${btn.left.back ? '◀◀' : null} on=${!!drawer && !pen} onClick=${onLeft} testid="check-player" />
+          <//>
+          <${Tooltip} text=${btn.right.tip} placement="bottom">
+            <${CheckBtn} sprite=${btn.right.sprite} cls=${cx('enemybtn', btn.right.grey && 'is-grey')} label=${btn.right.label}
+              chev=${btn.right.grey ? null : '▶▶'} disabled=${btn.right.grey && !pen} onClick=${onRight} testid="check-enemy" />
+          <//>
+        </div>` : null}
       </div>
     </div>
 
-    <div class="gtop__center">
+    ${split?.active ? null : html`<div class="gtop__center">
       <span class="gtop__frame gtop__frame--l">
         <${Tooltip} text=${btn.left.tip} placement="bottom">
           <${CheckBtn} sprite=${btn.left.sprite} cls=${cx('gtop__iconbtn', btn.left.back && 'is-back')} label=${btn.left.label}
@@ -593,27 +671,11 @@ export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, 
             chev=${btn.right.grey ? null : '▶▶'} disabled=${btn.right.grey && !pen} onClick=${onRight} testid="check-enemy" />
         <//>
       </span>
-    </div>
+    </div>`}
 
-    <div class="gtop__right">
-      ${pub?.endless ? html`<span class="gtop__endless">${t('无尽第 {n} 轮', { n: pub.endless.cycle })}</span>` : null}
-      <div class=${cx('gtop__clock', pf.countdown && 'gtop__clock--pf')} style=${corner ? { '--pf-rx': corner.x, '--pf-ry': corner.y } : null}>
-        ${waitForTeam ? html`<span class="gtop__team-ready" role="status" data-testid="prep-wait-team">
-            ${t('等待全员就绪')} <b class="num">${readyCount}/${playerCount}</b>
-          </span>` : pf.countdown
-          ? (pfClock ? html`<div class="pfclock" role="timer" aria-label=${pfRemain == null ? t('无倒计时') : t('剩余{remain}秒', { remain: pfRemain })}>
-              <${RegCountdown} pack=${pack} remain=${pfRemain} total=${total ?? null} ready=${showReady && !!priv?.ready} still=${!settings?.themeMotion} />
-            </div>` : null)
-          : frozenSecs != null
-            ? html`<${Countdown} seconds=${frozenSecs} total=${total ?? undefined} size="md" label="PAUSED" />`
-            : html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />`}
-        ${surrender ? html`<${Button} size="sm" data-testid="surrender" onClick=${surrender}>${t('投降')}<//>` : null}
-        ${pause && (pause.show || pause.paused) ? html`<${PauseButton} paused=${!!pause.paused} busy=${pause.busy} onToggle=${pause.onToggle} />` : null}
-        ${corner && pfClock && showReady ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} pack=${pack} corner=${true} />` : null}
-      </div>
-      <${OvertimeWarning} ot=${ot} />
-      ${showReady && !(corner && pfClock) ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${waitForTeam ? null : playerCount} pack=${pf.ready ? pack : null} />` : null}
-    </div>
+    ${hideRight ? null : html`<${TopRightControls} pub=${pub} priv=${priv} total=${total} onReady=${onReady} readyBusy=${readyBusy}
+      readyCount=${readyCount} playerCount=${playerCount} config=${config} frozenAt=${frozenAt} pause=${pause}
+      surrender=${surrender} spectator=${spectator} />`}
   </header>`;
 }
 

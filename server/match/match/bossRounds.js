@@ -161,7 +161,7 @@ export class MatchBoss {
     const recs = this.fields.map((x) => this._ccField({ fieldId: x.fieldId, kind: x.kind, players: x.players, opts: x.opts, boss: { poolHp: pool.hp, poolMax: pool.maxHp } }));
     this._finalEnding = null;
     this._bossStartAt = this.sched.now();
-    this.watchers.clear();
+    this._clearWatchers();
     if (!recs.some((f) => this._authorityFor(f))) {
       // nobody to simulate on a client: the server runs every boss field (FieldRunner, no streaming)
       this.fields = recs;

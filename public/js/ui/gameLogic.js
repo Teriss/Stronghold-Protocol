@@ -47,3 +47,8 @@ export { chessLoadout, unitLoadout, unitCultivation } from './gameLogic/loadout.
 export { standInIds, fieldsStandIn, standInOf, ownStandIn, cardStandIn, memberStandIn, standInGetter, standInLoadout, deployedRecord, deployedModuleId, standInLabel, standInForText, standInTip } from './gameLogic/standIn.js';
 export { diyPicks, ownDiyPick, diyRecordFor, ownDiyRecord, cardDiy, unitPick, diyGetter, pickGetter, isDiyRecord, diyBannedPieces } from './gameLogic/diy.js';
 export { panelSide, panelSlots, PANEL_RIGHT_GAP, PANEL_RIGHT_BOTTOM, PANEL_RIGHT_BOTTOM_SHOP, BPOP, bondPopupPlace, PHONE_PANEL_QUERY, PHONE_PANEL_K } from './gameLogic/panel.js';
+export {
+  maxSplitWindows, canUseSplitScreen, nextAvailableTarget, addSplitPane, closeSplitPane, switchSplitTarget,
+  reconcileSplitPanes, resolvePaneTarget, splitGridMetrics,
+  bossGroupForPlayer, effectiveSplitPanes, addSplitPaneInContext, switchSplitTargetInContext, closeSplitPaneInContext,
+} from './gameLogic/splitView.js';

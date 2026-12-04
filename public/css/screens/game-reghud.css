@@ -22,6 +22,10 @@
   padding-left: max(.08rem, var(--sa-l));
   padding-right: max(.08rem, var(--sa-r));
 }
+.split-pane > .shopbar.shopbar--reg {
+  left: 0; right: 0; bottom: .04rem; z-index: 6;
+  padding-left: .06rem; padding-right: .06rem;
+}
 /* The prefab sizes are in the official canvas's units, which the client draws about 1.44× larger at 16:9 (a card is
    ~147 px wide at 1280×720 in the recordings, 155 prefab units); [ASSUMED] 1.3× here, which keeps the cluster clear of
    our bottom-left controls at five slots. The scale is a transform, so the deploy fold's scale(.7) still applies. */
@@ -59,15 +63,20 @@
   /* contain, not 100% 100%: the plate's aspect matches this box, and a square state
      sprite stays inside it instead of becoming the button (#1025). */
   background-repeat: no-repeat; background-position: center; background-size: contain;
+  /* Do not inherit game-shop.css's `transition: background`, which cross-fades / scales the plate independently of the label. */
+  transition: none;
+  -webkit-tap-highlight-color: transparent;
   font-size: .16rem; letter-spacing: .06em;
 }
+.shopbar--reg .toolbtn:focus { outline: none; box-shadow: none; }
+.shopbar--reg .toolbtn:focus-visible { outline: none; box-shadow: none; filter: drop-shadow(0 0 2px var(--mint-400)) brightness(1.08); }
 .shopbar--reg .toolbtn kbd { display: none; }
 .shopbar--reg .toolbtn__ticon { display: none; }
 /* The freeze plate follows the prefab's states: not frozen (reads 冻结) is frozen_bg_normal, frozen (reads 解冻) is
-   frozen_bg_unselect / frozen_bg_unlock, unavailable is bg_lock / frozen_bg_disable (ui/regHud.js). With a sprite the
+   frozen_bg_unselect / frozen_bg_unlock, unavailable is frozen_bg_disable / bg_lock (ui/regHud.js). With a sprite the
    colour behind it is transparent (--reg-*-bg), so a pill or a shadow edge shows no box.
-   Hover in game-shop.css sets the `background` shorthand, which would drop the plate; a theme slot's --sp-img-* wins
-   over the pack sprite when that slot is set. */
+   Hover in game-shop.css sets the `background` shorthand, which would drop the plate, and `box-shadow`, which would
+   paint a rectangular glow around the pill; a theme slot's --sp-img-* wins over the pack sprite when that slot is set. */
 .shopbar--reg .toolbtn--ice {
   color: #e7f4ff;
   background-color: var(--reg-frozen-bg, #2f6f9a);
@@ -80,17 +89,24 @@
   background-repeat: no-repeat; background-position: center; background-size: contain;
 }
 .shopbar--reg .toolbtn--ice:disabled {
+  background-color: var(--reg-frozen-bg, #2f6f9a);
   background-image: var(--reg-frozen-lock, var(--reg-frozen, none));
   background-repeat: no-repeat; background-position: center; background-size: contain;
+  box-shadow: none;
 }
 .shopbar--reg .toolbtn--ice:not(.is-on):hover:not(:disabled) {
   background-color: var(--reg-frozen-bg, #3d86b4);
   background-image: var(--sp-img-shop_frozen, var(--reg-frozen, none));
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+  box-shadow: none;
   filter: brightness(1.08);
 }
 .shopbar--reg .toolbtn--ice.is-on:hover:not(:disabled) {
   background-color: var(--reg-frozen-bg, #c2e5ff); color: #041018;
   background-image: var(--sp-img-shop_frozen_on, var(--reg-frozen-on, var(--reg-frozen, none)));
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+  box-shadow: none;
+  filter: brightness(1.08);
 }
 .shopbar--reg .toolbtn--amber {
   color: #1a1204;
@@ -100,15 +116,20 @@
 .shopbar--reg .toolbtn--amber:hover:not(:disabled) {
   background-color: var(--reg-refresh-bg, #f0c56a);
   background-image: var(--sp-img-shop_refresh, var(--reg-refresh, none));
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+  box-shadow: none;
   filter: brightness(1.08);
 }
 .shopbar--reg .toolbtn--amber:active:not(:disabled),
 .shopbar--reg .toolbtn--ice:active:not(:disabled) {
   background-repeat: no-repeat; background-position: center; background-size: contain;
+  box-shadow: none;
 }
 .shopbar--reg .toolbtn--amber:disabled {
+  background-color: var(--reg-refresh-bg, #e2b04a);
   background-image: var(--reg-refresh-lock, var(--reg-refresh, none));
   background-repeat: no-repeat; background-position: center; background-size: contain;
+  box-shadow: none;
   filter: grayscale(.35);
 }
 .shopbar--reg .toolbtn--amber .hex,
@@ -163,16 +184,19 @@
 .shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn > .toolbtn__img,
 .shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn > .icon { display: none; }
 .shopbar--reg[data-reg-theme="ac_n_iron"] .toolbtn--amber { width: 1.78rem; height: .83rem; --lbl-y: .14rem; }
-.shopbar--reg[data-reg-theme="ac_n_iron"] .toolbtn--ice { width: 1.77rem; height: .81rem; --lbl-x: .205rem; --lbl-y: .14rem; color: #f4eee2; }
+.shopbar--reg[data-reg-theme="ac_n_iron"] .toolbtn--ice,
+.shopbar--reg[data-reg-theme="ac_n_iron"] .toolbtn--ice.is-on:hover:not(:disabled) { width: 1.77rem; height: .81rem; --lbl-x: .205rem; --lbl-y: .14rem; color: #f4eee2; }
 .shopbar--reg[data-reg-theme="ac_n_iron"] .toolbtn--ice:disabled { color: #a09d96; }
 .shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn--amber { --lbl-x: .25rem; --lbl-y: .04rem; }
 .shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn--amber:disabled { color: #1f1f1f; }
+.shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn--amber:disabled > .toolbtn__ticon { display: none; }
 .shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn--amber > .toolbtn__ticon {
   display: block; left: calc(50% - .29rem); top: calc(50% - .098rem);
   width: .58rem; height: .58rem;
   background: var(--reg-refresh-icon, none) center / .48rem .48rem no-repeat, var(--reg-refresh-icon-bg, none) center / contain no-repeat;
 }
-.shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn--ice { width: 1.72rem; height: .76rem; --lbl-x: .27rem; --lbl-y: .02rem; color: #e8e8e8; }
+.shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn--ice,
+.shopbar--reg[data-reg-theme="ac_s_closur"] .toolbtn--ice.is-on:hover:not(:disabled) { width: 1.72rem; height: .76rem; --lbl-x: .27rem; --lbl-y: .02rem; color: #e8e8e8; }
 
 /* 升级 is the drawn pack's group_upgrade (ui/regHud.js regUpgradeModel): a 112×190 stage whose layers are absolute
    boxes from the prefab (the plates run past the box as they do in the official shop), the level numeral, the caption
@@ -348,7 +372,9 @@
   /* the backdrop's size and bottom offset as fractions of the box (unitless, set on the shop bar), right edges aligned */
   background-size: 100% 100%, calc(var(--fw) * var(--reg-char-back-w, 1)) calc(var(--fh) * var(--reg-char-back-h, 1)), auto;
   background-position: center, right 0 bottom calc(var(--fh) * var(--reg-char-back-b, 0)), center;
+  cursor: var(--sp-cursor-pointer, pointer);
 }
+.shopbar--reg .funds:hover .funds__collapse { color: #b8fff2; }
 /* The character fills the card under the badge, as in the official preview; 收起 sits over its feet. */
 .shopbar--reg .funds__char {
   position: absolute; left: .08rem; right: .08rem; top: .48rem; bottom: .1rem;
@@ -435,15 +461,26 @@
 .pfclock { display: block; line-height: 0; }
 .readybtn.readybtn--pf {
   position: relative; padding: 0; border: 0; background: none; box-shadow: none; min-width: 0; min-height: 0; height: auto;
-  line-height: 0;
+  line-height: 0; pointer-events: none;
 }
+.readybtn.readybtn--pf [data-n="bg"] { position: relative; pointer-events: none; }
+.readybtn.readybtn--pf [data-n="bg"]::after {
+  content: ''; position: absolute; inset: 14% 6%; pointer-events: auto; cursor: var(--sp-cursor-pointer, pointer);
+}
+.readybtn.readybtn--pf [data-n="layout"],
+.readybtn.readybtn--pf [data-n="panel_content"] {
+  pointer-events: auto; cursor: var(--sp-cursor-pointer, pointer);
+}
+.readybtn.readybtn--pf:disabled [data-n="bg"]::after,
+.readybtn.readybtn--pf:disabled [data-n="layout"],
+.readybtn.readybtn--pf:disabled [data-n="panel_content"] { cursor: not-allowed; }
 .readybtn.readybtn--pf:hover:not(:disabled) { background: none; box-shadow: none; filter: brightness(1.08); }
 .readybtn.readybtn--pf.is-on { background: none; }
 .readybtn.readybtn--pf:disabled { filter: grayscale(.6) brightness(.8); }
 .readybtn--pf .readybtn__label {
   position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-.readybtn--pf .readybtn__key { position: absolute; right: .1rem; bottom: .02rem; line-height: 1.2; background: rgba(0, 0, 0, .55); }
+.readybtn--pf .readybtn__key { position: absolute; right: .1rem; bottom: .02rem; line-height: 1.2; background: rgba(0, 0, 0, .55); pointer-events: none; }
 /* the ready face on the countdown, where the official holder puts it (ui/prefab/hud.js cornerOffset) */
 .gtop__clock--pf { position: relative; }
 .readywrap.readywrap--pf { position: absolute; left: var(--pf-rx, 0); top: var(--pf-ry, 100%); z-index: 3; align-items: flex-start; }

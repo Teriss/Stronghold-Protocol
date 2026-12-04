@@ -76,7 +76,7 @@ export class MatchUnite {
     const limit = this.wave ? this.wave.timeLimit : 60;
     const f = this._ccField({ fieldId: 'u', kind: 'unite', players: plan.helpers.map((p) => p.playerId), opts: this._uniteOpts(plan, limit) });
     this.deadline = this.sched.instant ? 0 : this.sched.now() + Math.round((limit / this.gameSpeed) * 1000);
-    this.watchers.clear();
+    this._clearWatchers();
     this._launch([f]);
     // helpers and everyone else (as observers, spectator seats included) simulate the same 联防 spec locally
     for (const ps of this._viewers()) {

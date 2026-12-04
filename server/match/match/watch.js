@@ -24,7 +24,10 @@ export class MatchWatch {
 
   /** The spectator left (room.leave / g.leave, removed by the host, reconnect window expired). */
   removeSpectator(playerId) {
-    if (this.spectators.delete(playerId)) this.watchers.delete(playerId);
+    if (this.spectators.delete(playerId)) {
+      this.watchers.delete(playerId);
+      this.splitWatchers?.delete(playerId);
+    }
   }
 
   /** The stand-in of a spectator seat, created once (null for a player's id or a bad id). */
@@ -155,7 +158,7 @@ export class MatchWatch {
   }
 
   _defaultWatch() {
-    this.watchers.clear();
+    this._clearWatchers();
     for (const ps of this._viewers()) {
       const own = this.fields.find((f) => f.players.includes(ps.playerId));
       // an eliminated human / spectator seat: the field of the player it follows (item 56), else the first
@@ -199,18 +202,91 @@ export class MatchWatch {
     return f.spectatorSpec;
   }
 
-  /** Humans currently shown a field (its players and its watchers, spectator seats included). */
+  /** Clear both primary and split-screen watch maps (called at phase boundaries). */
+  _clearWatchers() {
+    this.watchers.clear();
+    this.splitWatchers?.clear();
+  }
+
+  /**
+   * g.watchSplit { fields: string[] } — subscribe to multiple battlefields simultaneously for split-screen viewing.
+   * Invalid or eliminated targets are ignored so an in-flight elimination never rejects the rest of the split layout.
+   */
+  watchSplit(ps, fields) {
+    if (!Array.isArray(fields)) return fail(ERR.BAD_MSG);
+    if (!this.splitWatchers) this.splitWatchers = new Map();
+    const prev = this.splitWatchers.get(ps.playerId) || new Set();
+    const next = new Set();
+    const clientMode = this.clientCombat && this.fields.length && this.fields.some((x) => x.cc);
+    const added = [];
+    for (const fid of fields) {
+      if (typeof fid !== 'string' || !fid || next.has(fid)) continue;
+      if (this.fields.length) {
+        const f = this.fields.find((x) => x.fieldId === fid);
+        if (!f) continue;
+        next.add(f.fieldId);
+        if (!prev.has(f.fieldId)) added.push({ fid: f.fieldId, field: f, target: null });
+      } else if (fid.startsWith('n:')) {
+        const target = this.players.get(fid.slice(2));
+        if (!target || !target.alive) continue;
+        next.add(fid);
+        if (!prev.has(fid)) added.push({ fid, field: null, target });
+      }
+    }
+    if (next.size) this.splitWatchers.set(ps.playerId, next);
+    else this.splitWatchers.delete(ps.playerId);
+    for (const item of added) {
+      if (clientMode && item.field) {
+        this.sendTo(ps.playerId, { ...this._startMsg(item.field, ps.playerId, { watch: !item.field.players.includes(ps.playerId) }), split: true });
+      } else if (item.field) {
+        this._sendField(ps.playerId, item.fid);
+      } else if (item.target) {
+        this._notifyPrepScouts(item.target, { to: ps.playerId });
+      }
+    }
+    return OK;
+  }
+
+  /** Resend every active split-screen field for `ps` on reconnect / resync. */
+  _resendSplit(ps) {
+    const set = this.splitWatchers?.get(ps.playerId);
+    if (!set || !set.size) return;
+    const primary = this.watchers.get(ps.playerId);
+    const clientMode = this.clientCombat && this.fields.length && this.fields.some((x) => x.cc);
+    for (const fid of [...set]) {
+      if (fid === primary) continue;
+      if (this.fields.length) {
+        const f = this.fields.find((x) => x.fieldId === fid);
+        if (!f) { set.delete(fid); continue; }
+        if (clientMode) this.sendTo(ps.playerId, { ...this._startMsg(f, ps.playerId, { watch: !f.players.includes(ps.playerId) }), split: true });
+        else this._sendField(ps.playerId, f.fieldId);
+      } else if (typeof fid === 'string' && fid.startsWith('n:')) {
+        const target = this.players.get(fid.slice(2));
+        if (!target || !target.alive) { set.delete(fid); continue; }
+        this._notifyPrepScouts(target, { to: ps.playerId });
+      }
+    }
+    if (!set.size) this.splitWatchers.delete(ps.playerId);
+  }
+
+  /** Humans currently shown a field (its players and its watchers, spectator seats and split watchers included). */
   _humansShowing(f) {
     const out = new Set();
     for (const pid of f.players) out.add(pid);
     for (const [pid, fid] of this.watchers) if (fid === f.fieldId) out.add(pid);
+    if (this.splitWatchers) {
+      for (const [pid, set] of this.splitWatchers) if (set && set.has(f.fieldId)) out.add(pid);
+    }
     return [...out].filter((pid) => { const ps = this.players.get(pid) || this.spectators.get(pid); return ps && !ps.isBot && !ps.left; });
   }
 
   watchersOf(fieldId) {
-    const out = [];
-    for (const [pid, fid] of this.watchers) if (fid === fieldId) out.push(pid);
-    return out;
+    const out = new Set();
+    for (const [pid, fid] of this.watchers) if (fid === fieldId) out.add(pid);
+    if (this.splitWatchers) {
+      for (const [pid, set] of this.splitWatchers) if (set && set.has(fieldId)) out.add(pid);
+    }
+    return [...out];
   }
 
   _sendField(playerId, fieldId) {

@@ -259,15 +259,16 @@ export function BandCommand({ command: c, priv, view, editable }) {
     if (pointer.current !== e.pointerId) return;
     e.stopPropagation(); pointer.current = null; setDrag(false);
     stopAim();
+    try { e.currentTarget?.blur?.(); } catch { /* ignore */ }
     if (!canUse) return;
     const target = targetAt(e.clientX, e.clientY);
     if (target) void send(target); else toast(t('请拖到高亮的有效目标'), 'warn');
   };
-  return html`<${Tooltip} placement="bottom" text=${html`<div class="efftip"><b>${t('指令')}</b><${RichText} as="p" text=${commandText(c)} />
+  return html`<${Tooltip} placement="bottom" disabled=${drag} text=${html`<div class="efftip"><b>${t('指令')}</b><${RichText} as="p" text=${commandText(c)} />
     <p>${commandStatus(c)}</p>${c.type === 'ACTIVE' ? html`<p>${c.targetType === 'NO_TARGET' ? t('点击使用') : t('拖动指令到高亮目标')}</p>` : null}</div>`}>
     <button type="button" class=${`band-command ${canUse ? '' : 'is-unavailable'} ${drag ? 'is-dragging' : ''}`}
       data-testid="band-command" aria-label=${t('指令')} aria-disabled=${!canUse} aria-busy=${busy}
-      onPointerDown=${start} onPointerMove=${move} onPointerUp=${finish} onPointerCancel=${() => { pointer.current = null; setDrag(false); stopAim(); }}
+      onPointerDown=${start} onPointerMove=${move} onPointerUp=${finish} onPointerCancel=${(e) => { pointer.current = null; setDrag(false); stopAim(); try { e.currentTarget?.blur?.(); } catch { /* ignore */ } }}
       onClick=${e => { e.stopPropagation(); if (c.targetType === 'NO_TARGET') { if (canUse) void send({}); else reject(); } }}>
       <${BandIcon} bandId=${c.bandId} /><span><b>${t('指令')}${c.type === 'ACTIVE' ? ` · ${t('消耗 {n}', { n: c.currentCost })}` : ''}</b>
       <small>${commandStatus(c)}</small></span>

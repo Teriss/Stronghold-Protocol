@@ -55,13 +55,15 @@ const DEPLOY_PARTIAL_SCALE = .7;
  * Match the DOM regulation shop's 1.3 maximum, width fit and 42% height fit in its rem-based coordinate system.
  * The middle deploy level folds its 70% into the same value, so the canvas has one stage transform rather than a
  * second one on the host (whose default origin would be the centre instead of the shop's bottom-right).
- * @param {{ rem: number, unit: number, width: number, height: number, left: number, top: number, available: number, viewportHeight: number, partial?: boolean }} geometry
+ * @param {{ rem: number, unit: number, width: number, height: number, left: number, top: number, available: number, viewportHeight: number, partial?: boolean, inPane?: boolean }} geometry
  */
-export function canvasShopScale({ rem, unit, width, height, left, top, available, viewportHeight, partial = false }) {
+export function canvasShopScale({ rem, unit, width, height, left, top, available, viewportHeight, partial = false, inPane = false }) {
   const base = rem / (100 * unit);
   const contentWidth = Math.max(1, width - left);
   const contentHeight = Math.max(1, height - top);
-  const fit = Math.max(.6 * base, Math.min(1.3 * base, Math.max(0, available) / contentWidth, .42 * viewportHeight / contentHeight));
+  const minScale = (inPane ? .25 : .6) * base;
+  const hShare = inPane ? .46 : .42;
+  const fit = Math.max(minScale, Math.min(1.3 * base, Math.max(0, available) / contentWidth, hShare * viewportHeight / contentHeight));
   return fit * (partial ? DEPLOY_PARTIAL_SCALE : 1);
 }
 
@@ -679,6 +681,24 @@ export async function createShopHost(opts = {}) {
     return visibleBox(box);
   }
 
+  function unionBoxes(...list) {
+    const valid = list.filter(Boolean);
+    if (!valid.length) return null;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    let alpha = 0;
+    for (const b of valid) {
+      x0 = Math.min(x0, b.x);
+      y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w);
+      y1 = Math.max(y1, b.y + b.h);
+      alpha = Math.max(alpha, Number(b.alpha) || 1);
+    }
+    return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0), shown: true, alpha };
+  }
+
   function place(el, box) {
     if (!box) { el.hidden = true; return; }
     const unit = scene.unitCss || 1;
@@ -717,6 +737,7 @@ export async function createShopHost(opts = {}) {
   const cardEls = new Map();
   const gameShop = container.classList.contains('shop-webgl--game');
   const gm = gameShop ? container.closest('.gm') : null;
+  const splitPane = gameShop ? container.closest('.split-pane') : null;
   const baseDpr = options.dpr != null ? Number(options.dpr) : Math.min(2, (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
   let fitKey = '';
 
@@ -733,14 +754,26 @@ export async function createShopHost(opts = {}) {
     if (!corner || !hud) return;
     const rootStyle = getComputedStyle(document.documentElement);
     const rem = parseFloat(rootStyle.fontSize);
-    const viewportHeight = globalThis.innerHeight;
-    const right = hud.getBoundingClientRect().left + container.offsetLeft + container.clientWidth;
-    const available = right - corner.getBoundingClientRect().right - .12 * rem;
+    const pane = splitPane || container.closest('.split-pane');
+    let viewportHeight = globalThis.innerHeight;
+    let available;
+    if (pane) {
+      const pr = pane.getBoundingClientRect();
+      const cr = corner.getBoundingClientRect();
+      const cornerHits = cr.width > 0 && cr.height > 0 && cr.top < pr.bottom && cr.right > pr.left && cr.left < pr.right;
+      const leftBound = cornerHits ? cr.right + .08 * rem : pr.left + .06 * rem;
+      const right = pr.right - .04 * rem;
+      available = Math.max(0, right - leftBound);
+      viewportHeight = pr.height || viewportHeight;
+    } else {
+      const right = hud.getBoundingClientRect().left + container.offsetLeft + container.clientWidth;
+      available = right - corner.getBoundingClientRect().right - .12 * rem;
+    }
     const partial = !!gm?.classList.contains('is-deploy-partial');
-    const key = [width, height, Math.round(left * 10), Math.round(top * 10), rem, available, viewportHeight, baseDpr, partial ? 1 : 0].join(':');
+    const key = [width, height, Math.round(left * 10), Math.round(top * 10), rem, available, viewportHeight, baseDpr, partial ? 1 : 0, pane ? 1 : 0].join(':');
     if (key === fitKey) return;
     fitKey = key;
-    const scale = canvasShopScale({ rem, unit: scene.unitCss, width, height, left, top, available, viewportHeight, partial });
+    const scale = canvasShopScale({ rem, unit: scene.unitCss, width, height, left, top, available, viewportHeight, partial, inPane: !!pane });
     stage.style.setProperty('--shop-stage-scale', String(scale));
     const renderDpr = Math.min(3, (baseDpr || 1) * Math.max(1, scale));
     if (Math.abs(scene.dpr - renderDpr) > .01) {
@@ -915,9 +948,28 @@ export async function createShopHost(opts = {}) {
   function updateHotspots() {
     syncCardHotspots();
     syncAria(scene.model);
+    const refreshBox = boxFor('btn_refresh/hotspot');
     for (const [, entry] of controlEls) {
       let box = null;
       for (const path of entry.spec.paths) { box = boxFor(path); if (box) break; }
+      if (box && entry.spec.key === 'fold' && scene.state === 'unfold') {
+        const rightBox = unionBoxes(
+          box,
+          boxFor('fold_mask_spine'),
+          boxFor('closure_spine_holder'),
+          boxFor('root_main_money'),
+        );
+        if (rightBox) {
+          if (refreshBox) {
+            const minTop = refreshBox.y + refreshBox.h + 2;
+            if (rightBox.y < minTop && rightBox.y + rightBox.h > minTop) {
+              rightBox.h = rightBox.y + rightBox.h - minTop;
+              rightBox.y = minTop;
+            }
+          }
+          box = rightBox;
+        }
+      }
       place(entry.el, box);
       syncControlState(entry, box);
     }
@@ -1111,6 +1163,7 @@ export async function createShopHost(opts = {}) {
   const corner = gameShop ? document.querySelector('.gm__corner') : null;
   const cornerObserver = corner && typeof ResizeObserver === 'function' ? new ResizeObserver(refit) : null;
   if (cornerObserver) cornerObserver.observe(corner);
+  if (cornerObserver && splitPane) cornerObserver.observe(splitPane);
   // The middle deploy level is a class on `.gm` (game.js), so the host has to notice that one transition to fold the
   // 70% into the stage scale; every other class there (drag, overlays, readiness) leaves the fit alone.
   let lastPartial = !!(gm && gm.classList.contains('is-deploy-partial'));

@@ -21,6 +21,10 @@
   top: calc(-1 * var(--sa-t, 0px)); right: calc(-1 * var(--sa-r, 0px)); bottom: calc(-1 * var(--sa-b, 0px)); left: calc(-1 * var(--sa-l, 0px));
   animation: shopbg-in var(--t-slow) var(--ease-out);
 }
+.split-pane > .shopbg {
+  position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden;
+  animation: shopbg-in var(--t-slow) var(--ease-out);
+}
 .shopbg__layer { position: absolute; display: block; pointer-events: none; }
 .shopbg__layer > i { position: absolute; inset: 0; display: block; background-position: center; background-repeat: no-repeat; background-size: 100% 100%; }
 @keyframes shopbg-in { from { opacity: 0; } }
@@ -28,7 +32,22 @@
    line the block reached over the bench's last pads (整备区 slot 9 at 16:9 under the official shop camera). Only the
    bar's parts take the pointer: its box spans the empty space left of the tools, which used to swallow drags and taps
    on bench slots 5–9. */
-.gm__hud > .shopbar { pointer-events: none; }
+.gm__hud > .shopbar,
+.split-pane > .shopbar { pointer-events: none; }
+.split-pane > .shopbar {
+  right: .1rem; bottom: .08rem; z-index: 6;
+  transform: scale(calc(var(--split-shop-k, 1) * var(--split-deploy-k, 1)));
+}
+.split-pane > .shopbar-tab {
+  right: .1rem; bottom: .08rem; z-index: 6;
+  transform-origin: bottom right;
+  transform: scale(var(--split-pane-k, .6));
+}
+.split-pane > .rewardpill {
+  right: .1rem; bottom: calc(2.3rem * var(--split-shop-k, var(--split-pane-k, .6))); z-index: 7;
+  transform-origin: bottom right;
+  transform: scale(var(--split-pane-k, .6));
+}
 .shopbar__row, .shopbar__tools > button { pointer-events: auto; }
 .shopbar__tools { display: grid; grid-template-columns: auto auto; justify-content: end; align-items: center; gap: .06rem .12rem; }
 .shopbar__remain {
@@ -205,7 +224,8 @@
 .scard.has-backing:not(.scard--reg) > .scard__bg { display: none; }
 
 /* ---- funds card ---- */
-.funds { width: 1.18rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .08rem; padding: .06rem; border-left: 1px solid var(--line); }
+.funds { width: 1.18rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .08rem; padding: .06rem; border-left: 1px solid var(--line); cursor: var(--sp-cursor-pointer, pointer); }
+.funds:hover .funds__collapse { color: var(--text-hi); border-color: var(--line-3); }
 .funds__hex {
   position: relative; width: 1rem; height: .9rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: linear-gradient(180deg, #2b2410, #16120a); color: var(--gold);
@@ -296,3 +316,5 @@
 
 /* [ASSUMED] #692: retain the shop at 70% during the middle deploy level. */
 .gm.is-deploy-partial .shopbar { transform: scale(.7); animation: none; }
+.gm.is-deploy-partial .split-pane > .shopbar:not(.shopbar--reg) { --split-deploy-k: .7; animation: none; }
+.gm.is-deploy-partial .split-pane > .shopbar.shopbar--reg { transform: scale(.7); animation: none; }

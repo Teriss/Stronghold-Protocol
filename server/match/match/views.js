@@ -170,6 +170,7 @@ export class MatchViews {
         // m.result's own bonds, so their layers would only cost every m.public bytes for the rest of the match.
         // A 规程 replacement adds `effectId` and, when that bond has no members yet, a zero row the strip does not draw.
         bonds: ps.alive ? bondList(this.gd, ps.bondsView(), { tempLayers: ps.tempLayers, effectOverrides: commandBondOverrides(ps) }) : [],
+        effects: ps.alive ? ps.effectsView() : [],
         fieldId: this.fieldOf(ps),
         status: this.statusOf(ps),
         autoplay: ps.autoplay,

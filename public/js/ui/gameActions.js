@@ -100,6 +100,8 @@ export const actions = {
   emote: (id) => act('g.emote', { id }, { quiet: true }),
   // `playerId`: the player tapped in the team panel (a shared field shows two) — what an eliminated viewer follows
   watch: (fieldId, playerId = null) => act('g.watch', typeof playerId === 'string' && playerId ? { fieldId, playerId } : { fieldId }, { sfx: 'tab' }),
+  // 分屏战场：同时订阅多个分屏窗口展示的战场
+  watchSplit: (fields) => act('g.watchSplit', { fields }, { sfx: false, quiet: true }),
   // 「同盟盟约速查」浮窗：展开 / 收起 —— 服务端将下发队友的干员名单（m.peek）
   peek: (open) => act('g.peek', { open: !!open }, { sfx: false, quiet: true }),
   autoplay: (on) => act('g.autoplay', { on }),

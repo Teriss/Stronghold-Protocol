@@ -46,6 +46,71 @@
 
 /* The combined controls use the HUD's flex layout when there is a battlefield. */
 .gm__corner > .match-communication { display: contents; }
+
+/* ---- always-on chat bar: [input][send] [emote] … then the corner's own buttons ------------------------------- */
+.match-chatbar {
+  position: relative; flex: 0 1 2.4rem; min-width: 1.6rem;
+  display: flex; align-items: center;
+}
+.match-chatbar__form { display: flex; align-items: center; gap: .06rem; width: 100%; min-width: 0; margin: 0; }
+.match-chatbar__input {
+  flex: 1 1 auto; min-width: 0; height: .56rem; padding: 0 .12rem; box-sizing: border-box;
+  background: rgba(8, 11, 10, .85); border: 1px solid var(--line-2); border-radius: .04rem;
+  color: var(--text-hi); font: inherit; font-size: max(calc(.16 * var(--t)), 12px);
+  pointer-events: auto;
+}
+.match-chatbar__input::placeholder { color: var(--text-dim); }
+.match-chatbar__input:focus { outline: none; border-color: var(--mint-600); }
+.match-chatbar__input:disabled { opacity: .6; }
+.match-chatbar__send.gm__gear,
+.ewheel__iconbtn.gm__gear { width: .56rem; height: .56rem; flex: none; }
+.match-chatbar__send .icon, .ewheel__iconbtn .icon { width: .26rem; height: .26rem; }
+.match-chatbar__send:disabled { opacity: .45; cursor: not-allowed; }
+.match-chatbar__send:not(:disabled) { color: var(--mint-400); }
+.ewheel__iconbtn.is-on { color: var(--mint-400); border-color: var(--mint-700); }
+.ewheel__iconbtn:disabled { opacity: .5; cursor: not-allowed; }
+/* the small translucent arrow right above the input: opens the history */
+.match-chatbar__histbtn {
+  position: absolute; left: .06rem; bottom: calc(100% + .02rem); z-index: 2;
+  display: inline-flex; align-items: center; gap: .03rem;
+  height: .2rem; padding: 0 .06rem; border: 0; border-radius: .03rem .03rem 0 0;
+  background: rgba(8, 11, 10, .45); color: rgba(225, 232, 232, .7);
+  cursor: var(--sp-cursor-pointer, pointer); pointer-events: auto;
+}
+.match-chatbar__histbtn:hover, .match-chatbar__histbtn.is-open { background: rgba(8, 11, 10, .75); color: var(--mint-400); }
+.match-chatbar__histchev { width: .16rem; height: .16rem; transform: rotate(90deg); transition: transform var(--t-fast); }
+.match-chatbar__histbtn.is-open .match-chatbar__histchev { transform: rotate(-90deg); }
+.match-chatbar__unread {
+  padding: 0 .04rem; border-radius: .08rem; background: var(--mint-800); color: var(--text-hi);
+  font-size: max(.11rem, 10px); line-height: 1.3;
+}
+.match-chatbar__history {
+  position: absolute; left: 0; bottom: calc(100% + .24rem); z-index: 30;
+  width: max(3.2rem, 240px); max-width: calc(100vw - .5rem); height: max(2.4rem, 160px);
+  display: flex; flex-direction: column; gap: .04rem; padding: .08rem .1rem; box-sizing: border-box;
+  background: rgba(14, 18, 17, .94); border: 1px solid var(--line-2); border-radius: .06rem;
+  box-shadow: 0 .04rem .16rem rgba(0, 0, 0, .55);
+  color: var(--text-hi); font-size: max(.15rem, 12px); user-select: text; pointer-events: auto;
+  animation: emo-panel-in 160ms var(--ease-out);
+}
+.match-chatbar__err {
+  position: absolute; left: 0; bottom: calc(100% + .26rem); white-space: nowrap;
+  padding: .02rem .08rem; background: rgba(40, 10, 10, .9); color: #ffb0a8; font-size: max(.13rem, 11px);
+}
+/* the emote list opens above the corner, never the chat history */
+.ewheel:has(.ewheel__iconbtn) .ewheel__panel { left: auto; right: -1.4rem; }
+
+/* split view: the gutter is narrow — [input][send][emote] fills the first line, utility buttons wrap under it */
+.gm.is-split .gm__corner { flex-wrap: wrap; align-items: center; row-gap: .05rem; }
+.gm.is-split .match-chatbar { flex: 1 1 1.72rem; min-width: 1.66rem; max-width: 1.74rem; }
+.gm.is-split .match-chatbar__form { gap: .04rem; }
+.gm.is-split .match-chatbar__input { height: .38rem; padding: 0 .08rem; font-size: max(.13rem, 11px); }
+.gm.is-split .match-chatbar__send.gm__gear,
+.gm.is-split .ewheel__iconbtn.gm__gear { width: .38rem; height: .38rem; }
+.gm.is-split .match-chatbar__send .icon,
+.gm.is-split .ewheel__iconbtn .icon { width: .2rem; height: .2rem; }
+.gm.is-split .match-chatbar__history { width: max(2.9rem, 220px); }
+.gm.is-split .ewheel:has(.ewheel__iconbtn) .ewheel__panel { left: -1.6rem; right: auto; }
 .match-communication--floating {
   position: fixed; left: calc(var(--sa-l, 0px) + .24rem); bottom: calc(var(--sa-b, 0px) + .24rem);
   z-index: calc(var(--z-screen) + 1); display: flex; align-items: flex-end; gap: .1rem;
@@ -183,7 +248,7 @@
 .ebubble.has-sprite { background: var(--ebubble-bg) center / 100% 100% no-repeat; }
 .ebubble.has-sprite::before, .ebubble.has-sprite::after { content: none; }
 /* in the team panel the bubble is anchored beside the row (placement: screens/game.css .team__bubble) */
-.ebubble.team__bubble { position: absolute; }
+.ebubble.team__bubble { position: absolute; z-index: 25; }
 .ebubble__icon { position: absolute; left: .26rem; top: .12rem; width: .68rem; height: .70rem; display: grid; place-items: center; }
 .ebubble .eart { width: 100%; height: 100%; }
 
@@ -196,7 +261,7 @@
   height: 2.6rem;
   overflow: hidden;
   pointer-events: none;
-  z-index: 15;
+  z-index: 22;
 }
 .gm__hud > .cdanmaku,
 .cdanmaku * {

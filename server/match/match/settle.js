@@ -77,7 +77,7 @@ export class MatchSettle {
     }
     this.eliminateBroken();
     this.fields = [];
-    this.watchers.clear();
+    this._clearWatchers();
     this.markPublic();
     onSettle(this); // one emote per alive AI per round (enabled by default; SP_BOT_EMOTES=0 silences it)
     this.setDeadline(DELAYS.SETTLE / 1000, () => this.afterSettle(), { silent: this.soloUntimed });

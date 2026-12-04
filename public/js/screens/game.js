@@ -85,10 +85,13 @@ import { AiTakeoverPanel } from '../ui/aiTakeover.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { PHASE, GEO } from '../../../shared/constants.js';
 import { ruleOption } from '../../../shared/plugins/rules.js';
-import { html, Spinner, PhaseBanner, ResultDialog, Icon, Button, confirmDialog, closeAllDialogs, useTicker } from '../ui/components.js';
+import { html, Spinner, PhaseBanner, ResultDialog, Icon, Button, confirmDialog, closeAllDialogs, useTicker, Fragment } from '../ui/components.js';
 import { useGameData, GIcon } from '../ui/gameComponents.js';
-import { useFieldView } from '../ui/fieldHost.js';
-import { TopBar, liveLp, ownLeaks, uniteRemaining, tempInfo, tempReadyReason } from '../ui/hud.js';
+import { useFieldView, hudPadding, hudBands } from '../ui/fieldHost.js';
+import {
+  SplitWindowHeader, SplitFieldPane, SplitDpCounters, useSplitPaneFeed, createFieldFeedBus, splitPanePadding, splitPaneHud,
+} from '../ui/splitField.js';
+import { TopBar, TopRightControls, liveLp, ownLeaks, uniteRemaining, tempInfo, tempReadyReason } from '../ui/hud.js';
 import { BondStrip, BondPopup } from '../ui/bondStrip.js';
 import { TeamPanel, flyOpsFor, flyOpChessId, mergeFlyOps, bondPopupNav } from '../ui/teamPanel.js';
 import { ShopBar } from '../ui/shopBar.js';
@@ -130,7 +133,6 @@ import { bondRingStyle } from '../ui/matchTheme.js';
 import { avatarBadgePack, hasAvatarBadges } from '../ui/avatarBadges.js';
 import { RegRoundResult, RegHelpBattle, RegYourTurn, packBanners } from '../ui/prefab/banners.js';
 import { countdownFoot } from '../ui/prefab/hud.js';
-import { openGuide } from '../ui/guide.js';
 import { actions, onRefreshBusy } from '../ui/gameActions.js';
 import { isHealingRange, rangeStyle } from '../ui/rangeStyle.js';
 import { FacingWheel, RangeStripes, holdPiece, setPieceDir, syncPieceDirs, showRange, useTileScreen } from '../ui/facingWheel.js';
@@ -149,6 +151,8 @@ import {
   countdownState, shopBlockReason, stageOverrides, effectiveStage, watchTarget, dropFailureReason,
   previewEnemyKey, prepCamera, prepCameraFor, deployFoldsShop, deployZoomStep, deployZoomRemember, prepDeployCamera, deployFieldOf, fieldTile, panelSide, panelSlots, bondPopupPlace, PHONE_PANEL_QUERY, PHONE_PANEL_K, unitLoadout, deployedRecord,
   mergeTarget, mergeProgress, readyFundsPrompt, readyCommandPrompt, readyOverflowPrompt, readyPrompt, readyShopFold, ownerBandId, ownDiyRecord, ownDiyPick, ownStandIn, roundStartReplay, heldDraftPub,
+  maxSplitWindows, canUseSplitScreen, reconcileSplitPanes, resolvePaneTarget, splitGridMetrics,
+  effectiveSplitPanes, addSplitPaneInContext, switchSplitTargetInContext, closeSplitPaneInContext,
 } from '../ui/gameLogic.js';
 import { toast } from '../ui/toasts.js';
 import { BriefingScreen } from './briefing.js';
@@ -337,7 +341,27 @@ function MatchScreen({ communication = null } = {}) {
   const hostRef = useRef(null);
   const barRef = useRef(null);
   const hudElRef = useRef(null);                         // .gm__hud (inside the safe-area insets: the panels' frame)
-  const { view, kind: viewKind } = useFieldView(hostRef);
+  const [splitPanes, setSplitPanes] = useState([]);      // [] = single screen; ≥2 = persisted split-screen windows [{ id, targetId }]
+  const splitActiveRef = useRef(false);
+  const pane0InteractivePrepRef = useRef(false);
+  const splitIdSeqRef = useRef(0);
+  const paneViewsRef = useRef(new Map());
+  const [, setPaneViewTick] = useState(0);
+  const onPaneViewReady = useCallback((id, v) => {
+    if (v) paneViewsRef.current.set(id, v);
+    else paneViewsRef.current.delete(id);
+    setPaneViewTick((n) => n + 1);
+  }, []);
+  const feedBus = useMemo(() => createFieldFeedBus(), []);
+  const { view: primaryView, kind: primaryViewKind } = useFieldView(hostRef, {
+    primary: true,
+    padding: (k, sz) => (splitActiveRef.current
+      ? splitPanePadding(hostRef.current, k, sz, { interactivePrep: pane0InteractivePrepRef.current })
+      : hudPadding(k, sz)),
+    hud: (k, sz, o) => (splitActiveRef.current
+      ? splitPaneHud(hostRef.current, k, sz, o, { interactivePrep: pane0InteractivePrepRef.current })
+      : hudBands(k, sz, o)),
+  });
 
   const [watching, setWatching] = useState(null);        // fieldId the player chose to watch (null = home)
   const [watchWho, setWatchWho] = useState(null);        // { fieldId, playerId }: the teammate picked with 前往查看
@@ -360,7 +384,7 @@ function MatchScreen({ communication = null } = {}) {
   // Off unless the setting is on. A gameplay-plugin room (modRoom: content.vanilla === false) is simulated in a
   // Worker, which has no damaged/heal data, so the button stays hidden. The hud.right ui-slot is not this gate.
   const [metricsOpen, setMetricsOpen] = useState(false);
-  const showMetrics = metricsSetting && !modRoom && !spectator;
+  const showMetrics = metricsSetting && !spectator;
   useEffect(() => { if (!showMetrics) setMetricsOpen(false); }, [showMetrics]);
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -437,8 +461,20 @@ function MatchScreen({ communication = null } = {}) {
     wasAlive.current = alive;
     if (downedArtReady() && downedDue({ was, alive, spectator, pub, myId })) setDowned(true);
   }, [alive, !!(priv || meP)]);
+  const splitViewState = effectiveSplitPanes(splitPanes, pub, { myId, alive, spectator });
+  const activePanes = splitViewState.panes;
+  const splitSuspended = splitViewState.suspendedUnite;
+  const splitMode = activePanes.length >= 2;
+  splitActiveRef.current = splitMode;
   const home = homeFieldId(pub, myId);
-  const watchingOther = !!watching && watching !== home && watching !== ownFieldId(myId);
+  const watchingOther = !splitMode && !!watching && watching !== home && watching !== ownFieldId(myId);
+  const ownPane = splitMode ? (activePanes.find((p) => p.targetId === myId && alive && !spectator) || null) : null;
+  const view = splitMode
+    ? (ownPane ? (ownPane.id === activePanes[0].id ? primaryView : (paneViewsRef.current.get(ownPane.id) || null)) : null)
+    : primaryView;
+  const viewKind = splitMode
+    ? (ownPane ? (view ? 'ready' : 'loading') : primaryViewKind)
+    : primaryViewKind;
   // Both the sidebar and 本局信息 follow the watched player in prep and combat; shared fields have no single owner.
   const fieldMembers = pub?.fields?.find(f => f.fieldId === field?.fieldId)?.players;
   const scoutPid = watchingOther && field ? (field.fieldId?.startsWith('n:') ? field.fieldId.slice(2)
@@ -588,7 +624,7 @@ function MatchScreen({ communication = null } = {}) {
     getChess: (id) => { const c = gd.chess(id); return ownDiyRecord(c, priv, { chess: data.get('chess'), backups: data.get('backups') }) || c; },
     getToken: gd.token, getItem: gd.item, getEffect: gd.effect, backups: gd.backups, morphMode,
   }), [priv, pub?.stageId, editable, gd.ready, deployField, data.locale(), morphMode]);
-  live.current = { pub, priv, field, view, editable, hasPersonalChoice, placeCtx, watching, watchWho, watchingOther, home, myId, alive, spectator, detail, drawer, bondOpen, emoteOpen, settingsOpen, exitOpen, drag, facing, sel, selBusy, pen, collapsedNow: collapsed, rewardMin, canvasShop: webglShopOn.on, localDone: false, canPause: false, paused };
+  live.current = { pub, priv, field, view, editable, hasPersonalChoice, placeCtx, watching, watchWho, watchingOther, home, myId, alive, spectator, solo, splitMode, pane0Id: activePanes[0]?.id || null, ownPaneId: ownPane?.id || null, detail, drawer, bondOpen, emoteOpen, settingsOpen, exitOpen, drag, facing, sel, selBusy, pen, collapsedNow: collapsed, rewardMin, canvasShop: webglShopOn.on, localDone: false, canPause: false, paused };
 
   // ---- camera: every request goes through setCam, which remembers it for the pen's way back -----------------------
   // the own prep board: the normal board, or — in the prep of a boss round — the player's half of the boss field
@@ -664,6 +700,186 @@ function MatchScreen({ communication = null } = {}) {
   const overridesKey = JSON.stringify(overrides);
   const ownStage = useMemo(() => effectiveStage(baseStage, overrides), [baseStage, overridesKey]);
 
+  // ---- split-screen multi-window support -----------------------------------------------------------------
+  const splitAvailable = canUseSplitScreen(pub, { solo });
+  const splitMax = isBossPhase(phase) && Array.isArray(pub?.bossPairs) && pub.bossPairs.length > 0
+    ? pub.bossPairs.length
+    : maxSplitWindows(players);
+  const splitGrid = splitMode ? splitGridMetrics(activePanes.length) : null;
+  const ownResolved = ownPane ? resolvePaneTarget(pub, ownPane.targetId, { myId, alive, spectator }) : null;
+  const pane0 = splitMode ? activePanes[0] : null;
+  const pane0Resolved = pane0 ? resolvePaneTarget(pub, pane0.targetId, { myId, alive, spectator }) : null;
+  const pane0IsOwnInteractive = !!(pane0Resolved && (pane0Resolved.kind === 'ownPrep' || (pane0Resolved.kind === 'combat' && pane0.targetId === myId && alive && !spectator)));
+  pane0InteractivePrepRef.current = !!(pane0Resolved && pane0Resolved.kind === 'ownPrep');
+
+  const [splitOwnField, setSplitOwnField] = useState(null);
+  const ownTargetFieldId = ownResolved?.kind === 'combat' ? ownResolved.fieldId : null;
+  const activeField = splitMode
+    ? (ownPane && ownTargetFieldId
+      ? (splitOwnField?.fieldId === ownTargetFieldId ? splitOwnField : (field?.fieldId === ownTargetFieldId ? field : null))
+      : null)
+    : field;
+
+  const inspectSplitPiece = useCallback((e, { field: sf, fieldId: sfid, paneId = null } = {}) => {
+    if (!e) return;
+    audio.sfx('click', { volume: 0.4 });
+    const penKey = previewEnemyKey(e);
+    if (penKey) { setDetail({ kind: 'enemy', id: penKey, paneId }); return; }
+    if (e.unitId != null || e.unit) {
+      setDetail({
+        kind: 'unit', unit: e.unit || null, unitId: e.unitId, uid: e.uid,
+        prepMapChar: e.prepMapChar === true, fieldId: sfid || sf?.fieldId || null, fieldMeta: sf || null, paneId,
+      });
+    }
+  }, []);
+  const inspectSplitTile = useCallback((t, { stage: st, field: sf, devices, snap, paneId = null } = {}) => {
+    if (!t || !Number.isInteger(t.row) || !Number.isInteger(t.col)) return;
+    const [row, col] = [t.row, t.col];
+    const stage = st || baseStage;
+    const device = sf && !sf.prep
+      ? deviceTipAt(stage, row, col, { units: devices ? [...devices.values()] : [], snap: snap || new Map() })
+      : deviceInfo(stage, row, col);
+    if (device) {
+      audio.sfx('click', { volume: 0.4 });
+      setSel(null);
+      setDetail({ kind: 'device', device, paneId });
+      return;
+    }
+    const info = terrainInfo(stage, row, col);
+    if (!info) return;
+    audio.sfx('click', { volume: 0.4 });
+    setSel(null);
+    setDetail({ kind: 'terrain', terrain: info, paneId });
+  }, [baseStage]);
+
+  const pane0Feed = useSplitPaneFeed({
+    view: primaryView,
+    enabled: splitMode && !pane0IsOwnInteractive && !!pane0Resolved?.fieldId,
+    paneId: pane0?.id || null,
+    targetId: pane0?.targetId || null,
+    targetFieldId: pane0Resolved?.fieldId || null,
+    pub,
+    myId,
+    baseStage,
+    bus: feedBus,
+    battleRunner,
+    audioEnabled: !ownPane,
+    onInspectPiece: inspectSplitPiece,
+    onInspectTile: inspectSplitTile,
+  });
+
+  useEffect(() => {
+    if (!splitAvailable) {
+      if (splitPanes.length) setSplitPanes([]);
+      return;
+    }
+    if (splitPanes.length >= 2) {
+      const next = reconcileSplitPanes(splitPanes, pub?.players);
+      if (JSON.stringify(next) !== JSON.stringify(splitPanes)) setSplitPanes(next);
+    }
+  }, [splitAvailable, pub?.players]);
+
+  const splitPhaseKey = `${pub?.phase}:${pub?.round}`;
+  useEffect(() => {
+    feedBus.clear();
+    setSplitOwnField(null);
+  }, [splitPhaseKey, splitMode]);
+
+  const prevSplitModeRef = useRef(splitMode);
+  useEffect(() => {
+    if (prevSplitModeRef.current && !splitMode && splitPanes.length >= 2) {
+      setWatching(null);
+      setWatchWho(null);
+    }
+    prevSplitModeRef.current = splitMode;
+  }, [splitMode, splitPanes.length >= 2]);
+
+  useEffect(() => {
+    if (!splitMode) return undefined;
+    const pushF = (msg) => {
+      if (!msg || typeof msg.fieldId !== 'string') return;
+      feedBus.pushField(msg);
+      if (ownTargetFieldId && msg.fieldId === ownTargetFieldId) setSplitOwnField(msg);
+    };
+    const pushS = (s) => feedBus.pushSnap(s);
+    const pushE = (e) => feedBus.pushEv(e);
+    const offs = [net.on('m.field', pushF), net.on('b.snap', pushS), net.on('b.ev', pushE)];
+    if (battleRunner) {
+      offs.push(battleRunner.on('field', pushF), battleRunner.on('snap', pushS), battleRunner.on('ev', pushE));
+    }
+    if (field && typeof field.fieldId === 'string') pushF(field);
+    return () => { for (const off of offs) { try { off(); } catch { /* ignore */ } } };
+  }, [splitMode, ownTargetFieldId, feedBus]);
+
+  const splitTargetsKey = activePanes.map((p) => `${p.id}:${p.targetId}:${(p.partnerIds || []).join(',')}`).join('|');
+  useEffect(() => {
+    if (!splitMode) {
+      battleRunner?.setExtraFields?.([]);
+      actions.watchSplit([]);
+      return;
+    }
+    const extraRunner = [];
+    const serverSplit = [];
+    const seenRunner = new Set();
+    const seenServer = new Set();
+    for (const p of activePanes) {
+      const r = resolvePaneTarget(pub, p.targetId, { myId, alive, spectator });
+      if (!r.fieldId) continue;
+      if (r.kind === 'combat' && !seenRunner.has(r.fieldId)) {
+        seenRunner.add(r.fieldId);
+        extraRunner.push(r.fieldId);
+      }
+      const isOwnCombat = r.kind === 'combat' && ownPane && p.id === ownPane.id;
+      if ((r.kind === 'scoutPrep' || (r.kind === 'combat' && !isOwnCombat)) && !seenServer.has(r.fieldId)) {
+        seenServer.add(r.fieldId);
+        serverSplit.push(r.fieldId);
+      }
+    }
+    battleRunner?.setExtraFields?.(extraRunner);
+    actions.watchSplit(serverSplit);
+  }, [splitMode, splitTargetsKey, splitPhaseKey, conn.status === 'online', alive, spectator, ownPane?.id, pub?.fields]);
+
+  useEffect(() => () => {
+    battleRunner?.setExtraFields?.([]);
+    actions.watchSplit([]);
+  }, []);
+
+  const addSplit = useCallback(() => {
+    const L = live.current;
+    if (!canUseSplitScreen(L.pub, { solo: L.solo }) || L.pub?.phase === PHASE.UNITE) return;
+    setSplitPanes((prev) => {
+      let first = prev.length === 0;
+      const primaryTargetId = L.watchingOther
+        ? (L.watchWho?.playerId || (typeof L.watching === 'string' && L.watching.startsWith('n:') ? L.watching.slice(2) : null) || L.myId)
+        : L.myId;
+      return addSplitPaneInContext(prev, L.pub, {
+        myId: L.myId,
+        primaryTargetId,
+        nextId: () => {
+          if (first) { first = false; return 'pane-0'; }
+          return `pane-${++splitIdSeqRef.current}`;
+        },
+      });
+    });
+    audio.sfx('tab', { volume: 0.5 });
+  }, []);
+
+  const exitSplit = useCallback(() => {
+    setSplitPanes([]);
+    setWatching(null);
+    setWatchWho(null);
+    if (live.current.alive && !live.current.spectator && live.current.watching) {
+      const target = isCombatPhase(live.current.pub?.phase) ? live.current.home : ownFieldId(live.current.myId);
+      actions.watch(target);
+    }
+    audio.sfx('back', { volume: 0.5 });
+  }, []);
+
+  const switchPaneTarget = useCallback((paneId, targetId) => {
+    setSplitPanes((prev) => switchSplitTargetInContext(prev, paneId, targetId, live.current.pub));
+    audio.sfx('tab', { volume: 0.4 });
+  }, []);
+
   // ---- field view wiring ---------------------------------------------------------------------------------
   const lastFieldRef = useRef(null);
   const viewModeRef = useRef(null);
@@ -685,7 +901,7 @@ function MatchScreen({ communication = null } = {}) {
   // prep rendering (own board) vs battle rendering (m.field). The field object present when prep starts is stale
   // (last round's battle): combat only enters an m.field pushed after that (a new object), and every new m.field
   // push (watch switch, reconnect) re-enters the battle view.
-  const showPrep = (mode === 'prep' || mode === 'boot') && !watchingOther;
+  const showPrep = (mode === 'prep' || mode === 'boot') && !watchingOther && (!splitMode || !!ownPane);
 
   // public issue #602: while a piece is picked up on the own prep board — a deploy / equip / reposition drag, or the
   // direction wheel a legal drop opens — the official client folds the shop and zooms to the shop-collapsed prep
@@ -700,14 +916,14 @@ function MatchScreen({ communication = null } = {}) {
   // the shop bar is shown folded (收起; the pen folds it for itself: the player's own state is the one it returns to) —
   // the own prep board then takes the official shop-collapsed camera (public issue #5, gameLogic prepCameraFor);
   // a deploy interaction folds it for the interaction's duration (public issue #602).
-  const shopFolded = showShop && (pen ? penRef.current.collapsed : (collapsed || deployFold));
+  const shopFolded = splitMode ? true : (showShop && (pen ? penRef.current.collapsed : (collapsed || deployFold)));
   // the shop bar / board layout's displayed fold: the player's 收起 state, temporarily folded while deploying.
   const deployPartial = deployFold && playerSettings.prepDeployFold === 'partial' && !collapsed;
   const barCollapsed = collapsed || (deployFold && !deployPartial);
 
   // own board (prep, or a battle field the player fights on) → the stage with the player's overrides; a teammate's
   // board → the plain stage (their overrides are not known here)
-  const shownField = showPrep ? null : field;
+  const shownField = showPrep ? null : activeField;
   const bossRoute = phase === PHASE.PREP
     ? (showPrep ? priv?.bossRoute : shownField?.prep ? shownField.bossRoute : null)
     : null;
@@ -757,12 +973,12 @@ function MatchScreen({ communication = null } = {}) {
     }
     if (!view) return;
     if (showPrep) {
-      if (field?.prep) staleFieldRef.current = field; // a prep scouting board is never a battle to enter
+      if (activeField?.prep) staleFieldRef.current = activeField; // a prep scouting board is never a battle to enter
       if (viewModeRef.current !== 'prep') {
         audio.stopBondCue('battle');
         // the battle we just left (or whatever was stored before mount) must not be re-entered next combat;
         // an m.field that arrives during prep (the upcoming battle) is a new object and will be entered
-        staleFieldRef.current = field;
+        staleFieldRef.current = activeField;
         const pc = prepCameraFor(pub, myId, shopFolded);
         setCam(pc.kind, pc.opts);
         prepCamSeen.current = prepCamKey;
@@ -780,61 +996,61 @@ function MatchScreen({ communication = null } = {}) {
       return;
     }
     const wanted = combat || mode === 'settle' || watchingOther;
-    if (!wanted || !field || !field.fieldId || field === staleFieldRef.current || field === enteredFieldRef.current) return;
-    if (watchingOther && !combat && field.fieldId !== watching) return; // an older push while switching
-    if (lastFieldRef.current && lastFieldRef.current !== field.fieldId) setDetail((d) => (inBattleCard(d) ? null : d));
-    enteredFieldRef.current = field;
-    lastFieldRef.current = field.fieldId;
+    if (!wanted || !activeField || !activeField.fieldId || activeField === staleFieldRef.current || activeField === enteredFieldRef.current) return;
+    if (watchingOther && !combat && activeField.fieldId !== watching) return; // an older push while switching
+    if (lastFieldRef.current && lastFieldRef.current !== activeField.fieldId) setDetail((d) => (inBattleCard(d) ? null : d));
+    enteredFieldRef.current = activeField;
+    lastFieldRef.current = activeField.fieldId;
     reentryRef.current = null;
     viewModeRef.current = 'battle';
     snapUnitsRef.current = new Map();
     bondTimerSnapRef.current = null;
-    const early = evBufRef.current.get(field.fieldId);
-    evBufRef.current.delete(field.fieldId);
+    const early = evBufRef.current.get(activeField.fieldId);
+    evBufRef.current.delete(activeField.fieldId);
     // Crates and turrets are absent from a start-of-battle meta and arrive once, as spawn events. Re-entering the
     // same field from a refresh that repeats that meta (the subscription below asks for one) must not drop them.
-    const noted = noteDeviceUnits(new Map(), { units: field.units, events: early });
-    deviceUnitsRef.current = deviceUnitsForEntry(previousDevices, noted, previousFieldId != null && previousFieldId === field.fieldId);
+    const noted = noteDeviceUnits(new Map(), { units: activeField.units, events: early });
+    deviceUnitsRef.current = deviceUnitsForEntry(previousDevices, noted, previousFieldId != null && previousFieldId === activeField.fieldId);
     // The renderer clears its unit metadata on entry too. Restore known devices there as well as in the card lookup;
     // otherwise their next HP tuple becomes an unknown enemy whose pieceClick consumes the device's tileClick.
-    const units = Array.isArray(field.units) ? [...field.units] : [];
+    const units = Array.isArray(activeField.units) ? [...activeField.units] : [];
     const ids = new Set(units.map((u) => u?.id));
     for (const [id, info] of deviceUnitsRef.current) if (!ids.has(id)) units.push(info);
-    view.enterBattle({ ...field, units });
-    const earlySnap = snapBufRef.current.get(field.fieldId);
-    snapBufRef.current.delete(field.fieldId);
+    view.enterBattle({ ...activeField, units });
+    const earlySnap = snapBufRef.current.get(activeField.fieldId);
+    snapBufRef.current.delete(activeField.fieldId);
     // a scouted prep board frames like the own prep with the shop folded (the bench row included, app.js camRect);
     // 'prep' expands the rect's top to the hand row
-    const kind = field.prep ? 'prep' : (field.kind === 'hidden' ? 'boss' : field.kind || 'normal');
-    const pf = (Array.isArray(pub?.fields) ? pub.fields : []).find((f) => f && f.fieldId === field.fieldId);
-    const members = Array.isArray(pf?.players) ? pf.players : Array.isArray(field.players) ? field.players : [];
-    const sides = field.sides && typeof field.sides === 'object' ? field.sides : null;
+    const kind = activeField.prep ? 'prep' : (activeField.kind === 'hidden' ? 'boss' : activeField.kind || 'normal');
+    const pf = (Array.isArray(pub?.fields) ? pub.fields : []).find((f) => f && f.fieldId === activeField.fieldId);
+    const members = Array.isArray(pf?.players) ? pf.players : Array.isArray(activeField.players) ? activeField.players : [];
+    const sides = activeField.sides && typeof activeField.sides === 'object' ? activeField.sides : null;
     // a scouted board of a boss round's prep (Match.prepFieldMeta: the boss-field rows, `side` = the scouted player's
     // half) is framed by the boss-field prep camera of that half — the leader standing at its spawn (item 55)
-    const side = field.prep && (field.side === 'L' || field.side === 'R') ? field.side
+    const side = activeField.prep && (activeField.side === 'L' || activeField.side === 'R') ? activeField.side
       : sides && sides[myId] ? sides[myId] : members.length > 1 && members.indexOf(myId) === 1 ? 'R' : 'L';
     // local simulation (client-side combat) feeds a frame per animation frame: no network jitter buffer
-    view.raw?.setLocalFeed?.({ on: !!field.local, speed: field.speed });
+    view.raw?.setLocalFeed?.({ on: !!activeField.local, speed: activeField.speed });
     // a lone 联防 helper starts on its own half with the ‹ › pill on that half (全景 stays one press away)
-    const helperHalf = field.prep ? null : loneHalf(field);
+    const helperHalf = activeField.prep ? null : loneHalf(activeField);
     setLayer(helperHalf || 'ALL');
     // a lone player's boss field (solo modes, the odd player of a co-op Final Assault: the `_s` templates route every
     // enemy to the left objective) is framed on its own half like the ‹ › half view; pairs start on 全景
     const lone = kind === 'boss' && members.length === 1;
-    setCam(kind, helperHalf ? layerCamera(field, helperHalf, side)
-      : lone ? { rect: field.rect, side, half: true } : { rect: field.rect, side, ...(field.prep ? { shop: false } : {}) });
-    audio.setFieldUnits(field.units);
+    setCam(kind, helperHalf ? layerCamera(activeField, helperHalf, side)
+      : lone ? { rect: activeField.rect, side, half: true } : { rect: activeField.rect, side, ...(activeField.prep ? { shop: false } : {}) });
+    audio.setFieldUnits(activeField.units);
     if (early && early.length) {
       // replay state-bearing events only (a burst of stale hit sparks / damage numbers would look wrong)
       view.pushEvents(early);
       audio.handleBattleEvents(audioEarly(early));   // (the 'spawn' tuples only: the sound would replay every old death, deploy and cast)
     }
-    if (!earlySnap && (field.prep || !combat) && Array.isArray(field.units)) {
+    if (!earlySnap && (activeField.prep || !combat) && Array.isArray(activeField.units)) {
       // prep scouting: no battle snapshots follow. A later m.field for this board (the teammate moved) re-enters
       // above and places the units again, including an empty board (GitHub #87).
       view.pushSnapshot({
-        fieldId: field.fieldId, gt: 0,
-        units: field.units.filter((u) => u && u.id != null).map((u) => [u.id, Number(u.x) || 0, Number(u.y) || 0, u.maxHp || 1, u.maxHp || 1, 0, 0, 0, 0]),
+        fieldId: activeField.fieldId, gt: 0,
+        units: activeField.units.filter((u) => u && u.id != null).map((u) => [u.id, Number(u.x) || 0, Number(u.y) || 0, u.maxHp || 1, u.maxHp || 1, 0, 0, 0, 0]),
       });
     }
     if (earlySnap) {
@@ -846,19 +1062,32 @@ function MatchScreen({ communication = null } = {}) {
       hudRef.current = snapHud(earlySnap);
       setHud(hudRef.current);
     }
-  }, [view, showPrep, priv, editable, field, combat, mode, watchingOther, watching, holdSeq]);
+  }, [view, showPrep, priv, editable, activeField, combat, mode, watchingOther, watching, holdSeq]);
 
   useEffect(() => {
     view?.setBossRoute?.(bossRouteVisible ? bossRoute : null);
-  }, [view, field, showPrep, bossRoute, bossRouteVisible]);
+  }, [view, activeField, showPrep, bossRoute, bossRouteVisible]);
+
+  // Re-frame camera cleanly when split-screen layout or panes change.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      primaryView?.resize?.();
+      for (const v of paneViewsRef.current.values()) v?.resize?.();
+      if (splitMode && showPrep && view) {
+        const pc = prepCameraFor(pub, myId, shopFolded);
+        setCam(pc.kind, { ...pc.opts, instant: true });
+      }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [splitMode, activePanes.length, ownPane?.id, bondsCollapsed, showShop, pub?.phase]);
 
   // A finished field has a cosmetic tail; a paused/stalled field retains its combat pose.
   useEffect(() => {
-    if (!view || showPrep || !field?.fieldId || field.prep) return;
-    const pf = pub?.fields?.find((f) => f.fieldId === field.fieldId);
-    const done = field.local ? battleState?.fieldId === field.fieldId && battleState.done : pf?.live === false;
-    if (done || field.live === false) view.finishBattle?.();
-  }, [view, showPrep, field, battleState?.fieldId, battleState?.done, pub?.fields]);
+    if (!view || showPrep || !activeField?.fieldId || activeField.prep) return;
+    const pf = pub?.fields?.find((f) => f.fieldId === activeField.fieldId);
+    const done = activeField.local ? battleState?.fieldId === activeField.fieldId && battleState.done : pf?.live === false;
+    if (done || activeField.live === false) view.finishBattle?.();
+  }, [view, showPrep, activeField, battleState?.fieldId, battleState?.done, pub?.fields]);
 
   // the round start (PR #416 by @Cromemadnd; the maintainer's confirmation from official play, 2026-10-13): the own board's
   // pieces replay their Start clip and landing sound one after another in deployment order — once per round, in 回合开始, on
@@ -957,11 +1186,11 @@ function MatchScreen({ communication = null } = {}) {
     if (battleRunner) offs.push(battleRunner.on('field', onFieldMeta), battleRunner.on('snap', onSnap), battleRunner.on('ev', onEv), battleRunner.on('result', onResult));
     // Metadata must include enemies/tokens spawned before this renderer existed, not only events buffered during
     // loading. Subscribe first so the reshow's metadata and snapshot take the ordinary buffered re-entry path.
-    if (view && !showPrep && field?.fieldId) {
-      if (field.local) battleRunner?.reshow();
+    if (view && !showPrep && activeField?.fieldId) {
+      if (activeField.local) battleRunner?.reshow(splitMode ? activeField.fieldId : null);
       else if (combat || watchingOther) {
-        const who = watchWho?.fieldId === field.fieldId ? watchWho.playerId : null;
-        net.request('g.watch', { fieldId: field.fieldId, ...(who ? { playerId: who } : {}) }).catch(() => {});
+        const who = watchWho?.fieldId === activeField.fieldId ? watchWho.playerId : null;
+        net.request('g.watch', { fieldId: activeField.fieldId, ...(who ? { playerId: who } : {}) }).catch(() => {});
       }
     }
     return () => { for (const off of offs) { try { off(); } catch { /* ignore */ } } clearTimeout(pending); };
@@ -1007,10 +1236,10 @@ function MatchScreen({ communication = null } = {}) {
 
   // 联防 / 最终攻势: the ‹ › pill moves the camera between the field's halves and 全景 (research 09 §3.1)
   useEffect(() => {
-    if (!view || !field || !field.local || !isCombatPhase(phase)) return;
-    if (!cameraLayers(field, pub, myId).length) return;
-    const kind = field.kind === 'hidden' ? 'boss' : field.kind;
-    setCam(kind, layerCamera(field, layer, sidesOf(field)[myId] || 'L'));
+    if (!view || !activeField || !activeField.local || !isCombatPhase(phase)) return;
+    if (!cameraLayers(activeField, pub, myId).length) return;
+    const kind = activeField.kind === 'hidden' ? 'boss' : activeField.kind;
+    setCam(kind, layerCamera(activeField, layer, sidesOf(activeField)[myId] || 'L'));
   }, [layer]);
 
   // 前往查看 of a teammate on a two-half shared field (a 联防 leaker / an eliminated spectator tapping a helper or a pair
@@ -1430,6 +1659,10 @@ function MatchScreen({ communication = null } = {}) {
 
   const watchPlayer = useCallback((p) => {
     const L = live.current;
+    if (L.splitMode) {
+      if (p?.playerId) setSplitPanes((prev) => switchSplitTargetInContext(prev, L.pane0Id || prev[0]?.id, p.playerId, L.pub));
+      return;
+    }
     if (isClientCombat(L.pub)) {
       const observing = !!L.watching && L.watching !== L.home && L.watching !== ownFieldId(L.myId);
       const t = observeTarget(p, L.pub, L.myId, { observing, ownDone: !!L.localDone, liveWatch: !!L.liveWatch });
@@ -1450,6 +1683,31 @@ function MatchScreen({ communication = null } = {}) {
     const t = watchTarget(p, L.pub, L.myId);
     if (t.reason) { toast(t.reason, 'warn'); audio.sfx('error', { volume: 0.5 }); return; }
     requestWatch(t.fieldId, p.playerId);
+  }, []);
+  const watchPlayerRef = useRef(watchPlayer);
+  watchPlayerRef.current = watchPlayer;
+
+  const closePane = useCallback((paneId) => {
+    setSplitPanes((prev) => {
+      const res = closeSplitPaneInContext(prev, paneId, live.current.pub);
+      if (!res.panes.length) {
+        const L = live.current;
+        const rem = res.remainingTargetId;
+        if (rem && rem !== L.myId) {
+          const p = (L.pub?.players || []).find((x) => x && x.playerId === rem);
+          if (p) setTimeout(() => watchPlayerRef.current?.(p), 0);
+        } else {
+          setWatching(null);
+          setWatchWho(null);
+          if (L.alive && !L.spectator && L.watching) {
+            const target = isCombatPhase(L.pub?.phase) ? L.home : ownFieldId(L.myId);
+            actions.watch(target);
+          }
+        }
+      }
+      return res.panes;
+    });
+    audio.sfx('back', { volume: 0.4 });
   }, []);
 
   const watchField = useCallback((fid) => { requestWatch(fid); }, []);
@@ -1574,15 +1832,16 @@ function MatchScreen({ communication = null } = {}) {
       view.on('pieceClick', (e) => {
         if (!e) return;
         audio.sfx('click', { volume: 0.4 });
+        const L = live.current;
+        const paneId = L.splitMode ? (L.ownPaneId || L.pane0Id || null) : null;
         // an enemy of the preview pen (research 09 §2.2 "Intel": tap it for its detail card)
         const penKey = previewEnemyKey(e);
-        if (penKey) { setDetail({ kind: 'enemy', id: penKey }); return; }
-        if (e.unitId != null || e.unit) { setDetail({ kind: 'unit', unit: e.unit || null, unitId: e.unitId, uid: e.uid, prepMapChar: e.prepMapChar === true }); return; }
+        if (penKey) { setDetail({ kind: 'enemy', id: penKey, paneId }); return; }
+        if (e.unitId != null || e.unit) { setDetail({ kind: 'unit', unit: e.unit || null, unitId: e.unitId, uid: e.uid, prepMapChar: e.prepMapChar === true, paneId }); return; }
         if (!Number.isInteger(e.uid)) return;
-        setDetail({ kind: 'piece', uid: e.uid });
+        setDetail({ kind: 'piece', uid: e.uid, paneId });
         // a tap selects an own piece (underframe + range); right-click / long-press only opens its detail card. A tap on
         // the piece that was selected when the press started deselects it.
-        const L = live.current;
         if (e.detail || e.button === 2 || !L.editable || L.facing) return;
         const wasSel = pressSel.current === e.uid;
         pressSel.current = null;
@@ -1595,6 +1854,7 @@ function MatchScreen({ communication = null } = {}) {
       view.on('tileClick', (t) => {
         if (!t || !Number.isInteger(t.row) || !Number.isInteger(t.col)) return;
         const L = live.current;
+        const paneId = L.splitMode ? (L.ownPaneId || L.pane0Id || null) : null;
         const [row, col] = t.stageTile ? [t.row, t.col] : L.terrainTile(t.row, t.col);
         const device = L.deviceBattle
           ? deviceTipAt(L.terrainStage, row, col, { units: [...deviceUnitsRef.current.values()], snap: snapUnitsRef.current })
@@ -1602,14 +1862,14 @@ function MatchScreen({ communication = null } = {}) {
         if (device) {
           audio.sfx('click', { volume: 0.4 });
           setSel(null);
-          setDetail({ kind: 'device', device });
+          setDetail({ kind: 'device', device, paneId });
           return;
         }
         const info = terrainInfo(L.terrainStage, row, col);
         if (!info) return;
         audio.sfx('click', { volume: 0.4 });
         setSel(null);
-        setDetail({ kind: 'terrain', terrain: info });
+        setDetail({ kind: 'terrain', terrain: info, paneId });
       }),
     ];
     return () => { moveOff?.(); for (const off of offs) { try { off?.(); } catch { /* ignore */ } } };
@@ -1656,9 +1916,10 @@ function MatchScreen({ communication = null } = {}) {
 
   // a press on the field deselects (a tap on a piece selects it again at release — see pieceClick)
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return undefined;
-    const onDown = () => {
+    const screen = hudElRef.current?.parentElement;
+    if (!screen) return undefined;
+    const onDown = (e) => {
+      if (!e.target?.closest?.('.gm__field, .split-pane__field')) return;
       const L = live.current;
       pressSel.current = L.sel ? L.sel.uid : null;
       if (L.sel) setSel(null);
@@ -1666,8 +1927,8 @@ function MatchScreen({ communication = null } = {}) {
       // press (a press on a piece re-opens its card at release, pieceClick)
       setDetail((d) => (closesOnFieldPress(d) ? null : d));
     };
-    host.addEventListener('pointerdown', onDown, true);
-    return () => host.removeEventListener('pointerdown', onDown, true);
+    screen.addEventListener('pointerdown', onDown, true);
+    return () => screen.removeEventListener('pointerdown', onDown, true);
   }, []);
 
   // Close the bond popup on an outside press. Bond-strip discs, detail-card chips, the 本局信息 chips and the
@@ -1690,7 +1951,7 @@ function MatchScreen({ communication = null } = {}) {
     if (!screen) return undefined;
     const onDown = (e) => {
       if (!live.current.detail || e.target?.closest?.('.dpanel, .bpop, .bslot, .dbond, .team-ov__unit')) return;
-      if (e.target?.closest?.('.gm__field') && !closesOnFieldPress(live.current.detail)) return;
+      if (e.target?.closest?.('.gm__field, .split-pane__field') && !closesOnFieldPress(live.current.detail)) return;
       setDetail(null);
     };
     screen.addEventListener('pointerdown', onDown, true);
@@ -1704,7 +1965,7 @@ function MatchScreen({ communication = null } = {}) {
     const screen = hudElRef.current?.parentElement;
     if (!screen) return undefined;
     const onDown = (e) => {
-      if (!live.current.sel || e.target?.closest?.('.uframe, .gm__field, .dpanel, .bpop')) return;
+      if (!live.current.sel || e.target?.closest?.('.uframe, .gm__field, .split-pane__field, .dpanel, .bpop')) return;
       setSel(null);
     };
     screen.addEventListener('pointerdown', onDown, true);
@@ -1807,14 +2068,16 @@ function MatchScreen({ communication = null } = {}) {
   const detailTarget = useMemo(() => {
     if (detail?.kind !== 'unit') return detail;
     const id = detail.unitId ?? detail.unit?.id;
-    const u = (Array.isArray(field?.units) ? field.units : []).find((x) => x && x.id === id);
+    const f = (detail.fieldId && feedBus.getField(detail.fieldId)) || detail.fieldMeta || activeField;
+    const u = (Array.isArray(f?.units) ? f.units : []).find((x) => x && x.id === id);
     return u ? { ...detail, unit: u } : detail;
-  }, [detail, field]);
+  }, [detail, activeField]);
   const resolved = useMemo(() => resolveDetail(detailTarget, placeCtx.pieces, { priv, backups: gd.backups }), [detailTarget, placeCtx, gd.ready, data.locale()]);
   useEffect(() => { if (detail && !resolved && detail.kind === 'piece') setDetail(null); }, [resolved]);
   const snapHp = (() => {
     const id = resolved?.unitId;
-    const t = id != null ? snapUnitsRef.current.get(id) : null;
+    const splitSnap = detail?.fieldId ? feedBus.getSnap(detail.fieldId) : null;
+    const t = id != null ? (snapUnitsRef.current.get(id) || splitSnap?.units?.find?.((x) => Array.isArray(x) && x[0] === id)) : null;
     return t ? { hp: t[3], max: t[4] } : null;
   })();
   // a crate's / turret's card closes with it: destroyed (HP gone, or its tuple left the snapshots once the die animation
@@ -1855,8 +2118,9 @@ function MatchScreen({ communication = null } = {}) {
     // a battle unit's card, or an own board piece's card left open into the battle (its unit found by uid)
     const id = resolved?.unitId;
     const pieceUid = id == null && Number.isInteger(resolved?.piece?.uid) ? resolved.piece.uid : null;
-    if ((id == null && pieceUid == null) || !cc || !battleRunner || !field?.local || showPrep) return null;
-    const fid = field.fieldId;
+    const df = (detailTarget?.fieldId && feedBus.getField(detailTarget.fieldId)) || detailTarget?.fieldMeta || activeField;
+    if ((id == null && pieceUid == null) || !cc || !battleRunner || !df?.local || (showPrep && !detailTarget?.fieldId)) return null;
+    const fid = detailTarget?.fieldId || df.fieldId;
     return () => {
       const uid = id ?? battleRunner.unitIdOf(pieceUid, myId, fid);
       const e = uid != null ? battleRunner.unitStats(uid, fid) : null;
@@ -1865,10 +2129,12 @@ function MatchScreen({ communication = null } = {}) {
   })();
 
   // One snapshot path for local/Worker/server fields, spectators and reconnects; no wall-clock countdown.
-  const bondTimers = playerSettings.bondTimers && !showPrep && !field?.prep && field?.fieldId ? () => {
+  const bondTimers = playerSettings.bondTimers && ((!showPrep && !activeField?.prep && activeField?.fieldId) || detailTarget?.fieldId) ? () => {
+    const fid = detailTarget?.fieldId || activeField?.fieldId;
+    const snap = detailTarget?.fieldId ? (feedBus.getSnap(detailTarget.fieldId) || bondTimerSnapRef.current) : bondTimerSnapRef.current;
     const id = resolved?.unitId ?? (Number.isInteger(resolved?.piece?.uid)
-      ? field.units?.find(u => u.uid === resolved.piece.uid && u.ownerId === myId)?.id : null);
-    return selectedBondTimers(bondTimerSnapRef.current, field.fieldId, id);
+      ? activeField?.units?.find(u => u.uid === resolved.piece.uid && u.ownerId === myId)?.id : null);
+    return selectedBondTimers(snap, fid, id);
   } : null;
 
   // ---- keyboard ---------------------------------------------------------------------------------------------
@@ -2034,7 +2300,7 @@ function MatchScreen({ communication = null } = {}) {
   // (an eliminated player auto-observes a teammate's normal field — research 09 "keep-watching" — without asking)
   const watchedFid = watchingOther ? watching : (cc && combat && !alive && battleState && battleState.watch && battleState.kind === 'normal' ? battleState.fieldId : null);
   // the ‹ › pill: on the 联防 / 最终攻势 field on screen — also one watched with 前往查看 (a leaker, an eliminated spectator)
-  const layers = cc && combat && field && field.local && (!watchingOther || field.fieldId === watching) ? cameraLayers(field, pub, myId) : [];
+  const layers = cc && combat && activeField && activeField.local && (!watchingOther || activeField.fieldId === watching) ? cameraLayers(activeField, pub, myId) : [];
   const progress = cc && phase === PHASE.COMBAT ? teammateProgress(pub, myId) : null;
   // the bond strip follows the player on screen (DESIGN §20.15, ui/watchBonds.js): a teammate's board / battle (前往查看,
   // an eliminated player's auto-observed field) → their bonds; a 联防 / 最终攻势 field → the player on the ‹ › half (全景:
@@ -2044,7 +2310,7 @@ function MatchScreen({ communication = null } = {}) {
   const strip = screenStrip({
     pub, priv, myId, combat, settle: settleMode, watchingOther, watching, home,
     battleFieldId: cc ? (battleState?.fieldId || null) : (combat || settleMode ? lastFieldRef.current : null),
-    field, layers, layer, who: watchWho, bondLayers: battleState?.bondLayers || null, bondTempLayers: battleState?.bondTempLayers || null,
+    field: activeField, layers, layer, who: watchWho, bondLayers: battleState?.bondLayers || null, bondTempLayers: battleState?.bondTempLayers || null,
   });
   const stripFid = strip.fieldId;
   const tempLayersSnapshot = (combat || settleMode) && battleState?.fieldId === stripFid ? battleState?.bondTempLayers : null;
@@ -2065,8 +2331,11 @@ function MatchScreen({ communication = null } = {}) {
   // the popup shows the player it was opened for (ui/watchBonds.js popupView): their entry + live layers, their name,
   // and as members your pieces or their operators on the field on screen — under client-side combat the battle's own
   // (the runner's field meta is taken before they deploy); a battle sends no bench (a prep scout does: ownerBoard)
-  const popOps = cc && battleRunner && field?.local && bondOpen && bondOpen.ownerId !== myId ? battleRunner.ownerOps(bondOpen.ownerId, field.fieldId) : null;
-  const bondPop = popupView({ open: bondOpen, pub, priv, myId, field, units: popOps, live: liveLayers, temporary: tempLayersSnapshot });
+  const popField = splitMode && bondOpen?.ownerId && bondOpen.ownerId !== strip.ownerId
+    ? (feedBus.getField(resolvePaneTarget(pub, bondOpen.ownerId, { myId, alive, spectator }).fieldId) || activeField)
+    : activeField;
+  const popOps = cc && battleRunner && popField?.local && bondOpen && bondOpen.ownerId !== myId ? battleRunner.ownerOps(bondOpen.ownerId, popField.fieldId) : null;
+  const bondPop = popupView({ open: bondOpen, pub, priv, myId, field: popField, units: popOps, live: liveLayers, temporary: tempLayersSnapshot });
   const openBond = (id, ownerId, from) => { setBondOpen((b) => toggleBond(b, id, ownerId, from)); audio.sfx('click', { volume: 0.4 }); };
   // ‹ › walk the list the popup was opened from: the strip's bonds, or (「同盟盟约速查」, `from: 'fly'`) that seat's flyout
   // row — a teammate's bond never steps into the strip's list (PR #922 review; teamPanel.js bondPopupNav)
@@ -2086,14 +2355,14 @@ function MatchScreen({ communication = null } = {}) {
   // 「同盟盟约速查」：按观众裁剪的干员名单。m.public 不携带 boardOps（PR #922 批注）：自己的座位取 m.private，
   // 屏上战场里的队友取该场的 units，其余来自 peek（g.peek / m.peek）——状态通道，与 g.watch 的战场流分离、
   // 常开、除自己外所有座位。屏上的战场优先（mergeFlyOps）。
-  const flyOps = mergeFlyOps(flyOpsFor({ myId, priv, field, players: pub?.players, cc, runner: battleRunner }), peek);
-  const watchingNow = combat ? (watching || field?.fieldId || home) : watching;
+  const flyOps = mergeFlyOps(flyOpsFor({ myId, priv, field: activeField, players: pub?.players, cc, runner: battleRunner }), peek);
+  const watchingNow = combat ? (watching || activeField?.fieldId || home) : watching;
   const shopOpen = showShop && !barCollapsed;
   const ufShown = !!(selEntry && editable && !facing && !drag && showPrep && ufGeo);
   // the temp overflow row holds pieces (user playtest #3 item 3): framed and labelled on the own prep board
   const temp = tempInfo(priv);
   const equipHand = data.get('config')?.version?.rules?.equipHand === true;
-  const tempNotice = (equipHand || temp.count > 0) && !!view && viewKind !== 'loading' && showPrep && alive && !pen && !sp;
+  const tempNotice = temp.count > 0 && !!view && viewKind !== 'loading' && showPrep && alive && !pen && !sp;
   // the ready button shows why it is refused under it (ui/hud.js ReadyToggle): the effects column moves down a line
   const readyWhy = phase === PHASE.PREP && alive && !priv?.ready && (hasPersonalChoice || temp.count > 0);
   // the frame the panels are laid out in: the HUD layer (client px; inside the safe-area insets of a notched phone),
@@ -2113,12 +2382,27 @@ function MatchScreen({ communication = null } = {}) {
   const dSide = (() => {
     if (ufShown) {
       const { rem, vp, k } = panelFrame();
-      return panelSide(underframeRect(ufGeo, rem), panelSlots(vp, rem, { shopOpen, reg: regView, k }));
+      return panelSide(underframeRect(ufGeo, rem), panelSlots(vp, rem, { shopOpen: !splitMode && shopOpen, reg: regView, k }));
     }
     if (mergeGeo && resolved) {
       const { rem, vp, k } = panelFrame();
       const half = (mergeGeo.s > 0 ? mergeGeo.s : 64) * 1.05; // the tile diamond's box (underframeRect's)
-      return panelSide({ left: mergeGeo.x - half, right: mergeGeo.x + half, top: mergeGeo.y - half, bottom: mergeGeo.y + half }, panelSlots(vp, rem, { shopOpen, reg: regView, k }));
+      return panelSide({ left: mergeGeo.x - half, right: mergeGeo.x + half, top: mergeGeo.y - half, bottom: mergeGeo.y + half }, panelSlots(vp, rem, { shopOpen: !splitMode && shopOpen, reg: regView, k }));
+    }
+    if (splitMode && resolved) {
+      const screenEl = hudElRef.current?.parentElement;
+      const pid = detail?.paneId || (detail?.kind === 'chess' || detail?.kind === 'item' ? ownPane?.id : null);
+      let paneEl = pid ? screenEl?.querySelector?.(`.split-pane[data-pane-id="${pid}"]`) : null;
+      if (!paneEl && detail?.owner) paneEl = screenEl?.querySelector?.(`.split-pane[data-target-id="${detail.owner}"]`) || null;
+      if (paneEl) {
+        try {
+          const rect = paneEl.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const { rem, vp, k } = panelFrame();
+            return panelSide(rect, panelSlots(vp, rem, { shopOpen: false, reg: regView, k }));
+          }
+        } catch { /* ignore */ }
+      }
     }
     return 'left';
   })();
@@ -2179,8 +2463,8 @@ function MatchScreen({ communication = null } = {}) {
   // operator / summon on the field — the range it fights with now (the live stats' `range` and `dir`, the snapshot's
   // tile) — never an enemy, a dead unit or a bench unit (UnitInfo `area` hand / temp); drag, the wheel and the pen
   // draw their own
-  const cardRange = !drag && !facing && !pen ? inspectRange({
-    target: detailTarget, detail: resolved, pieces: placeCtx.pieces, showPrep, field,
+  const cardRange = !drag && !facing && !pen && !detailTarget?.fieldId ? inspectRange({
+    target: detailTarget, detail: resolved, pieces: placeCtx.pieces, showPrep, field: activeField,
     snapshot: snapUnitsRef.current.get(resolved?.unitId),
     live: typeof liveStats === 'function' ? liveStats() : liveStats,
     loadout: detailLoadout, getChess: gd.chess, backups: gd.backups,
@@ -2193,7 +2477,7 @@ function MatchScreen({ communication = null } = {}) {
     if (!view) return undefined;
     showRange(view, cardRange?.grid, cardRange?.row, cardRange?.col, cardRange?.dir, rangeStyle(SEL_RANGE, cardRange?.healing));
     return () => showRange(view, null, 0, 0, null, SEL_RANGE);
-  }, [view, cardRangeKey, showPrep, field]);
+  }, [view, cardRangeKey, showPrep, activeField]);
   // the card's bond chips — and the popup a chip opens: a battle / scouted unit's OWNER's bonds (yours, or that
   // teammate's — m.public + live and temporary layers, the same as the popup: the chip names the 规程 stage, which can
   // count layers, §37.341), your own piece's yours, a popup member card the popup's player; shop / reward cards read the
@@ -2204,10 +2488,100 @@ function MatchScreen({ communication = null } = {}) {
     bonds: data.list('bonds'), chess: (id) => data.lookup('chess', id), mode: getMode(pub?.modeId),
   }) : null;
 
-  return html`<div class=${cx('screen', 'gm', `gm--${mode}`, pfBondRings && 'gm--pf-bond', communication && 'gm--room-chat', players.length > 4 && 'gm--large-team', regView && 'gm--reg', teamOverviewOpen && 'has-team-overview', isBossPhase(phase) && 'is-boss', drag && 'is-dragging', barCollapsed && 'is-collapsed', deployPartial && 'is-deploy-partial', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', pen && 'is-pen', readyWhy && 'has-readywhy')}
+  const pane0LayerIdx = pane0Feed.layers.length ? Math.max(0, pane0Feed.layers.findIndex((l) => l.key === (pane0Feed.layer || 'ALL'))) : 0;
+  const pane0CurLayer = pane0Feed.layers[pane0LayerIdx] || null;
+  const stepPane0Layer = (d) => {
+    if (!pane0Feed.layers.length) return;
+    const n = Math.min(pane0Feed.layers.length - 1, Math.max(0, pane0LayerIdx + d));
+    if (n !== pane0LayerIdx) pane0Feed.onLayer(pane0Feed.layers[n].key);
+  };
+
+  const shopNode = showShop ? html`<${Fragment}>
+    ${webglShopOn.on
+      ? html`<${ShopCanvas} key=${shopMountKey(lang)} lang=${lang} priv=${priv} editable=${editable} collapsed=${barCollapsed} refreshBusy=${refreshBusy} config=${data.get('config')}
+        runtime=${webglShop.runtime} barRef=${barRef} rewardMin=${rewardMin} phase=${phase} still=${shopStill(playerSettings, reducedMotion())}
+        onBuy=${buy} onReward=${(i) => actions.reward(i)} onLevel=${() => actions.levelUp()} onRefresh=${() => actions.refresh()} onFreeze=${() => actions.freeze()}
+        onRewardToggle=${() => setRewardMin((m) => !m)}
+        onCollapse=${setCollapsed}
+        onDetail=${(id, kind, hint) => setDetail({ kind: kind === 'item' ? 'item' : 'chess', id, hint: hint || null, paneId: live.current.ownPaneId || null, tap: ++cardTap.current })}
+        onDetailClose=${() => setDetail((d) => (d?.kind === 'chess' || d?.kind === 'item' ? null : d))}
+        onRefuse=${(reason) => { toast(reason, 'warn'); audio.sfx('error', { volume: 0.5 }); }}
+        onArm=${setArmedCard}
+        onFail=${() => { failShopCanvasFonts(); setWebglShop({ status: 'failed', runtime: null }); }} />`
+      : html`<${ShopBar} priv=${priv} editable=${editable} collapsed=${barCollapsed} refreshBusy=${refreshBusy} onCollapse=${setCollapsed}
+        barRef=${barRef}
+        onBuy=${buy} onLevel=${() => actions.levelUp()} onRefresh=${() => actions.refresh()} onFreeze=${() => actions.freeze()}
+        onDetail=${(id, kind, hint) => setDetail({ kind: kind === 'item' ? 'item' : 'chess', id, hint: hint || null, paneId: live.current.ownPaneId || null, tap: ++cardTap.current })}
+        onDetailClose=${() => setDetail((d) => (d?.kind === 'chess' || d?.kind === 'item' ? null : d))}
+        onRefuse=${(reason) => { toast(reason, 'warn'); audio.sfx('error', { volume: 0.5 }); }}
+        reward=${phase === PHASE.PREP && !rewardMin ? priv?.shop?.rewardOffer || null : null}
+        onReward=${(i) => actions.reward(i)} onRewardLater=${() => setRewardMin(true)} onArm=${setArmedCard} />`}
+    ${phase === PHASE.PREP && priv?.shop?.rewardOffer && !webglShopOn.on
+      // The DOM bar keeps the reminder pill for a pending rewardOffer; the canvas row is drawn by ShopCanvas.
+      ? html`<${RewardOverlay} priv=${priv} minimized=${rewardMin || barCollapsed}
+      onMinimize=${(m) => { setRewardMin(m); if (!m) setCollapsed(false); }} />`
+      : null}
+  <//>` : null;
+  const ownShopPaneId = splitMode && shopNode ? (ownPane?.id || null) : null;
+  const pane0HasOwnShop = !!(splitMode && pane0 && pane0.id === ownShopPaneId);
+  const ownCommandNode = showPrep && priv?.command && !spectator
+    ? html`<${BandCommand} command=${priv.command} priv=${priv} view=${view} editable=${editable} />`
+    : null;
+  const pane0Owner = pane0 ? (players.find((p) => p.playerId === pane0.targetId) || null) : null;
+  const pane0Effects = pane0?.targetId === myId ? priv?.effects : (pane0Feed.fieldMeta?.effects ?? pane0Owner?.effects ?? null);
+  const ownTopRightPaneId = splitMode && ownPane ? ownPane.id : null;
+  const ownTopRightNode = ownTopRightPaneId ? html`<div class="split-pane__topright">
+    <${TopRightControls} pub=${pub} priv=${priv} total=${total} onReady=${toggleReady} readyBusy=${readyBusy}
+      readyCount=${readyCount} playerCount=${solo ? 1 : aliveCount} config=${gd.config} frozenAt=${frozenAt}
+      pause=${canPause || paused ? { show: canPause, paused, busy: pauseBusy, onToggle: () => togglePause(!paused) } : null}
+      surrender=${paused ? null : surrender} spectator=${spectator}
+      drawer=${drawer} pen=${pen} penAvail=${penAvail} onDrawer=${(t) => setDrawer((d) => (d ? null : t))} onPen=${togglePen} includeChecks=${true} />
+  </div>` : null;
+  const pane0HasTopRight = !!(splitMode && pane0 && pane0.id === ownTopRightPaneId);
+
+  return html`<div class=${cx('screen', 'gm', `gm--${mode}`, splitMode && 'is-split', pfBondRings && 'gm--pf-bond', communication && 'gm--room-chat', players.length > 4 && 'gm--large-team', regView && 'gm--reg', teamOverviewOpen && 'has-team-overview', isBossPhase(phase) && 'is-boss', drag && 'is-dragging', barCollapsed && 'is-collapsed', deployPartial && 'is-deploy-partial', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', pen && 'is-pen', readyWhy && 'has-readywhy')}
       style=${pfBondRings || null} data-camera=${pen ? 'pen' : camKind}>
-    <div class="gm__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
-    ${viewKind === 'loading' ? html`<div class="gm__loading"><${Spinner} label="LOADING FIELD" /></div>` : null}
+    <div class=${cx('gm__split-grid', splitMode && 'is-active', splitMode && `split-grid--n${activePanes.length}`, splitGrid?.primarySpanRows && 'is-primary-span')}
+        style=${splitGrid ? `--split-cols:${splitGrid.cols};--split-rows:${splitGrid.rows}` : null}>
+      <div class=${cx('split-pane', 'split-pane--0', !splitMode && 'is-single', splitMode && pane0IsOwnInteractive && 'is-own', pane0HasOwnShop && !barCollapsed && 'has-own-shop', pane0HasTopRight && 'has-own-topright', splitMode && pane0Resolved?.kind === 'eliminated' && 'is-eliminated')}
+          data-testid=${splitMode ? 'split-pane-0' : undefined} data-pane-id=${splitMode ? (pane0?.id || '') : undefined} data-target-id=${splitMode ? (pane0?.targetId || '') : undefined}>
+        <div class="gm__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
+        ${primaryViewKind === 'loading' ? html`<div class=${splitMode ? 'split-pane__loading' : 'gm__loading'}><${Spinner} label="LOADING FIELD" /></div>` : null}
+        ${splitMode ? html`<${SplitWindowHeader} pane=${pane0} paneIndex=${0} panes=${activePanes} pub=${pub} priv=${priv} myId=${myId}
+          liveLayers=${liveLayers} tempLayers=${pane0Resolved?.fieldId === battleState?.fieldId ? battleState?.bondTempLayers : null}
+          layersDisabled=${layersDisabled} openBondId=${bondPop && ((pane0?.partnerIds?.includes(bondPop.ownerId)) || bondPop.ownerId === pane0?.targetId) ? bondPop.bondId : null}
+          onOpenBond=${(id, ownerId) => openBond(id, ownerId, 'fly')} onBondsToggle=${() => primaryView?.resize?.()}
+          onSwitchTarget=${switchPaneTarget} onClose=${closePane} />` : null}
+        ${pane0HasTopRight ? ownTopRightNode : null}
+        ${splitMode && pane0Effects?.length ? html`<div class="split-pane__effects" data-testid="split-effects-0">
+          <${EffectsList} effects=${pane0Effects} command=${pane0?.targetId === myId ? ownCommandNode : null} />
+        </div>` : null}
+        ${splitMode ? html`<${SplitDpCounters} pane=${pane0} pub=${pub} myId=${myId} hud=${pane0IsOwnInteractive ? hud : pane0Feed.hud} />` : null}
+        ${pane0HasOwnShop ? shopNode : null}
+        ${splitMode && pane0Resolved?.kind === 'eliminated' ? html`<div class="split-pane__empty" role="status">
+          <${Icon} name="close" /><span>${t('{name} 已被淘汰', { name: pane0Resolved.player?.name || t('博士') })}</span>
+        </div>` : splitMode && pane0Resolved?.kind === 'none' ? html`<div class="split-pane__empty" role="status">
+          <${GIcon} name="eye" /><span>${t('该目标当前没有战场')}</span>
+        </div>` : null}
+        ${splitMode && pane0Resolved?.leaker ? html`<div class="split-pane__note">${t('联防支援中')}</div>` : null}
+        ${splitMode && !pane0IsOwnInteractive && pane0Feed.layers.length > 0 ? html`<div class="split-pane__layers">
+          <button type="button" class="vswitch__arrow" disabled=${pane0LayerIdx <= 0} aria-label=${t('左侧战场')} onClick=${() => stepPane0Layer(-1)}><${Icon} name="chevronLeft" /></button>
+          <span class="vswitch__label">${pane0CurLayer?.label || t('全景')}</span>
+          <button type="button" class="vswitch__arrow" disabled=${pane0LayerIdx >= pane0Feed.layers.length - 1} aria-label=${t('右侧战场')} onClick=${() => stepPane0Layer(1)}><${Icon} name="chevronRight" /></button>
+        </div>` : null}
+      </div>
+      ${splitMode ? activePanes.slice(1).map((pane, idx) => html`<${SplitFieldPane} key=${pane.id} pane=${pane} paneIndex=${idx + 1} panes=${activePanes}
+        pub=${pub} priv=${priv} myId=${myId} alive=${alive} spectator=${spectator}
+        liveLayers=${liveLayers} tempLayers=${battleState?.bondTempLayers || null} tempLayersFieldId=${battleState?.fieldId || null}
+        layersDisabled=${layersDisabled} openBondId=${bondPop && ((pane.partnerIds?.includes(bondPop.ownerId)) || bondPop.ownerId === pane.targetId) ? bondPop.bondId : null}
+        onOpenBond=${(id, ownerId) => openBond(id, ownerId, 'fly')}
+        shopSlot=${pane.id === ownShopPaneId ? shopNode : null} hasOwnShop=${pane.id === ownShopPaneId && !barCollapsed}
+        commandSlot=${ownCommandNode} topRightSlot=${pane.id === ownTopRightPaneId ? ownTopRightNode : null}
+        ownHud=${pane.id === ownPane?.id ? hud : null}
+        baseStage=${baseStage} bus=${feedBus} battleRunner=${battleRunner}
+        onSwitchTarget=${switchPaneTarget} onClose=${closePane} onViewReady=${onPaneViewReady}
+        onInspectPiece=${inspectSplitPiece} onInspectTile=${inspectSplitTile} />`) : null}
+    </div>
     <div class="gm__vignette" aria-hidden="true"></div>
     ${tempNotice ? html`<${TempRowNotice} equipHand=${equipHand} view=${view} count=${temp.count} items=${temp.items} label=${!drag && !facing}
       ready=${phase === PHASE.PREP && !!priv?.ready} />` : null}
@@ -2222,9 +2596,10 @@ function MatchScreen({ communication = null } = {}) {
         pause=${canPause || paused ? { show: canPause, paused, busy: pauseBusy, onToggle: () => togglePause(!paused) } : null}
         live=${liveLpNow} spectator=${spectator}
         spectators=${specFacts.list} myId=${myId} isHost=${specFacts.isHost} onRemoveSpectator=${removeSpectator} room=${modRoom}
-        held=${hudIn === 'wait'} />
+        held=${hudIn === 'wait'}
+        split=${splitAvailable ? { available: true, active: splitMode, suspended: splitSuspended, hideRight: !!ownTopRightNode, count: activePanes.length, max: splitMax, onAdd: addSplit, onExit: exitSplit } : null} />
 
-      <div class=${cx('gm__bonds', pfBondRings && 'gm__bonds--pf')} style=${pfBondRings || null}>
+      ${splitMode ? null : html`<div class=${cx('gm__bonds', pfBondRings && 'gm__bonds--pf')} style=${pfBondRings || null}>
         <button type="button" class="bonds-toggle" aria-expanded=${!bondsCollapsed} aria-controls="match-bond-strip"
           aria-label=${bondsCollapsed ? t('展开盟约') : t('收起盟约')} title=${bondsCollapsed ? t('展开盟约') : t('收起盟约')}
           onKeyDown=${(e) => {
@@ -2239,7 +2614,7 @@ function MatchScreen({ communication = null } = {}) {
           <${BondStrip} bonds=${stripBonds} layersDisabled=${layersDisabled} openId=${bondPop && bondPop.ownerId === strip.ownerId ? bondPop.bondId : null}
             owner=${strip.name} onOpen=${(id) => openBond(id, strip.ownerId, 'strip')} />
         </div>
-      </div>
+      </div>`}
 
       <${TeamPanel} pub=${pub} myId=${myId} watching=${watchingNow} bubbles=${bubbles} onWatch=${watchPlayer} cap=${gd.config?.lpCapPerRound ?? 10} uniteLocal=${uniteLocal}
         priv=${priv} gd=${gd}
@@ -2269,42 +2644,18 @@ function MatchScreen({ communication = null } = {}) {
         observe=${cc ? { canObserve: (p) => observeTarget(p, pub, myId, { observing: watchingOther, ownDone: localDone, liveWatch: playerSettings.watchDuringBattle === true }), observing: watchingOther, onBack: backHome } : null}
         badges=${teamBadges} />
 
-      <div class="gm__effects"><${EffectsList} effects=${viewedEffects} command=${showPrep && priv?.command && !spectator ? html`<${BandCommand} command=${priv.command} priv=${priv} view=${view} editable=${editable} />` : null} /></div>
+      ${splitMode ? null : html`<div class="gm__effects"><${EffectsList} effects=${viewedEffects} command=${ownCommandNode} /></div>`}
 
       ${watchingOther && !combat ? html`<div class="gm__watching" role="status">
         <${GIcon} name="eye" /><span>${tParts('正在查看 {name} 的阵地（只读）', { name: html`<b>${watchedName}</b>` })}</span>
         ${spectator ? null : html`<${Button} size="sm" variant="primary" icon="back" onClick=${() => watchPlayer({ playerId: myId })}>${t('返回自己')}<//>`}
       </div>` : null}
 
-      ${showShop ? (webglShopOn.on
-        ? html`<${ShopCanvas} key=${shopMountKey(lang)} lang=${lang} priv=${priv} editable=${editable} collapsed=${barCollapsed} refreshBusy=${refreshBusy} config=${data.get('config')}
-          runtime=${webglShop.runtime} barRef=${barRef} rewardMin=${rewardMin} phase=${phase} still=${shopStill(playerSettings, reducedMotion())}
-          onBuy=${buy} onReward=${(i) => actions.reward(i)} onLevel=${() => actions.levelUp()} onRefresh=${() => actions.refresh()} onFreeze=${() => actions.freeze()}
-          onRewardToggle=${() => setRewardMin((m) => !m)}
-          onCollapse=${setCollapsed}
-          onDetail=${(id, kind, hint) => setDetail({ kind: kind === 'item' ? 'item' : 'chess', id, hint: hint || null, tap: ++cardTap.current })}
-          onDetailClose=${() => setDetail((d) => (d?.kind === 'chess' || d?.kind === 'item' ? null : d))}
-          onRefuse=${(reason) => { toast(reason, 'warn'); audio.sfx('error', { volume: 0.5 }); }}
-          onArm=${setArmedCard}
-          onFail=${() => { failShopCanvasFonts(); setWebglShop({ status: 'failed', runtime: null }); }} />`
-        : html`<${ShopBar} priv=${priv} editable=${editable} collapsed=${barCollapsed} refreshBusy=${refreshBusy} onCollapse=${setCollapsed}
-          barRef=${barRef}
-          onBuy=${buy} onLevel=${() => actions.levelUp()} onRefresh=${() => actions.refresh()} onFreeze=${() => actions.freeze()}
-          onDetail=${(id, kind, hint) => setDetail({ kind: kind === 'item' ? 'item' : 'chess', id, hint: hint || null, tap: ++cardTap.current })}
-          onDetailClose=${() => setDetail((d) => (d?.kind === 'chess' || d?.kind === 'item' ? null : d))}
-          onRefuse=${(reason) => { toast(reason, 'warn'); audio.sfx('error', { volume: 0.5 }); }}
-          reward=${phase === PHASE.PREP && !rewardMin ? priv?.shop?.rewardOffer || null : null}
-          onReward=${(i) => actions.reward(i)} onRewardLater=${() => setRewardMin(true)} onArm=${setArmedCard} />`) : null}
-
-      ${phase === PHASE.PREP && priv?.shop?.rewardOffer && !webglShopOn.on
-        // The DOM bar keeps the reminder pill for a pending rewardOffer; the canvas row is drawn by ShopCanvas.
-        ? html`<${RewardOverlay} priv=${priv} minimized=${rewardMin || barCollapsed}
-        onMinimize=${(m) => { setRewardMin(m); if (!m) setCollapsed(false); }} />`
-        : null}
+      ${ownShopPaneId ? null : shopNode}
 
       ${combat || mode === 'settle' ? html`<${CombatHud} pub=${pub} myId=${myId} watching=${watchingNow} hud=${hud} myDone=${!!myDone && alive}
-        spectating=${!alive} spectator=${spectator} onWatch=${watchField}
-        client=${cc ? { progress, observing: observingName ? { name: observingName } : null, onBack: alive ? backHome : null, layers, layer, onLayer: setLayer } : null} />` : null}
+        spectating=${!alive} spectator=${spectator} onWatch=${watchField} showDp=${!splitMode}
+        client=${cc ? { progress, observing: observingName ? { name: observingName } : null, onBack: alive ? backHome : null, layers, layer, onLayer: setLayer, split: splitMode } : null} />` : null}
 
       ${showDeadPill(alive, phase) ? (spectator
         ? html`<div class="gm__dead gm__dead--spectator" role="status"><${GIcon} name="eye" />${t('观战中 · 点击左侧成员头像切换查看')}</div>`
@@ -2333,7 +2684,6 @@ function MatchScreen({ communication = null } = {}) {
             setBondOpen(null);
           }}><${Icon} name="signal" /></button>` : null}
         <button type="button" class="gm__gear" aria-label=${t('设置')} title=${t('设置')} onClick=${() => setSettingsOpen(true)}><${GIcon} name="gear" /></button>
-        <button type="button" class="gm__gear gm__guide" aria-label=${t('玩法说明')} title=${t('玩法说明')} onClick=${() => openGuide(0)}><${Icon} name="book" /></button>
         <${FullscreenButton} class="gm__gear gm__fs" />
       </div>
 
@@ -2352,7 +2702,7 @@ function MatchScreen({ communication = null } = {}) {
         }} />` : null}
 
       ${resolved ? html`<${DetailPanel} detail=${resolved} snapHp=${snapHp} onClose=${() => { setDetail(null); setSel(null); }}
-        bonds=${detailBonds} loadout=${detailLoadout} ops=${priv?.ops ?? null} side=${dSide} shopOpen=${shopOpen} live=${liveStats} bondTimers=${bondTimers} voice=${true}
+        bonds=${detailBonds} loadout=${detailLoadout} ops=${priv?.ops ?? null} side=${dSide} shopOpen=${!splitMode && shopOpen} live=${liveStats} bondTimers=${bondTimers} voice=${true}
         morphMode=${morphMode} unequipAllowed=${unequipAllow}
         configured=${detailConfigured}
         onConfigure=${detailConfigureTarget ? openDetailConfig : null}

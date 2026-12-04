@@ -552,7 +552,8 @@ export async function createFieldView(host, options = {}) {
       board3dCanvas = c3;
       markOpaque(true);
       const b = new BoardScene(THREE, pack, {
-        canvas: c3, antialias: settings.quality !== 'low' && (globalThis.devicePixelRatio || 1) < 2, shadows: settings.quality !== 'low',
+        ...(opts.primary === false ? { blitCanvas: c3 } : { canvas: c3 }),
+        antialias: settings.quality !== 'low' && (globalThis.devicePixelRatio || 1) < 2, shadows: settings.quality !== 'low',
       });
       const sz = size();
       b.resize(sz.width, sz.height, boardDpr());
@@ -2512,8 +2513,10 @@ export async function createFieldView(host, options = {}) {
   if (want3d) await withTimeout(boardReady, 6000, signal);
   signal?.throwIfAborted();
   // the diagnostics report's render line (diag.js renderLine): this view's figures while it is on screen
-  renderSource = () => view.stats();
-  setRenderSource(renderSource);
+  if (opts.primary !== false) {
+    renderSource = () => view.stats();
+    setRenderSource(renderSource);
+  }
   return view;
   } catch (err) {
     if (view) view.destroy();

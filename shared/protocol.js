@@ -654,6 +654,8 @@ export const C2S = {
   // playerId: the player tapped in the team panel (a 联防 / boss pair field shows two) — what an eliminated viewer or a
   // spectator seat follows from then on (Match.watchPref; community report of 2026-10-06, item 56)
   'g.watch': { fieldId: (v) => isStr(v, 32), playerId: isId, $optional: ['playerId'] },
+  // 分屏战场：订阅额外展示的战场流（字段列表，最多 MAX_SEATS 个），独立于主视角 g.watch
+  'g.watchSplit': { fields: (v) => Array.isArray(v) && v.length <= MAX_SEATS && v.every((x) => isStr(x, 32)) },
   // 同盟盟约速查浮窗（public/js/ui/teamPanel.js）：展开 / 收起。`true` 订阅当前回合与阶段，并用 m.peek 回
   // 除自己外所有座位的名册——状态通道，独立于 g.watch 的战场流（不含战况，始终可用）
   'g.peek': { open: isBool },

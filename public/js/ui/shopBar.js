@@ -560,7 +560,21 @@ function FundsChar({ character }) {
  * wrapping, and the drawn cluster never takes more than REG_H_SHARE of the screen's height.
  */
 const REG_K_MIN = 0.6;
+const REG_K_MIN_PANE = 0.3;
 const REG_H_SHARE = 0.42;
+function shopPaneBounds(el, host, corner, rem, hShare) {
+  const pane = el.closest('.split-pane');
+  const right = host.getBoundingClientRect().right - (parseFloat(getComputedStyle(host).paddingRight) || 0);
+  if (pane) {
+    const pr = pane.getBoundingClientRect();
+    const cr = corner?.getBoundingClientRect?.();
+    const cornerHits = !!(cr && cr.width > 0 && cr.height > 0 && cr.top < pr.bottom && cr.right > pr.left && cr.left < pr.right);
+    const leftBound = cornerHits ? cr.right + 0.08 * rem : pr.left + 0.06 * rem;
+    return { pane, avail: Math.max(0, pr.right - 0.04 * rem - leftBound), vh: pr.height || (globalThis.innerHeight || 1080), hShare: 0.46, kMin: REG_K_MIN_PANE };
+  }
+  const avail = right - corner.getBoundingClientRect().right - 0.12 * rem;
+  return { pane: null, avail, vh: globalThis.innerHeight || 1080, hShare, kMin: REG_K_MIN };
+}
 function useRegFit(clusterRef, on) {
   useLayoutEffect(() => {
     const el = clusterRef.current;
@@ -574,15 +588,46 @@ function useRegFit(clusterRef, on) {
         const h = el.offsetHeight;
         if (!corner || !host || !w) { el.style.removeProperty('--reg-k'); return; }
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 100;
-        const right = host.getBoundingClientRect().right - (parseFloat(getComputedStyle(host).paddingRight) || 0);
-        const avail = right - corner.getBoundingClientRect().right - 0.12 * rem;
-        const kH = h > 0 ? (REG_H_SHARE * (globalThis.innerHeight || 1080)) / h : kMax;
-        el.style.setProperty('--reg-k', String(Math.max(REG_K_MIN, Math.min(kMax, avail / w, kH)).toFixed(3)));
+        const bounds = shopPaneBounds(el, host, corner, rem, REG_H_SHARE);
+        const kH = h > 0 ? (bounds.hShare * bounds.vh) / h : kMax;
+        el.style.setProperty('--reg-k', String(Math.max(bounds.kMin, Math.min(kMax, bounds.avail / w, kH)).toFixed(3)));
       } catch { /* layout not ready */ }
     };
     fit();
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
     ro?.observe(el);
+    const corner = document.querySelector('.gm__corner');
+    if (corner) ro?.observe(corner);
+    const pane = el.closest('.split-pane');
+    if (pane) ro?.observe(pane);
+    globalThis.addEventListener?.('resize', fit);
+    return () => { ro?.disconnect(); globalThis.removeEventListener?.('resize', fit); };
+  }, [on]);
+}
+function usePaneShopFit(barRef, on) {
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!on || !el) return undefined;
+    const fit = () => {
+      try {
+        const pane = el.closest('.split-pane');
+        if (!pane) { el.style.removeProperty('--split-shop-k'); return; }
+        const w = el.offsetWidth;
+        const h = el.offsetHeight;
+        if (!w || !h) return;
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 100;
+        const corner = document.querySelector('.gm__corner');
+        const bounds = shopPaneBounds(el, pane, corner, rem, 0.46);
+        const kH = h > 0 ? (bounds.hShare * bounds.vh) / h : 1;
+        const k = Math.max(0.32, Math.min(1, bounds.avail / w, kH));
+        el.style.setProperty('--split-shop-k', String(k.toFixed(3)));
+      } catch { /* layout not ready */ }
+    };
+    fit();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+    ro?.observe(el);
+    const pane = el.closest('.split-pane');
+    if (pane) ro?.observe(pane);
     const corner = document.querySelector('.gm__corner');
     if (corner) ro?.observe(corner);
     globalThis.addEventListener?.('resize', fit);
@@ -652,6 +697,7 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
   useEffect(() => () => onArm?.(null), []);
   const clusterRef = useRef(null);
   useRegFit(clusterRef, reg && !collapsed);
+  usePaneShopFit(barRef, !reg && !collapsed);
   /** First tap arms + opens the detail; the second buys (or says why it can't). */
   const tapCard = (kind, idx, slot, detailKind, reason, buy) => {
     const key = armKey(kind, idx, slot);
@@ -745,13 +791,16 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
               })
               : layout?.item === 0 ? null : html`<${EmptyCard} item=${true} reg=${true} face=${emptyFace} />`}
           </div>`}
-          <div class=${hasChar ? 'funds funds--reg has-char' : 'funds funds--reg'}>
+          <div class=${hasChar ? 'funds funds--reg has-char' : 'funds funds--reg'} role="button" tabIndex="0"
+            aria-label=${t('收起商店')} title=${t('点击收起商店')}
+            onClick=${() => onCollapse(true)}
+            onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onCollapse(true); } }}>
             <${FundsChar} character=${shown} />
             <div class="funds__badge">
               <${CoinGlyph} class="funds__coin" />
               <b class="funds__num num">${funds}</b>
             </div>
-            <button type="button" class="funds__collapse" onClick=${() => onCollapse(true)}><${Icon} name="close" />${t('收起')}</button>
+            <button type="button" class="funds__collapse" tabIndex="-1" onClick=${(e) => { e.stopPropagation(); onCollapse(true); }}><${Icon} name="close" />${t('收起')}</button>
           </div>
         </div>
       </div>
@@ -797,14 +846,17 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
           })
           : layout?.item === 0 ? null : html`<${EmptyCard} item=${true} face=${emptyFace} />`}
       </div>`}
-      <div class=${themeCharacterKey(themeCharacter) ? 'funds has-char' : 'funds'}>
+      <div class=${themeCharacterKey(themeCharacter) ? 'funds has-char' : 'funds'} role="button" tabIndex="0"
+        aria-label=${t('收起商店')} title=${t('点击收起商店')}
+        onClick=${() => onCollapse(true)}
+        onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onCollapse(true); } }}>
         <${FundsChar} character=${themeCharacter} />
         <div class="funds__hex">
           <${CoinGlyph} class="funds__coin" />
           <b class="funds__num num">${funds}</b>
         </div>
         <span class="funds__label">${t('目前资金')}</span>
-        <button type="button" class="funds__collapse" onClick=${() => onCollapse(true)}><${Icon} name="close" />${t('收起')}</button>
+        <button type="button" class="funds__collapse" tabIndex="-1" onClick=${(e) => { e.stopPropagation(); onCollapse(true); }}><${Icon} name="close" />${t('收起')}</button>
       </div>
     </div>
   </section><//>`;

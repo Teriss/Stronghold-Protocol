@@ -490,7 +490,7 @@ export class MatchPhases {
     this.phase = PHASE.ROUND_START;
     this.round = r;
     this.fields = [];
-    this.watchers.clear();
+    this._clearWatchers();
     this.unitePlan = null;
     this.uniteResultView = null;
     this.sp = null;

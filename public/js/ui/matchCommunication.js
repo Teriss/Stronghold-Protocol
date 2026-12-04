@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { CHAT_MAX_CHARS, chatText } from '../../../shared/chat.js';
-import { html } from './components.js';
+import { html, Icon } from './components.js';
 import { EmoteWheel } from './emotes.js';
 import { actions } from './gameActions.js';
 import { t } from '../../../shared/i18n.js';
@@ -16,26 +16,42 @@ export function MatchCommunication({ ended, spectator: spectatorProp = undefined
   const online = useStore((s) => s.connection.status === 'online');
   const isSpectator = useStore((s) => isSpectating(s.room, s.me.playerId));
   const spectator = spectatorProp ?? isSpectator;
-  const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState('emotes');
+  const [emoteOpen, setEmoteOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [readSeq, setReadSeq] = useState(0);
   const [stick, setStick] = useState(true);
+  const barRef = useRef(null);
   const list = useRef(null);
   const composing = useRef(false);
   const pending = useRef(false);
   const messages = chat?.messages || [];
   const last = messages.at(-1)?.seq || 0;
-  const chatOnly = ended || spectator;
-  const showChat = chatOnly || tab === 'chat';
 
   useEffect(() => {
-    if (!open || !showChat) return;
+    if (!historyOpen) return;
     setReadSeq(last);
     if (list.current && stick) list.current.scrollTop = list.current.scrollHeight;
-  }, [last, open, showChat, stick]);
+  }, [last, historyOpen, stick]);
+
+  useEffect(() => {
+    if (!historyOpen) return undefined;
+    const onDown = (e) => {
+      if (barRef.current && e.target instanceof Node && barRef.current.contains(e.target)) return;
+      setHistoryOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setHistoryOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [historyOpen]);
 
   const send = async (event) => {
     event.preventDefault();
@@ -56,33 +72,58 @@ export function MatchCommunication({ ended, spectator: spectatorProp = undefined
     }
   };
 
-  const unread = !open || !showChat ? messages.filter((m) => m.seq > readSeq && m.playerId !== myId).length : 0;
-  const panel = html`<section class="match-chat" aria-label=${t('同盟聊天')}>
-    <ol class="match-chat__messages" ref=${list} aria-live="polite" onScroll=${(event) => {
-      const el = event.currentTarget;
-      setStick(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
-    }}>
-      ${messages.length === 0 ? html`<li class="match-chat__empty">${t('暂无消息')}</li>` : null}
-      ${messages.map((line) => html`<li key=${line.seq} class=${cx('match-chat__line', line.spectator && 'is-spectator')}>
-        <div class="match-chat__meta"><b>${line.name}</b>${line.spectator ? html`<span class="match-chat__badge">${t('观众')}</span>` : null}<time>${timeFormat.format(line.at)}</time></div>
-        <div dir="auto">${line.text}</div>
-      </li>`)}
-    </ol>
-    ${ended ? html`<p class="match-chat__note">${t('对局已结束')}</p>` : html`<form class="match-chat__form" onSubmit=${send}>
-      <input type="text" value=${draft} maxLength=${CHAT_MAX_CHARS * 2} autocomplete="off"
-        aria-label=${t('聊天消息')} placeholder=${t('输入消息')}
-        onInput=${(event) => setDraft(event.currentTarget.value)}
-        onCompositionStart=${() => { composing.current = true; }}
-        onCompositionEnd=${() => { composing.current = false; }}
-        onKeyDown=${(event) => {
-          event.stopPropagation();
-          if (event.key === 'Enter' && (event.isComposing || composing.current || event.keyCode === 229)) event.preventDefault();
-          if (event.key === 'Escape' && !composing.current) setOpen(false);
-        }} />
-      <button type="submit" disabled=${sending || !online || !chatText(draft)}>${t('发送')}</button>
-    </form>`}
-    ${error ? html`<div class="match-chat__error" role="status">${error}</div>` : null}
-  </section>`;
-  return html`<${EmoteWheel} open=${open} onToggle=${setOpen} onSend=${spectator ? null : actions.emote} disabled=${!online}
-    chat=${panel} chatOpen=${showChat} onTab=${setTab} chatOnly=${chatOnly} label=${spectator ? t('聊天') : t('交流')} unread=${unread} />`;
+  const unread = !historyOpen ? messages.filter((m) => m.seq > readSeq && m.playerId !== myId).length : 0;
+
+  return html`<div class="match-chatbar" ref=${barRef}>
+      <button type="button" class=${cx('match-chatbar__histbtn', historyOpen && 'is-open', unread > 0 && 'has-unread')}
+        aria-expanded=${historyOpen ? 'true' : 'false'} aria-label=${historyOpen ? t('收起聊天记录') : t('展开聊天记录')}
+        title=${historyOpen ? t('收起聊天记录') : t('展开聊天记录')} data-testid="chat-history-toggle"
+        onClick=${() => {
+          setHistoryOpen((v) => {
+            const next = !v;
+            if (next) setEmoteOpen(false);
+            return next;
+          });
+        }}>
+        <${Icon} name="chevronLeft" class="match-chatbar__histchev" />
+        ${unread > 0 ? html`<span class="match-chatbar__unread num">${unread > 99 ? '99+' : unread}</span>` : null}
+      </button>
+      ${historyOpen ? html`<section class="match-chatbar__history" role="dialog" aria-label=${t('聊天记录')} data-testid="chat-history-panel">
+        <ol class="match-chat__messages" ref=${list} aria-live="polite" onScroll=${(event) => {
+          const el = event.currentTarget;
+          setStick(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
+        }}>
+          ${messages.length === 0 ? html`<li class="match-chat__empty">${t('暂无消息')}</li>` : null}
+          ${messages.map((line) => html`<li key=${line.seq} class=${cx('match-chat__line', line.spectator && 'is-spectator')}>
+            <div class="match-chat__meta"><b>${line.name}</b>${line.spectator ? html`<span class="match-chat__badge">${t('观众')}</span>` : null}<time>${timeFormat.format(line.at)}</time></div>
+            <div dir="auto">${line.text}</div>
+          </li>`)}
+        </ol>
+        ${error ? html`<div class="match-chat__error" role="status">${error}</div>` : null}
+      </section>` : null}
+      <form class="match-chatbar__form" onSubmit=${send}>
+        <input type="text" class="match-chatbar__input" value=${draft} maxLength=${CHAT_MAX_CHARS * 2} autocomplete="off"
+          disabled=${ended} aria-label=${t('聊天消息')} placeholder=${ended ? t('对局已结束') : t('输入消息')}
+          onInput=${(event) => setDraft(event.currentTarget.value)}
+          onCompositionStart=${() => { composing.current = true; }}
+          onCompositionEnd=${() => { composing.current = false; }}
+          onKeyDown=${(event) => {
+            event.stopPropagation();
+            if (event.key === 'Enter' && (event.isComposing || composing.current || event.keyCode === 229)) event.preventDefault();
+            if (event.key === 'Escape' && !composing.current) {
+              setHistoryOpen(false);
+              event.currentTarget.blur();
+            }
+          }} />
+        <button type="submit" class="gm__gear match-chatbar__send" aria-label=${t('发送')} title=${t('发送')}
+          disabled=${ended || sending || !online || !chatText(draft)} data-testid="chat-send">
+          <${Icon} name="send" />
+        </button>
+      </form>
+      ${error && !historyOpen ? html`<div class="match-chatbar__err" role="status">${error}</div>` : null}
+    </div>
+    ${spectator ? null : html`<${EmoteWheel} open=${emoteOpen} onToggle=${(next) => {
+      setEmoteOpen(next);
+      if (next) setHistoryOpen(false);
+    }} onSend=${actions.emote} disabled=${!online} iconOnly=${true} />`}`;
 }

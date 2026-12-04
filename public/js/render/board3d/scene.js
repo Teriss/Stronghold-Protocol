@@ -145,6 +145,28 @@ export function extendPlane(src, cx, cy, k = 1) {
 /** Quarter turns (counter-clockwise about +z) that point the wind device's outlet (−x in the mesh) along `dir`. */
 export const DIR_TURNS = Object.freeze({ LEFT: 0, DOWN: 1, RIGHT: 2, UP: 3 });
 
+const SHARED_RENDERERS = new WeakMap();
+
+function sharedRendererFor(THREE, opts) {
+  let entry = SHARED_RENDERERS.get(THREE);
+  if (!entry || entry.lost) {
+    const r = new THREE.WebGLRenderer({
+      antialias: opts.antialias ?? true, alpha: false, stencil: false, depth: true,
+      powerPreference: 'high-performance', preserveDrawingBuffer: false,
+    });
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.NoToneMapping;
+    r.setClearColor(LIGHTING.clear, 1);
+    r.shadowMap.enabled = opts.shadows !== false;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.autoUpdate = false;
+    entry = { renderer: r, lost: false };
+    r.domElement?.addEventListener?.('webglcontextlost', (e) => { e.preventDefault?.(); entry.lost = true; });
+    SHARED_RENDERERS.set(THREE, entry);
+  }
+  return entry.renderer;
+}
+
 export class BoardScene {
   /**
    * @param {any} THREE three.js module
@@ -158,20 +180,28 @@ export class BoardScene {
     this.destroyed = false;
     this.lost = false;
     const T = THREE;
-    this.renderer = opts.renderer || new T.WebGLRenderer({
+    this._shared = !!opts.blitCanvas && !opts.renderer;
+    this._blitCanvas = this._shared ? opts.blitCanvas : null;
+    this._blitCtx = this._blitCanvas ? this._blitCanvas.getContext('2d') : null;
+    this._shadowsEnabled = opts.shadows !== false;
+    this._shadowDirty = true;
+    this.renderer = opts.renderer || (this._shared ? sharedRendererFor(T, opts) : new T.WebGLRenderer({
       canvas: opts.canvas, antialias: opts.antialias ?? true, alpha: false, stencil: false, depth: true,
       powerPreference: 'high-performance', preserveDrawingBuffer: !!opts.preserveDrawingBuffer,
-    });
+    }));
     const R = this.renderer;
-    R.outputColorSpace = T.SRGBColorSpace;
-    R.toneMapping = T.NoToneMapping;
-    R.setClearColor(LIGHTING.clear, 1);
-    R.shadowMap.enabled = opts.shadows !== false;
-    R.shadowMap.type = T.PCFShadowMap;
-    R.shadowMap.autoUpdate = false;
-    this.canvas = R.domElement;
+    if (!this._shared) {
+      R.outputColorSpace = T.SRGBColorSpace;
+      R.toneMapping = T.NoToneMapping;
+      R.setClearColor(LIGHTING.clear, 1);
+      R.shadowMap.enabled = this._shadowsEnabled;
+      R.shadowMap.type = T.PCFShadowMap;
+      R.shadowMap.autoUpdate = false;
+    }
+    this._glCanvas = R.domElement;
+    this.canvas = this._blitCanvas || R.domElement;
     this._onLost = (e) => { e.preventDefault?.(); this.lost = true; };
-    this.canvas.addEventListener?.('webglcontextlost', this._onLost);
+    this._glCanvas?.addEventListener?.('webglcontextlost', this._onLost);
 
     this.scene = new T.Scene();
     this.scene.fog = new T.Fog(LIGHTING.fog.color, LIGHTING.fog.near, LIGHTING.fog.far);
@@ -411,6 +441,7 @@ export class BoardScene {
     this._buildTerrain(board);
     if (!this.official) this._buildBackground(board);
     this._fitShadow(board);
+    this._shadowDirty = true;
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -819,6 +850,7 @@ export class BoardScene {
       },
     };
     this.devices.add(h);
+    this._shadowDirty = true;
     this.renderer.shadowMap.needsUpdate = true;
     return h;
   }
@@ -839,6 +871,13 @@ export class BoardScene {
   /** Settings quality change: 'low' drops the key light's shadow (antialias is fixed at context creation). */
   setQuality(q) {
     const on = q !== 'low';
+    if (this._shared) {
+      if (this._shadowsEnabled === on && this.key.castShadow === on) return false;
+      this._shadowsEnabled = on;
+      this.key.castShadow = on;
+      this._shadowDirty = true;
+      return true;
+    }
     const R = this.renderer;
     if (R.shadowMap.enabled === on && this.key.castShadow === on) return false;
     R.shadowMap.enabled = on;
@@ -849,6 +888,15 @@ export class BoardScene {
 
   resize(w, h, dpr = 1) {
     const W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
+    if (this._shared) {
+      const cw = Math.max(1, Math.round(W * dpr)), ch = Math.max(1, Math.round(H * dpr));
+      if (W === this.size.w && H === this.size.h && dpr === this.size.dpr && this._blitCanvas.width === cw && this._blitCanvas.height === ch) return;
+      this.size = { w: W, h: H, dpr };
+      this._blitCanvas.width = cw;
+      this._blitCanvas.height = ch;
+      this.camVersion = -1;
+      return;
+    }
     if (W === this.size.w && H === this.size.h && dpr === this.size.dpr) return;
     this.size = { w: W, h: H, dpr };
     this.renderer.setPixelRatio(dpr);
@@ -883,7 +931,21 @@ export class BoardScene {
     for (const m of [this.mat.gateEndAdd, this.mat.gateEndAb]) if (m) m.uniforms.uFlash.value.setRGB(flash, flash * 0.12, flash * 0.1);
     for (const k of ['water', 'mire', 'infection', 'smog', 'duelGrass']) this.mat[k].uniforms.uTime.value = t;
     if (this.official) for (const m of this.sceneWater || []) m.uniforms.uTime.value = t;
+    if (this._shared) {
+      const R = this.renderer;
+      const needW = Math.max(1, Math.round(this.size.w * this.size.dpr));
+      const needH = Math.max(1, Math.round(this.size.h * this.size.dpr));
+      if (R.domElement.width !== needW || R.domElement.height !== needH || R.getPixelRatio() !== this.size.dpr) {
+        R.setPixelRatio(this.size.dpr);
+        R.setSize(this.size.w, this.size.h, false);
+      }
+      R.shadowMap.enabled = this._shadowsEnabled;
+      if (this._shadowDirty) { R.shadowMap.needsUpdate = true; this._shadowDirty = false; }
+    }
     this.renderer.render(this.scene, this.camera);
+    if (this._blitCtx && this.renderer.domElement.width > 0 && this.renderer.domElement.height > 0 && this._blitCanvas.width > 0 && this._blitCanvas.height > 0) {
+      this._blitCtx.drawImage(this.renderer.domElement, 0, 0, this._blitCanvas.width, this._blitCanvas.height);
+    }
     this.frames++;
     if (t0) this.lastMs = this.lastMs * 0.9 + ((typeof performance !== 'undefined' ? performance.now() : t0) - t0) * 0.1;
     return true;
@@ -913,9 +975,11 @@ export class BoardScene {
     }
     this.envRT = null;
     this.envMap = null;
-    this.canvas.removeEventListener?.('webglcontextlost', this._onLost);
-    try { this.renderer.dispose(); } catch { /* ignore */ }
-    try { this.renderer.forceContextLoss?.(); } catch { /* ignore */ }
+    this._glCanvas?.removeEventListener?.('webglcontextlost', this._onLost);
+    if (!this._shared) {
+      try { this.renderer.dispose(); } catch { /* ignore */ }
+      try { this.renderer.forceContextLoss?.(); } catch { /* ignore */ }
+    }
   }
 }
 
