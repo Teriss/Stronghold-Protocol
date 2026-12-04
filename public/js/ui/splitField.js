@@ -14,6 +14,7 @@ import {
   sortedPlayers, resolvePaneTarget, isCombatPhase, phaseMode, snapHud, noteDeviceUnits, deviceUnitsForEntry,
 } from './gameLogic.js';
 import { keepEarly } from '../screens/game/early.js';
+import { PHASE } from '../../../shared/constants.js';
 import { t } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
@@ -162,12 +163,16 @@ export function SplitWindowHeader({
   const statusTag = owner && !isPair
     ? (owner.playerId === myId ? t('你') : owner.isBot ? 'AI' : null)
     : null;
+  const phase = pub?.phase;
+  const hiddenRound = phase === PHASE.HIDDEN_CORE || (Number.isFinite(pub?.lastRound) && pub.round > pub.lastRound);
+  const roundText = hiddenRound ? '??' : pub?.round > 0 ? String(pub.round) : '--';
   const paneBonds = activeBondOwner
     ? playerBonds({ pub, priv, myId, ownerId: activeBondOwner.playerId, live: liveLayers, temporary: tempLayers })
     : [];
 
   return html`<div class=${cx('split-pane__chrome', open && 'has-menu')} ref=${wrapRef}>
-    <div class=${cx('split-pane__head', isPair && 'is-pair', isSelf && 'is-self', dead && 'is-dead')} data-testid=${`split-head-${paneIndex}`}>
+    <div class="split-pane__head-row">
+      <div class=${cx('split-pane__head', isPair && 'is-pair', isSelf && 'is-self', dead && 'is-dead')} data-testid=${`split-head-${paneIndex}`}>
       ${isPair ? html`
         <div class="split-pane__pair">
           ${partners.map((p, idx) => {
@@ -225,6 +230,11 @@ export function SplitWindowHeader({
           </button>`;
         })}
       </div>` : null}
+      </div>
+      <div class="split-pane__round" data-testid=${`split-round-${paneIndex}`} aria-label=${t('第 {round} 回合', { round: roundText })}>
+        <span class="split-pane__round-label">${t('回合')}</span>
+        <b class="split-pane__round-num num">${roundText}</b>
+      </div>
     </div>
     ${activeBondOwner ? html`<div class=${cx('split-pane__bonds', bondsCollapsed && 'is-collapsed')} data-testid=${`split-bonds-${paneIndex}`}>
       <button type="button" class="split-pane__bonds-btn" aria-expanded=${!bondsCollapsed}
