@@ -247,7 +247,7 @@ function OrderRow({ p, i, picked, cur, self, arts, namecard = null, medal, gd, o
   const art = ncSrc ? null : seatArtSrc(arts, badArt);
   const pband = picked ? gd.band(picked) : null;
   return html`<div class=${cx('dorder', cur && 'is-cur', picked && 'is-done', self && 'is-self', flash && 'is-flash')} style=${`--i:${i}`}>
-    <div class=${cx('dorder__card', ncSrc && 'has-nc')}>
+    <div class=${cx('dorder__card', ncSrc && 'has-nc')} style=${ncSrc && namecard?.themeColor ? `--nc-bg:${namecard.themeColor}` : undefined}>
       ${ncSrc ? html`<img key=${ncSrc} class="dorder__nc" src=${ncSrc} alt="" aria-hidden="true" draggable=${false}
         onError=${() => setBadNc(true)} />` : null}
       ${ncSrc ? html`<span class="dorder__nc-matte" aria-hidden="true"></span>` : null}

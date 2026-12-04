@@ -16,7 +16,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CARD_PREF, CARD_KEY, cardStore, setCard, parseStoredCard, cardOperators, cardContext, seatOperator, seatCardSkin, seatArtSrc,
-  cardName, rosterOperators, cardGroups, cardSkinPlayers, withCardZh, cardMatches } from '../../public/js/ui/seatArt.js';
+  cardName, rosterOperators, cardGroups, cardSkinPlayers, withCardZh, cardMatches, seatCardSelection } from '../../public/js/ui/seatArt.js';
+import { parseCardSkins } from '../../shared/cardSkins.js';
+import { dynIllustTransform } from '../../public/js/ui/roomDynIllust.js';
 import { chessPortraitUrl, chessAvatarUrl } from '../../public/js/ui/assetUrls.js';
 import { CARD_PERIOD_ORDER } from '../../shared/cardRoster.js';
 import { operatorCharIds } from '../../shared/protocol.js';
@@ -514,4 +516,194 @@ test('cardSkinPlayers: the room\'s seats fill only the operators the match\'s da
   assert.equal(cardSkinPlayers(players, [{ playerId: 'p2', skins: { [SKADI]: `${SKADI}@X` } }], matchOps)[0], players[0]);
   // no data known yet (null): the room fills every gap, as before
   assert.deepEqual(cardSkinPlayers(players, stale, null)[0].skins, stale[0].skins);
+});
+
+test('dynIllust: parseCardSkins validates dynIllust, seatCardSelection propagates it & hides outfits when otherSkins is false, dynIllustTransform matches official 232x458 geometry', () => {
+  const wisdelDyn = {
+    skel: '/assets/local/card-skins/dyn/wisdel/dyn_illust_char_1035_wisdel.skel',
+    atlas: '/assets/local/card-skins/dyn/wisdel/dyn_illust_char_1035_wisdel.atlas',
+    textures: ['/assets/local/card-skins/dyn/wisdel/dyn_illust_char_1035_wisdel.webp'],
+    cameraSize: 10.0,
+    skelScale: 0.01,
+    localPos: [-0.96, -7.4],
+    localScale: [1, 1],
+    adjust: { x: 109.5, y: 84.9, w: 1928.7, h: 1928.0 },
+  };
+  const parsed = parseCardSkins({
+    format: 1,
+    skins: [
+      {
+        skinId: 'char_1035_wisdel#2',
+        charId: 'char_1035_wisdel',
+        charName: '维什戴尔',
+        rarity: 6,
+        name: '维什戴尔 · 精英二',
+        group: '默认服装',
+        isDefault: true,
+        stage: 'E2',
+        avatar: '/assets/char/avatar/char_1035_wisdel_2.png',
+        portrait: '/assets/char/portrait/char_1035_wisdel_2.png',
+        roomPortrait: '/assets/local/card-skins/room/wisdel-2.webp',
+        dynIllust: wisdelDyn,
+      },
+      {
+        skinId: 'char_1035_wisdel@sale#14',
+        charId: 'char_1035_wisdel',
+        charName: '维什戴尔',
+        rarity: 6,
+        name: '超新星',
+        group: '忒斯特收藏',
+        isDefault: false,
+        stage: null,
+        avatar: '/assets/local/card-skins/avatar/wisdel-sale.png',
+        portrait: '/assets/local/card-skins/portrait/wisdel-sale.png',
+        roomPortrait: '/assets/local/card-skins/room/wisdel-sale.webp',
+        dynIllust: { ...wisdelDyn, skel: '/assets/local/card-skins/dyn/sale/s.skel' },
+      },
+      {
+        skinId: 'char_002_amiya#2',
+        charId: 'char_002_amiya',
+        charName: '阿米娅',
+        rarity: 5,
+        name: '阿米娅 · 精英二',
+        group: '默认服装',
+        isDefault: true,
+        stage: 'E2',
+        avatar: '/assets/char/avatar/char_002_amiya_2.png',
+        portrait: '/assets/char/portrait/char_002_amiya_2.png',
+        dynIllust: { skel: '../escape.skel' }, // invalid path must be sanitized to null
+      },
+    ],
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.bySkin.get('char_1035_wisdel#2').dynIllust.cameraSize, 10.0);
+  assert.equal(parsed.bySkin.get('char_002_amiya#2').dynIllust, null);
+
+  const catalog = {
+    format: 1,
+    skins: [...parsed.list],
+  };
+  const ctx = cardContext([]);
+  const own = seatCardSelection({ playerId: 'p1', cardSkin: 'char_1035_wisdel@sale#14' }, ctx, {
+    myId: 'p1', myCardSkin: 'char_1035_wisdel@sale#14', cardSkins: catalog, otherSkins: true,
+  });
+  assert.equal(own.dynIllust.skel, '/assets/local/card-skins/dyn/sale/s.skel');
+
+  const teammateHidden = seatCardSelection({ playerId: 'p2', cardSkin: 'char_1035_wisdel@sale#14' }, ctx, {
+    myId: 'p1', cardSkins: catalog, otherSkins: false,
+  });
+  assert.equal(teammateHidden.skinId, 'char_1035_wisdel#2');
+  assert.equal(teammateHidden.dynIllust.skel, wisdelDyn.skel);
+
+  const tr = dynIllustTransform(wisdelDyn, 232, 458);
+  assert.ok(tr);
+  // k=1 at 232x458: unitPxX = 0.725 * 1928.7 / 20 = 69.915375; uiX = 0.725 * 109.5 - 0.96 * 69.915375 = 12.26874
+  assert.ok(Math.abs(tr.x - (116 + 12.26874)) < 1e-4);
+  // uiY = -39 + 0.725 * 84.9 - 7.4 * (0.725 * 1928.0 / 20) = -494.6335; y = 229 - uiY = 723.6335
+  assert.ok(Math.abs(tr.y - 723.6335) < 1e-3);
+  assert.ok(Math.abs(tr.scaleX - 0.69915375) < 1e-5);
+  assert.ok(Math.abs(tr.scaleY - 0.6989) < 1e-5);
+
+  const jsonExtra = parseCardSkins({
+    format: 1,
+    skins: [{
+      skinId: 'char_2025_shu@nlc#1',
+      charId: 'char_2025_shu',
+      charName: '黍',
+      rarity: 6,
+      name: '万顷',
+      group: '0011',
+      isDefault: false,
+      stage: null,
+      avatar: '/assets/local/card-skins/avatar/shu.png',
+      portrait: '/assets/local/card-skins/portrait/shu.png',
+      dynIllust: {
+        ...wisdelDyn,
+        skel: '/assets/local/card-skins/dyn/shu/dyn_illust_char_2025_shu.json',
+        bg: '/assets/local/card-skins/dyn/shu/bg.webp',
+        extraTracks: [
+          { track: 2, anim: 'exLayer_1' },
+          { track: 0, anim: 'bad_track' },
+          { track: 3, anim: '' },
+        ],
+      },
+    },
+    {
+      skinId: 'char_1035_wisdel#2',
+      charId: 'char_1035_wisdel',
+      charName: '维什戴尔',
+      rarity: 6,
+      name: '维什戴尔 · 精英二',
+      group: '默认服装',
+      isDefault: true,
+      stage: 'E2',
+      avatar: '/assets/char/avatar/char_1035_wisdel_2.png',
+      portrait: '/assets/char/portrait/char_1035_wisdel_2.png',
+      dynIllust: {
+        ...wisdelDyn,
+        bg: '../bad-bg.webp',
+      },
+    }],
+  });
+  const shuDyn = jsonExtra?.bySkin.get('char_2025_shu@nlc#1')?.dynIllust;
+  assert.ok(shuDyn);
+  assert.ok(shuDyn.skel.endsWith('.json'));
+  assert.equal(shuDyn.bg, '/assets/local/card-skins/dyn/shu/bg.webp');
+  assert.deepEqual(shuDyn.extraTracks, [{ track: 2, anim: 'exLayer_1' }]);
+  assert.equal(jsonExtra?.bySkin.get('char_1035_wisdel#2')?.dynIllust?.bg, undefined);
+});
+
+test('patchBonePrototype fixes TransformMode.NoScale zero-determinant Y-reflection under yDown without altering real reflections', async () => {
+  const { patchBonePrototype } = await import('../../public/js/render/app/pixiSpinePatch.js');
+  const TransformMode = { Normal: 0, OnlyTranslation: 1, NoRotationOrReflection: 2, NoScale: 3, NoScaleOrReflection: 4 };
+  const settings = { yDown: true };
+
+  class MockBone {
+    constructor(data, parent, skeleton) {
+      this.data = data;
+      this.parent = parent;
+      this.skeleton = skeleton;
+      this.matrix = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+      this.ax = 0; this.ay = 0; this.arotation = 0;
+      this.ascaleX = 1; this.ascaleY = 1; this.ashearX = 0; this.ashearY = 0;
+      this.appliedValid = false;
+    }
+    updateWorldTransformWith() {
+      this.delegated = true;
+    }
+  }
+
+  assert.equal(patchBonePrototype(MockBone.prototype, TransformMode, settings), true);
+  assert.equal(patchBonePrototype(MockBone.prototype, TransformMode, settings), false); // idempotent
+
+  const skel = { scaleX: 1, scaleY: 1 };
+  // 1. Zero-det parent (HM_Head_X has scaleY=0): world matrix columns have det = 0
+  const zeroDetParent = { matrix: { a: 0.919, b: 0.395, c: 0, d: 0, tx: 100, ty: -200 } };
+  const child = new MockBone({ transformMode: TransformMode.NoScale }, zeroDetParent, skel);
+  child.updateWorldTransformWith(0, 0, 0, 1, 1, 0, 0);
+  const detChild = child.matrix.a * child.matrix.d - child.matrix.b * child.matrix.c;
+  // Unreflected child in yDown=true must have det = -1 (matching Spine world with Y flipped), NOT +1
+  assert.ok(Math.abs(detChild - (-1)) < 1e-4, `expected unreflected det=-1, got ${detChild}`);
+  assert.ok(Math.abs(child.matrix.c - 0.395) < 1e-3 && Math.abs(child.matrix.d - (-0.919)) < 1e-3);
+
+  // 2. Truly reflected parent (scaleY=-1 -> in yDown world, det = +1): NoScale preserves reflection (det = +1)
+  const reflectedParent = { matrix: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 } };
+  const childRefl = new MockBone({ transformMode: TransformMode.NoScale }, reflectedParent, skel);
+  childRefl.updateWorldTransformWith(0, 0, 0, 1, 1, 0, 0);
+  const detRefl = childRefl.matrix.a * childRefl.matrix.d - childRefl.matrix.b * childRefl.matrix.c;
+  assert.ok(Math.abs(detRefl - 1) < 1e-4, `expected reflected det=+1, got ${detRefl}`);
+
+  // 3. yDown = false: unreflected parent (det = +1) stays unreflected (det = +1)
+  class MockBoneYUp {
+    updateWorldTransformWith() {}
+  }
+  patchBonePrototype(MockBoneYUp.prototype, TransformMode, { yDown: false });
+  const childUp = new MockBoneYUp();
+  childUp.data = { transformMode: TransformMode.NoScale };
+  childUp.parent = zeroDetParent;
+  childUp.skeleton = skel;
+  childUp.matrix = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+  childUp.updateWorldTransformWith(0, 0, 0, 1, 1, 0, 0);
+  const detUp = childUp.matrix.a * childUp.matrix.d - childUp.matrix.b * childUp.matrix.c;
+  assert.ok(Math.abs(detUp - 1) < 1e-4, `expected yDown=false det=+1, got ${detUp}`);
 });

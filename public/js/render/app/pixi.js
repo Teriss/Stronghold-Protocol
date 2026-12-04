@@ -1,6 +1,7 @@
 // public/js/render/app/pixi.js — load PIXI and pixi-spine once (one module-level promise).
 
 import { installPixiNoEval } from './pixiNoEval.js';
+import { installPixiSpinePatch } from './pixiSpinePatch.js';
 
 const VENDOR = { pixi: '/vendor/pixi.min.js', spine: '/vendor/pixi-spine.js' };
 
@@ -19,13 +20,18 @@ function loadScript(src) {
 
 /** Make sure PIXI and PIXI.spine exist (classic scripts; loaded once). */
 export function ensurePixi() {
-  if (globalThis.PIXI && globalThis.PIXI.spine) { installPixiNoEval(globalThis.PIXI); return Promise.resolve(globalThis.PIXI); }
+  if (globalThis.PIXI && globalThis.PIXI.spine) {
+    installPixiNoEval(globalThis.PIXI);
+    installPixiSpinePatch(globalThis.PIXI);
+    return Promise.resolve(globalThis.PIXI);
+  }
   if (!pixiPromise) {
     pixiPromise = (async () => {
       if (!globalThis.PIXI) await loadScript(VENDOR.pixi);
       installPixiNoEval(globalThis.PIXI);
       if (!globalThis.PIXI?.spine) await loadScript(VENDOR.spine);
       if (!globalThis.PIXI || !globalThis.PIXI.spine) throw new Error('PIXI / pixi-spine unavailable');
+      installPixiSpinePatch(globalThis.PIXI);
       return globalThis.PIXI;
     })();
     pixiPromise.catch(() => { pixiPromise = null; });

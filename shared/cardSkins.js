@@ -41,6 +41,83 @@ function sanitizeSpine(sp) {
 }
 
 /**
+ * Validate a dynamic illustration descriptor inside card-skins.json (`arts/dynchars/*.ab`).
+ * @param {unknown} di
+ * @returns {Readonly<{
+ *   skel: string,
+ *   atlas: string,
+ *   textures: readonly string[],
+ *   cameraSize: number,
+ *   skelScale: number,
+ *   localPos: readonly number[],
+ *   localScale: readonly number[],
+ *   adjust: Readonly<{ x: number, y: number, w: number, h: number }>,
+ *   bg?: string,
+ *   extraTracks?: readonly Readonly<{ track: number, anim: string }>[],
+ * }> | null}
+ */
+function sanitizeDynIllust(di) {
+  if (!isObj(di)) return null;
+  const d = /** @type {any} */ (di);
+  if (!isSafeAssetUrl(d.skel) || !/\.(?:skel|json)$/.test(d.skel)) return null;
+  if (!isSafeAssetUrl(d.atlas)) return null;
+  if (!Array.isArray(d.textures) || !d.textures.length) return null;
+  const textures = d.textures.filter((u) => isSafeAssetUrl(u));
+  if (textures.length !== d.textures.length) return null;
+  const cameraSize = Number(d.cameraSize);
+  const skelScale = Number(d.skelScale);
+  if (!Number.isFinite(cameraSize) || cameraSize <= 0) return null;
+  if (!Number.isFinite(skelScale) || skelScale <= 0) return null;
+  if (!Array.isArray(d.localPos) || d.localPos.length !== 2) return null;
+  const lx = Number(d.localPos[0]);
+  const ly = Number(d.localPos[1]);
+  if (!Number.isFinite(lx) || !Number.isFinite(ly)) return null;
+  let lsx = 1;
+  let lsy = 1;
+  if (d.localScale !== undefined) {
+    if (!Array.isArray(d.localScale) || d.localScale.length !== 2) return null;
+    lsx = Number(d.localScale[0]);
+    lsy = Number(d.localScale[1]);
+    if (!Number.isFinite(lsx) || !Number.isFinite(lsy)) return null;
+  }
+  if (!isObj(d.adjust)) return null;
+  const adj = /** @type {any} */ (d.adjust);
+  const ax = Number(adj.x);
+  const ay = Number(adj.y);
+  const aw = Number(adj.w);
+  const ah = Number(adj.h);
+  if (!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(aw) || !Number.isFinite(ah) || aw <= 0 || ah <= 0) return null;
+  /** @type {readonly Readonly<{ track: number, anim: string }>[] | undefined} */
+  let extraTracks;
+  if (Array.isArray(d.extraTracks) && d.extraTracks.length) {
+    const valid = [];
+    for (const item of d.extraTracks) {
+      if (!isObj(item)) continue;
+      const track = Number(/** @type {any} */ (item).track);
+      const anim = typeof /** @type {any} */ (item).anim === 'string' ? /** @type {any} */ (item).anim.trim() : '';
+      if (Number.isInteger(track) && track >= 1 && track <= 8 && anim && anim.length <= 64) {
+        valid.push(Object.freeze({ track, anim }));
+      }
+    }
+    if (valid.length) extraTracks = Object.freeze(valid);
+  }
+  const bg = isSafeAssetUrl(d.bg) ? d.bg : undefined;
+  const out = {
+    skel: d.skel,
+    atlas: d.atlas,
+    textures: Object.freeze(textures),
+    cameraSize,
+    skelScale,
+    localPos: Object.freeze([lx, ly]),
+    localScale: Object.freeze([lsx, lsy]),
+    adjust: Object.freeze({ x: ax, y: ay, w: aw, h: ah }),
+    ...(bg ? { bg } : {}),
+    ...(extraTracks ? { extraTracks } : {}),
+  };
+  return Object.freeze(out);
+}
+
+/**
  * @typedef {Readonly<{
  *   skinId: string,
  *   charId: string,
@@ -55,6 +132,7 @@ function sanitizeSpine(sp) {
  *   portrait: string | null,
  *   roomPortrait: string | null,
  *   spine: Readonly<Record<string, any>> | null,
+ *   dynIllust: Readonly<Record<string, any>> | null,
  * }>} CardSkinRow
  *
  * @typedef {{
@@ -123,6 +201,7 @@ export function parseCardSkins(json) {
         portrait,
         roomPortrait: optUrl(raw.roomPortrait),
         spine: sanitizeSpine(raw.spine),
+        dynIllust: sanitizeDynIllust(raw.dynIllust),
       });
 
       list.push(row);

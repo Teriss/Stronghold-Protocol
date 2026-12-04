@@ -79,6 +79,7 @@ import { data, useData, getConfig } from '../data.js';
 import { chessAvatarUrl } from '../ui/assetUrls.js';
 import { CARD_KEY, CARD_SKIN_KEY, cardStore, setCard, cardOperators, cardContext, cardGroups, cardMatches, rosterOperators,
   seatArtSrc, withCardZh, cardSkinEntries, cardSkinMatches, seatCardSelection } from '../ui/seatArt.js';
+import { RoomDynIllust } from '../ui/roomDynIllust.js';
 import { CARD_ROSTER } from '../../../shared/cardRoster.js';
 import { CARD_SKINS } from '../../../shared/cardSkins.js';
 import { PLAYER_PROFILE, DEFAULT_AVATAR_ID, ASSISTANT_AVATAR_ID, DEFAULT_NAMECARD_ID, parsePlayerProfile } from '../../../shared/playerProfile.js';
@@ -451,6 +452,7 @@ function CardPicker({ current, currentSkin = '', list, others = [], byChar = nul
             aria-pressed=${on ? 'true' : 'false'} data-char=${e.charId} data-skin=${e.skinId}
             data-autofocus=${on ? '' : undefined} title=${title} onClick=${() => onPick(e.charId, e.skinId)}>
           <${CardThumb} src=${e.avatar || e.portrait} name=${e.charName} />
+          ${e.dynIllust ? html`<span class="profpick__badge">DYN</span>` : null}
           <span class=${`cardpick__name${longWord(primary) ? ' is-long' : ''}`}>${primary}</span>
           <span class="cardpick__sub">${sub}</span>
           ${e.rarity ? html`<span class="cardpick__star num">${e.rarity}★</span>` : null}
@@ -530,9 +532,12 @@ function ProfilePicker({ parsed, currentAvatar = '', currentNamecard = '', mySea
     </div>
 
     <div class="profpick__preview">
-      <div class="rseat__plate profpick__plate is-me">
-        ${previewVariant?.short ? html`<img class="rseat__nc" src=${previewVariant.short} alt="" aria-hidden="true" draggable=${false} />` : null}
-        ${previewVariant?.short ? html`<span class="rseat__nc-matte" aria-hidden="true"></span>` : null}
+      <div class=${`rseat__plate profpick__plate is-me${previewVariant?.short ? ' has-nc' : ''}`}
+          style=${previewVariant?.themeColor ? `--nc-bg:${previewVariant.themeColor}` : undefined}>
+        ${previewVariant?.short ? html`<span class="rseat__nc-clip" aria-hidden="true">
+          <img class="rseat__nc" src=${previewVariant.short} alt="" draggable=${false} />
+          <span class="rseat__nc-matte"></span>
+        </span>` : null}
         <span class="rseat__avbox avatar avatar--sm">
           ${previewAvatar ? html`<img src=${previewAvatar} alt="" draggable=${false} />` : html`<span class="avatar__glyph">${[...(myName || '?')][0]}</span>`}
         </span>
@@ -627,7 +632,7 @@ function ProfilePicker({ parsed, currentAvatar = '', currentNamecard = '', mySea
  * default art and its high-resolution copy): a picture that fails to load gives way to the next, the last to the avatar
  * frame.
  */
-function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot, onKick, onInvite, portraits = [], operator = null, avatarUrl = null, namecard = null, onPickCard = null, onPickProfile = null, onSpectate = null, fresh = false }) {
+function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot, onKick, onInvite, portraits = [], dynIllust = null, operator = null, avatarUrl = null, namecard = null, onPickCard = null, onPickProfile = null, onSpectate = null, fresh = false }) {
   const [badArt, setBadArt] = useState([]);
   const coop = room.mode !== 'solo';
   // the 转场 flash: a seat that turns ready (or becomes the host's), and an AI teammate added while the room is open
@@ -671,6 +676,7 @@ function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot,
       ${art
         ? html`<img key=${art} class=${`seat__portrait${isFramed ? ' is-framed' : ''}`} src=${art} alt="" draggable=${false} onError=${() => setBadArt((b) => (b.includes(art) ? b : [...b, art]))} />`
         : html`<${AvatarFrame} size="xl" name=${seat.name} seat=${index} bot=${seat.isBot} self=${isMe} ready=${state === 'ready'} offline=${offline} />`}
+      ${art && dynIllust ? html`<${RoomDynIllust} key=${dynIllust.skel} dynIllust=${dynIllust} />` : null}
       <div class="rseat__top">
         ${isHostSeat ? html`<span class="rseat__host"><${Icon} name="crown" />${t('创建者')}</span>` : null}
         ${seat.isBot ? html`<span class="rseat__bot"><${Icon} name="robot" />${t('AI 队友')}</span>` : null}
@@ -702,13 +708,16 @@ function SeatCard({ seat, index, room, facts, myId, busy, onAddBot, onRemoveBot,
         onClick=${onSpectate} title=${why || t('转为观战')} aria-label=${t('转为观战')}><${Icon} name="eye" /></button>`;
     })() : null}
     <div class=${`rseat__plate${namecard?.short ? ' has-nc' : ''}${canPickProfile ? ' is-editable' : ''}`}
+        style=${namecard?.short && namecard?.themeColor ? `--nc-bg:${namecard.themeColor}` : undefined}
         role=${canPickProfile ? 'button' : undefined} tabIndex=${canPickProfile ? 0 : undefined}
         data-testid=${canPickProfile ? 'seat-profile-pick' : undefined}
         title=${canPickProfile ? t('更换头像与名牌') : undefined}
         onClick=${canPickProfile ? onPickProfile : undefined}
         onKeyDown=${canPickProfile ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPickProfile(); } } : undefined}>
-      ${namecard?.short ? html`<img class="rseat__nc" src=${namecard.short} alt="" aria-hidden="true" draggable=${false} />` : null}
-      ${namecard?.short ? html`<span class="rseat__nc-matte" aria-hidden="true"></span>` : null}
+      ${namecard?.short ? html`<span class="rseat__nc-clip" aria-hidden="true">
+        <img class="rseat__nc" src=${namecard.short} alt="" draggable=${false} />
+        <span class="rseat__nc-matte"></span>
+      </span>` : null}
       ${isMe ? html`<span class="rseat__me" role="img" aria-label=${t('你')} title=${t('你')}><${Icon} name="info" /></span>` : null}
       ${avatarUrl && !seat.isBot
         ? html`<span class="rseat__avbox avatar avatar--sm"><img src=${avatarUrl} alt="" draggable=${false} /></span>`
@@ -1209,6 +1218,7 @@ export function RoomScreen() {
         return html`<${SeatCard} key=${s ? `p${s.playerId}` : `e${i}`} seat=${s} index=${i} room=${room} facts=${facts}
           myId=${me.playerId} busy=${busy} onAddBot=${addBot} onRemoveBot=${removeBot} onKick=${kick} onInvite=${() => copy('code')} onSpectate=${spectate}
           portraits=${sel?.portraits || []}
+          dynIllust=${sel?.dynIllust || null}
           operator=${sel ? { name: sel.label } : null}
           avatarUrl=${avUrl} namecard=${nc}
           onPickCard=${() => setPicking(true)} onPickProfile=${() => setPickingProfile(true)}

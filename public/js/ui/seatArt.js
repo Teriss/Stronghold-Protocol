@@ -362,6 +362,7 @@ export function cardSkinEntries(cardSkinsJson, assetsManifest = null, { lang = '
           portrait,
           roomPortrait: typeof sk.roomPortrait === 'string' && sk.roomPortrait ? sk.roomPortrait : null,
           spine: sk.spine?.front || null,
+          dynIllust: null,
         });
       }
     }
@@ -403,7 +404,7 @@ export function cardSkinMatches(entry, needle) {
  *   lang?: string,
  *   localeName?: (zh: string) => string,
  * }} [opts]
- * @returns {{ charId: string, skinId: string | null, label: string, opName: string, skinName: string, portraits: string[], spine: any, picked: boolean } | null}
+ * @returns {{ charId: string, skinId: string | null, label: string, opName: string, skinName: string, portraits: string[], spine: any, dynIllust: any, picked: boolean } | null}
  */
 export function seatCardSelection(seat, ctx, {
   myId = null,
@@ -440,6 +441,7 @@ export function seatCardSelection(seat, ctx, {
         skinName: showOutfitName ? shown.name : '',
         portraits,
         spine: shown.spine || def?.spine || null,
+        dynIllust: shown.dynIllust || null,
         picked: true,
       };
     }
@@ -457,6 +459,7 @@ export function seatCardSelection(seat, ctx, {
         skinName: skName,
         portraits,
         spine: (shownSkin ? assets.chars[pickChar].skins[shownSkin]?.spine?.front : assets.chars[pickChar].spine?.front) || null,
+        dynIllust: null,
         picked: true,
       };
     }
@@ -477,6 +480,7 @@ export function seatCardSelection(seat, ctx, {
         skinName: '',
         portraits: dedupUrls(roomPorts),
         spine: skinRec?.spine || def?.spine || null,
+        dynIllust: skinRec?.dynIllust || (!skin ? def?.dynIllust : null) || null,
         picked: true,
       };
     }
@@ -491,6 +495,7 @@ export function seatCardSelection(seat, ctx, {
         skinName: '',
         portraits: dedupUrls([def.roomPortrait, def.portrait]),
         spine: def.spine || null,
+        dynIllust: def.dynIllust || null,
         picked: true,
       };
     }
@@ -510,6 +515,7 @@ export function seatCardSelection(seat, ctx, {
     skinName: '',
     portraits: dedupUrls(roomPorts),
     spine: skinRec?.spine || def?.spine || null,
+    dynIllust: skinRec?.dynIllust || (!skin ? def?.dynIllust : null) || null,
     picked: op.picked,
   };
 }

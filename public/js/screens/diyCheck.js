@@ -56,7 +56,7 @@ function DiyPlayerCard({ p, myId, picks, namecard, gd }) {
   const bandTip = band ? `${band.name}\n${band.desc || ''}` : '';
 
   return html`<div class=${cx('diy-pcard', self && 'is-self', ready && 'is-ready')}>
-    <div class=${cx('diy-pcard__body', ncSrc && 'has-nc')}>
+    <div class=${cx('diy-pcard__body', ncSrc && 'has-nc')} style=${ncSrc && namecard?.themeColor ? `--nc-bg:${namecard.themeColor}` : undefined}>
       ${ncSrc ? html`<img key=${ncSrc} class="diy-pcard__nc" src=${ncSrc} alt="" aria-hidden="true" draggable=${false}
         onError=${() => setBadNc(true)} />` : null}
       <span class="diy-pcard__matte" aria-hidden="true"></span>
