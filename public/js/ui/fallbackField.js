@@ -152,11 +152,13 @@ export function createFallbackView(host, opts = {}) {
     const hasTemp = separateBench && (equipHand() || (Array.isArray(st.priv?.temp) && st.priv.temp.some(Boolean)));
     const rows = r.r1 - r.r0 + 1 + (separateBench ? 2.6 + (hasTemp ? 1.2 : 0) : 0);
     // Keep clear of the HUD. Boss prep includes the bench in its stage rows.
-    const top0 = rem * 2.0;
-    const bottom0 = h - rem * (prep && (!boss || st.shop !== false) ? 3.3 : 1.1);
-    const availW = w * (boss ? 0.76 : prep ? 0.58 : 0.8);
-    const availH = Math.max(rem, bottom0 - top0);
-    const tile = Math.max(boss ? 1 : 24, Math.floor(Math.min(availW / cols, availH / rows)));
+    const pad = typeof opts.padding === 'function' ? opts.padding(st.camera, { width: w, height: h }) : null;
+    const top0 = pad && Number.isFinite(pad.top) ? pad.top : Math.min(rem * 2.0, h * 0.22);
+    const defaultBot = rem * (prep && (!boss || st.shop !== false) ? 3.3 : 1.1);
+    const bottom0 = h - (pad && Number.isFinite(pad.bottom) ? pad.bottom : Math.min(defaultBot, h * 0.35));
+    const availW = Math.max(40, w * (boss ? 0.76 : prep ? 0.58 : 0.8) - ((pad?.left || 0) + (pad?.right || 0)) * 0.15);
+    const availH = Math.max(Math.min(rem, h * 0.5), bottom0 - top0);
+    const tile = Math.max(boss ? 1 : 12, Math.floor(Math.min(availW / cols, availH / rows)));
     const bw = tile * cols;
     const bh = tile * rows;
     const left = Math.round(w * (boss ? 0.47 : prep ? 0.44 : 0.5) - bw / 2);
@@ -531,7 +533,7 @@ export function createFallbackView(host, opts = {}) {
       const rect = o.rect && Number.isFinite(o.rect.r0) ? o.rect : null;
       const bossPrep = kind === 'bossPrep' || kind === 'prep' && rect?.r1 <= BOSS_DISP_MAX_ROW;
       st.camera = bossPrep ? 'bossPrep' : kind === 'hidden' ? 'boss' : kind;
-      st.prepXf = bossPrep ? bossPrepField(o.side) : IDENTITY;
+      st.prepXf = bossPrep ? bossPrepField(o.boardSide || o.side) : IDENTITY;
       st.shop = o.shop;
       if (bossPrep || st.camera === 'boss' && bossScout()) st.rect = { ...GEO.BOSS_RECT, r1: BOSS_DISP_MAX_ROW };
       else if (kind === 'unite') st.rect = { ...GEO.UNITE_RECT };

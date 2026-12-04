@@ -451,11 +451,13 @@ export function presetCamera(kind, viewport, options) {
     || (k === 'boss' && rect.r1 <= 6) || k === 'bossPrep' || k === 'pen';
   const useOfficial = !opts.fit && knownRect && W / H >= 4 / 3 - 1e-6;
   if (useOfficial) {
-    const table = opts.half && preset.half ? preset.half : opts.shop === false && preset.officialNoShop ? preset.officialNoShop : preset.official;
+    const table = k === 'bossPrep' && opts.full && CAMERA_PRESETS.boss?.official
+      ? CAMERA_PRESETS.boss.official
+      : opts.half && preset.half ? preset.half : opts.shop === false && preset.officialNoShop ? preset.officialNoShop : preset.official;
     const key = table[side];
     const cfg = opts.config && typeof opts.config === 'object' ? opts.config : null;
     let param = (cfg && parseCameraParam(cfg[key])) || parseCameraParam(OFFICIAL_PARAMS[key]);
-    if (opts.shop === 'partial' && preset.officialNoShop) {
+    if (!opts.full && opts.shop === 'partial' && preset.officialNoShop) {
       const closedKey = preset.officialNoShop[side];
       const closed = (cfg && parseCameraParam(cfg[closedKey])) || parseCameraParam(OFFICIAL_PARAMS[closedKey]);
       // [ASSUMED] #692: halfway between official open/folded offsets; the official client has no middle level.
@@ -467,7 +469,8 @@ export function presetCamera(kind, viewport, options) {
   if (!rect) {
     rect = { ...preset.rect };
     // the right-hand Final Assault player prepares on the right boss half (mirrored col c → 20 − c)
-    if (k === 'bossPrep' && side === 'R') rect = { ...rect, c0: 20 - preset.rect.c1, c1: 20 - preset.rect.c0 };
+    if (k === 'bossPrep' && opts.full) rect = { ...CAMERA_PRESETS.boss.rect };
+    else if (k === 'bossPrep' && side === 'R') rect = { ...rect, c0: 20 - preset.rect.c1, c1: 20 - preset.rect.c0 };
   }
   if (k === 'prep') rect = { ...rect, r0: Math.min(rect.r0, 7) };
   if (opts.half && (k === 'boss' || k === 'unite')) {

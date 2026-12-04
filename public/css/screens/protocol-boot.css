@@ -203,6 +203,11 @@
 .rboot__face .pavatar { --pa: calc(68 * var(--px)); }
 .rboot__doctors b { font-size: calc(28 * var(--px)); font-weight: 600; color: #f2f5f4; white-space: nowrap; }
 .rboot__doctors li.is-self b { color: var(--teal); }
+.rboot.is-large .rboot__doctors { gap: calc(6 * var(--px)); }
+.rboot.is-large .rboot__doctors li { grid-template-columns: calc(52 * var(--px)) auto; column-gap: calc(10 * var(--px)); }
+.rboot.is-large .rboot__face { width: calc(52 * var(--px)); height: calc(52 * var(--px)); }
+.rboot.is-large .rboot__face .pavatar { --pa: calc(52 * var(--px)); }
+.rboot.is-large .rboot__doctors b { font-size: calc(22 * var(--px)); }
 .rboot__bars { width: calc(110 * var(--px)); height: calc(8 * var(--px)); background: repeating-linear-gradient(90deg, rgba(63, 214, 180, .7) 0 calc(14 * var(--px)), transparent 0 calc(20 * var(--px))); }
 .rboot__specials { right: calc(36 * var(--px)); top: calc(130 * var(--px)); align-items: flex-end; gap: calc(26 * var(--px)); }
 .rboot__specials li { display: flex; align-items: center; gap: calc(14 * var(--px)); }
@@ -272,6 +277,17 @@
 .rcards__face { flex: none; width: calc(68 * var(--px)); height: calc(68 * var(--px)); }
 .rcards__face .pavatar { --pa: calc(68 * var(--px)); }
 .rcards__bar b { min-width: 0; font-size: calc(28 * var(--px)); color: #f2f5f4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcards.is-large .rcards__row {
+  --gap: calc(min(75, 240 / max(1, var(--n, 6) - 1)) * var(--px));
+  gap: var(--gap);
+}
+.rcards.is-large .rcards__card {
+  width: calc((1760 * var(--px) - (var(--n, 6) - 1) * var(--gap)) / max(1, var(--n, 6)));
+}
+.rcards.is-large .rcards__bar { height: calc(72 * var(--px)); gap: calc(8 * var(--px)); padding: 0 calc(8 * var(--px)); }
+.rcards.is-large .rcards__face { width: calc(48 * var(--px)); height: calc(48 * var(--px)); }
+.rcards.is-large .rcards__face .pavatar { --pa: calc(48 * var(--px)); }
+.rcards.is-large .rcards__bar b { font-size: calc(20 * var(--px)); }
 .rcards__title {
   left: 0; right: 0; top: calc(845 * var(--px) + (100vh - 1080 * var(--px)) / 2); margin: 0; text-align: center; white-space: nowrap;
   font-size: calc(96 * var(--px)); font-weight: 900; color: #3fd6b4; text-shadow: 0 0 calc(18 * var(--px)) rgba(63, 214, 180, .45);

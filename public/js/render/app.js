@@ -701,7 +701,7 @@ export async function createFieldView(host, options = {}) {
     // a 规程 view's pen is beside its road (render/arenaView.js), not where the official enemy camera looks: fit it
     if (k === 'pen' && stageRec?.scenePiece) return presetCamera(k, { width: sz.width, height: sz.height, padding: o.padding || defaultPadding(k, sz) }, { rect: camRect(), fit: true });
     return presetCamera(k, { width: sz.width, height: sz.height, padding: o.padding || defaultPadding(k, sz) }, {
-      rect, side: o.side, half: !!o.half, shop: o.shop, fit: !!o.fit, config: stageRec?.config || null,
+      rect, side: o.side, half: !!o.half, full: !!o.full, shop: o.shop, fit: !!o.fit, config: stageRec?.config || null,
       hud: hudBands(vk, sz, { shop: o.shop ?? true }),
     });
   }
@@ -730,7 +730,7 @@ export async function createFieldView(host, options = {}) {
     syncBossRoute();
     showField(vk);
     if (vk === 'prep') setPrepField(IDENTITY);
-    else if (vk === 'bossPrep') setPrepField(bossPrepField(camOpts.side === 'R' ? 'R' : 'L'));
+    else if (vk === 'bossPrep') setPrepField(bossPrepField((camOpts.boardSide || camOpts.side) === 'R' ? 'R' : 'L'));
     const target = targetCamera(camKind, camOpts);
     const rest = restView(vk);
     const focus = camRect();

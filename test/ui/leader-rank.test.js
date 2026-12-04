@@ -11,7 +11,10 @@ const read = (p) => readFileSync(path.join(ROOT, p), 'utf8');
 
 globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
 
-const { LeaderRank, leaderSharePct, loadLeaderRankHidden, saveLeaderRankHidden, leaderRankSpot } = await import('../../public/js/ui/leaderRank.js');
+const {
+  LeaderRank, leaderSharePct, loadLeaderRankHidden, saveLeaderRankHidden,
+  leaderRankSpot, loadLeaderRankPos, saveLeaderRankPos, clampLeaderRankPos,
+} = await import('../../public/js/ui/leaderRank.js');
 
 function* walk(v) {
   if (Array.isArray(v)) { for (const x of v) yield* walk(x); return; }
@@ -213,5 +216,35 @@ test('自选 and 补位 rows pass the resolved operator record to UnitThumb inst
     assert.ok(thumbs[2].props.title.includes('替补'));
   } finally {
     globalThis.fetch = prevFetch;
+  }
+});
+
+test('LeaderRank supports dragged pos clamping and overrides auto spot while preserving default null', () => {
+  assert.deepEqual(
+    clampLeaderRankPos({ left: -20, top: 2000 }, { width: 200, height: 120 }, { width: 1280, height: 720 }),
+    { left: 0, top: 600 },
+  );
+  const dragged = LeaderRank({
+    rows: ROWS,
+    players: PLAYERS,
+    maxHp: 100,
+    hidden: false,
+    onToggle() {},
+    spot: { top: 248, right: 73 },
+    pos: { left: 120, top: 80 },
+    dragging: true,
+  });
+  assert.equal(dragged.props.class, 'ldmg is-dragging');
+  assert.equal(dragged.props.style, 'left:120px;top:80px;right:auto');
+
+  const prevLs = globalThis.localStorage;
+  try {
+    const store = new Map();
+    globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+    assert.equal(loadLeaderRankPos(), null);
+    saveLeaderRankPos({ left: 120.4, top: 80.6 });
+    assert.deepEqual(loadLeaderRankPos(), { left: 120, top: 81 });
+  } finally {
+    globalThis.localStorage = prevLs;
   }
 });

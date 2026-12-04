@@ -84,11 +84,12 @@ export function preloadBootArt() {
  */
 export function bootLayout(n) {
   if (n <= 1) return [{ x: 703, y: 645, side: 'c' }];
-  const NODES = [[939, 497], [1008, 513], [905, 548], [968, 575], [930, 610], [1000, 630]];
-  return Array.from({ length: Math.min(n, 6) }, (_, i) => {
+  const NODES = [[939, 497], [1008, 513], [905, 548], [968, 575], [930, 610], [1000, 630], [915, 650], [985, 670]];
+  const count = Math.min(n, NODES.length);
+  return Array.from({ length: count }, (_, i) => {
     const right = i % 2 === 1;
     const row = Math.floor(i / 2);
-    const y = 414 + row * 166 - (n > 4 ? 83 : 0);
+    const y = count > 6 ? 220 + row * 136 : 414 + row * 166 - (count > 4 ? 83 : 0);
     const x = right ? 1233 : 172;
     return { x, y, side: right ? 'r' : 'l', from: [right ? x - 10 : x + 525, y + 63], to: NODES[i] };
   });
@@ -108,7 +109,7 @@ function Art({ k, class: cls, mask = false }) {
  * @param {{ players: any[], myId: any, leaving?: boolean }} props
  */
 export function ProtocolBoot({ players, myId, leaving = false }) {
-  const list = (Array.isArray(players) ? players : []).slice(0, 6);
+  const list = Array.isArray(players) ? players : [];
   const spots = bootLayout(list.length);
   return html`<div class=${cx('pboot', list.length <= 1 && 'pboot--solo', leaving && 'is-leaving')} role="status" aria-live="polite" aria-label=${t('协议启动！')}
       data-testid="protocol-boot" data-banner="gameStart">

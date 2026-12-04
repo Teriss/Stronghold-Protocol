@@ -196,10 +196,19 @@ export function bossGroupForPlayer(pub, playerId) {
   return { key: `solo:${playerId}`, fieldId: null, members: [playerId] };
 }
 
+/** True when Boss-pair screen merging applies (Boss round prep, Boss combat, or Boss settle; never UNITE). */
+export function isBossMergeActive(pub) {
+  if (!pub) return false;
+  if (pub.phase === PHASE.UNITE || pub.phase === PHASE.RESULT || pub.phase === PHASE.ENDLESS_VOTE) return false;
+  if (isBossPhase(pub.phase)) return true;
+  const r = pub.round;
+  return Number.isInteger(r) && r > 0 && (r === pub.bossRound || r === pub.hiddenRound);
+}
+
 /**
  * Derive currently active split-screen panes from persisted `panes` and match phase:
  * - Suspends split mode cleanly during `PHASE.UNITE` without wiping `panes`.
- * - Merges paired teammates into one shared pane during Boss combat (`FINAL_ASSAULT` / `HIDDEN_CORE`).
+ * - Merges paired teammates into one shared pane during Boss round prep & combat (`FINAL_ASSAULT` / `HIDDEN_CORE`).
  * @param {Array<{ id: string, targetId: string|null }>} panes
  * @param {any} pub
  * @param {{ myId?: string, alive?: boolean, spectator?: boolean }} [opts]
@@ -211,7 +220,7 @@ export function effectiveSplitPanes(panes, pub, { myId = '', alive = true, spect
   if (pub?.phase === PHASE.UNITE) {
     return { panes: [], suspendedUnite: true, bossMerged: false };
   }
-  if (!isBossPhase(pub?.phase)) {
+  if (!isBossMergeActive(pub)) {
     return {
       panes: panes.map((p) => ({
         ...p,
@@ -244,7 +253,7 @@ export function effectiveSplitPanes(panes, pub, { myId = '', alive = true, spect
 /** Add a split pane honoring Boss-phase group merging (each window owns a distinct boss group). */
 export function addSplitPaneInContext(panes, pub, opts = {}) {
   const players = validPlayers(pub?.players);
-  if (!isBossPhase(pub?.phase)) return addSplitPane(panes, players, opts);
+  if (!isBossMergeActive(pub)) return addSplitPane(panes, players, opts);
   const { panes: merged } = effectiveSplitPanes(panes, pub, opts);
   const list = sortedPlayers({ players });
   const usedGroups = new Set((panes || []).map((p) => (p?.targetId ? bossGroupForPlayer(pub, p.targetId)?.key : null)).filter(Boolean));
@@ -280,7 +289,7 @@ export function addSplitPaneInContext(panes, pub, opts = {}) {
 
 /** Switch target pane honoring Boss-phase paired groups (swaps the two paired groups on conflict). */
 export function switchSplitTargetInContext(panes, paneId, newTargetId, pub) {
-  if (!isBossPhase(pub?.phase)) return switchSplitTarget(panes, paneId, newTargetId);
+  if (!isBossMergeActive(pub)) return switchSplitTarget(panes, paneId, newTargetId);
   if (!Array.isArray(panes) || typeof newTargetId !== 'string' || !newTargetId) return panes;
   const idx = panes.findIndex((p) => p && p.id === paneId);
   if (idx < 0) return panes;
@@ -318,7 +327,7 @@ export function switchSplitTargetInContext(panes, paneId, newTargetId, pub) {
 
 /** Close a split pane honoring Boss-phase group merge (removes absorbed partner panes of that group too). */
 export function closeSplitPaneInContext(panes, paneId, pub) {
-  if (!isBossPhase(pub?.phase)) return closeSplitPane(panes, paneId);
+  if (!isBossMergeActive(pub)) return closeSplitPane(panes, paneId);
   const cur = Array.isArray(panes) ? panes.filter((p) => isObj(p) && typeof p.id === 'string') : [];
   const target = cur.find((p) => p.id === paneId);
   if (!target) return closeSplitPane(cur, paneId);

@@ -11,7 +11,7 @@ import { playerBonds } from './watchBonds.js';
 import { useFieldView } from './fieldHost.js';
 import { cameraLayers, layerCamera, loneHalf, sidesOf } from '../battle/observe.js';
 import {
-  sortedPlayers, resolvePaneTarget, isCombatPhase, phaseMode, snapHud, noteDeviceUnits, deviceUnitsForEntry,
+  sortedPlayers, resolvePaneTarget, isCombatPhase, isBossMergeActive, phaseMode, snapHud, noteDeviceUnits, deviceUnitsForEntry,
 } from './gameLogic.js';
 import { keepEarly } from '../screens/game/early.js';
 import { PHASE } from '../../../shared/constants.js';
@@ -326,7 +326,9 @@ export function useSplitPaneFeed({
       const ids = new Set(units.map((u) => u?.id));
       for (const [id, info] of deviceUnitsRef.current) if (!ids.has(id)) units.push(info);
       view.enterBattle({ ...f, units });
-      const kind = f.prep ? 'prep' : (f.kind === 'hidden' ? 'boss' : f.kind || 'normal');
+      const kind = f.prep
+        ? (f.kind === 'boss' || f.kind === 'hidden' ? 'bossPrep' : 'prep')
+        : (f.kind === 'hidden' ? 'boss' : f.kind || 'normal');
       const sides = sidesOf(f);
       const members = Array.isArray(f.players) ? f.players : [];
       const helperHalf = f.prep ? null : loneHalf(f);
@@ -339,13 +341,16 @@ export function useSplitPaneFeed({
       const side = f.prep && (f.side === 'L' || f.side === 'R') ? f.side
         : (targetId && sides[targetId]) || sides[myId] || (members.length > 1 && members.indexOf(myId) === 1 ? 'R' : 'L');
       const lone = kind === 'boss' && members.length === 1;
-      const camOpts = helperHalf
-        ? layerCamera(f, helperHalf, side)
-        : (initLayer === 'L' || initLayer === 'R')
-          ? layerCamera(f, initLayer, side)
-          : lone
-            ? { rect: f.rect, side, half: true }
-            : { rect: f.rect, side, ...(f.prep ? { shop: false } : {}) };
+      const isBossPrep = f.prep && (f.kind === 'boss' || f.kind === 'hidden');
+      const camOpts = isBossPrep
+        ? layerCamera(f, initLayer, side)
+        : helperHalf
+          ? layerCamera(f, helperHalf, side)
+          : (initLayer === 'L' || initLayer === 'R')
+            ? layerCamera(f, initLayer, side)
+            : lone
+              ? { rect: f.rect, side, half: true }
+              : { rect: f.rect, side, ...(f.prep ? { shop: false } : {}) };
       view.setCamera(kind, camOpts);
       if (early && early.length) view.pushEvents(early);
       const snap = bus.getSnap(f.fieldId);
@@ -397,17 +402,26 @@ export function useSplitPaneFeed({
     if (enabled && view && fieldDone) view.finishBattle?.();
   }, [enabled, view, fieldDone]);
 
-  // Shared two-half camera layer switching inside this pane.
+  // Shared two-half camera layer switching inside this pane (Boss prep & shared combat).
   const layers = useMemo(() => {
-    if (!enabled || !fieldMeta || fieldMeta.prep || !fieldMeta.local || !isCombatPhase(pub?.phase)) return [];
+    if (!enabled || !fieldMeta) return [];
+    if (fieldMeta.prep) {
+      return (fieldMeta.kind === 'boss' || fieldMeta.kind === 'hidden') && isBossMergeActive(pub)
+        ? cameraLayers(fieldMeta, pub, myId)
+        : [];
+    }
+    if (!fieldMeta.local || !isCombatPhase(pub?.phase)) return [];
     return cameraLayers(fieldMeta, pub, myId);
   }, [enabled, fieldMeta, pub, myId]);
 
   const changeLayer = (nextLayer) => {
     setLayer(nextLayer);
-    if (!view || !fieldMeta || !fieldMeta.local) return;
-    const kind = fieldMeta.kind === 'hidden' ? 'boss' : fieldMeta.kind;
-    const side = (targetId && sidesOf(fieldMeta)[targetId]) || sidesOf(fieldMeta)[myId] || 'L';
+    if (!view || !fieldMeta) return;
+    if (!fieldMeta.prep && !fieldMeta.local) return;
+    const kind = fieldMeta.prep
+      ? (fieldMeta.kind === 'boss' || fieldMeta.kind === 'hidden' ? 'bossPrep' : 'prep')
+      : (fieldMeta.kind === 'hidden' ? 'boss' : fieldMeta.kind);
+    const side = (targetId && sidesOf(fieldMeta)[targetId]) || sidesOf(fieldMeta)[myId] || fieldMeta.side || 'L';
     view.setCamera(kind, layerCamera(fieldMeta, nextLayer, side));
   };
 
@@ -484,6 +498,7 @@ export function SplitFieldPane({
   pane, paneIndex, panes, pub, priv = null, myId, alive, spectator,
   liveLayers = null, tempLayers = null, tempLayersFieldId = null, layersDisabled = false,
   openBondId = null, onOpenBond = null, shopSlot = null, commandSlot = null, topRightSlot = null, ownHud = null, hasOwnShop = false,
+  ownPrepLayers = null, ownPrepLayer = null, onOwnPrepLayer = null,
   baseStage, bus, battleRunner,
   onSwitchTarget, onClose, onViewReady, onInspectPiece, onInspectTile,
 }) {
@@ -519,13 +534,15 @@ export function SplitFieldPane({
     onInspectTile,
   });
 
-  const showLayers = feed.layers.length > 0;
-  const curLayerIdx = Math.max(0, feed.layers.findIndex((l) => l.key === (feed.layer || 'ALL')));
-  const curLayer = feed.layers[curLayerIdx] || null;
+  const activeLayers = isOwnInteractive && Array.isArray(ownPrepLayers) ? ownPrepLayers : feed.layers;
+  const showLayers = activeLayers.length > 0;
+  const curLayerKey = (isOwnInteractive && Array.isArray(ownPrepLayers) ? ownPrepLayer : feed.layer) || 'ALL';
+  const curLayerIdx = Math.max(0, activeLayers.findIndex((l) => l.key === curLayerKey));
+  const curLayer = activeLayers[curLayerIdx] || null;
   const stepLayer = (d) => {
-    if (!feed.layers.length) return;
-    const n = Math.min(feed.layers.length - 1, Math.max(0, curLayerIdx + d));
-    if (n !== curLayerIdx) feed.onLayer(feed.layers[n].key);
+    if (!activeLayers.length) return;
+    const n = Math.min(activeLayers.length - 1, Math.max(0, curLayerIdx + d));
+    if (n !== curLayerIdx) (isOwnInteractive && onOwnPrepLayer ? onOwnPrepLayer : feed.onLayer)?.(activeLayers[n].key);
   };
   const owner = sortedPlayers(pub).find((p) => p.playerId === pane.targetId) || null;
   const paneEffects = pane.targetId === myId ? priv?.effects : (feed.fieldMeta?.effects ?? owner?.effects ?? null);

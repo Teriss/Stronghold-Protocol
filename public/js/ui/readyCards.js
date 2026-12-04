@@ -50,8 +50,8 @@ export function ReadyCards({ players, seats = null, myId = null, matchKey, elaps
   const { [CARD_KEY]: myCard = '', [CARD_SKIN_KEY]: myCardSkin = '' } = cardStore.get();
   const localSkins = skinsStore.get()[SKINS_KEY] || {};
   const otherSkins = settingsStore.get().otherSkins !== false;
-  const list = (Array.isArray(players) ? players : []).slice(0, 4);
-  return html`<div class="rcards" role="status" aria-label=${t('准备就绪！')} data-testid="ready-cards">
+  const list = Array.isArray(players) ? players : [];
+  return html`<div class=${list.length > 4 ? 'rcards is-large' : 'rcards'} style=${`--n:${Math.max(1, list.length)}`} role="status" aria-label=${t('准备就绪！')} data-testid="ready-cards">
     <div class="rcards__row">
       ${list.map((p, i) => {
         const seat = (Array.isArray(seats) ? seats.find((s) => s && s.playerId === p.playerId) : null) || { playerId: p.playerId };

@@ -458,7 +458,7 @@ export function BandDraftScreen({ held = null } = {}) {
         title=${t('本局信息')}><${Icon} name="search" /><span>${t('本局信息')}</span></button>`}
       status=${head} />
     <main class="draft__main">
-      <aside class="draft-order">
+      <aside class=${cx('draft-order', rows.length > 4 && 'is-large')} style=${`--n:${Math.max(1, rows.length)}`}>
         <div class="draft-order__deco" aria-hidden="true"><i></i><i></i><span>STRONGHOLD PROTOCOL<br />${solo ? 'SINGLE OPERATOR' : 'COLLABORATIVE SYSTEM'}</span></div>
         <div class="draft-order__rows">
           ${rows.map((p, i) => {

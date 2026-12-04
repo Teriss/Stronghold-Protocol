@@ -121,9 +121,17 @@ export function teammateProgress(pub, myId) {
   return out;
 }
 
-/** Side of each player of a local field meta (`sides` from the runner, else seat order). */
+/** Side of each player of a local field meta (`sides` from the runner, boss prep `side`/`mate`, else seat order). */
 export function sidesOf(field) {
   if (isObj(field?.sides)) return field.sides;
+  if (field?.prep && (field.side === 'L' || field.side === 'R') && typeof field.fieldId === 'string' && field.fieldId.startsWith('n:')) {
+    const ownerId = field.fieldId.slice(2);
+    const out = { [ownerId]: field.side };
+    if (isObj(field.mate) && typeof field.mate.playerId === 'string' && (field.mate.side === 'L' || field.mate.side === 'R')) {
+      out[field.mate.playerId] = field.mate.side;
+    }
+    return out;
+  }
   const ps = Array.isArray(field?.players) ? field.players : [];
   return Object.fromEntries(ps.map((pid, i) => [pid, i === 1 ? 'R' : 'L']));
 }
@@ -150,6 +158,10 @@ export function cameraLayers(field, pub, myId) {
 /** Camera options of a layer for view.setCamera(kind, …). */
 export function layerCamera(field, layer, mySide = 'L') {
   const rect = field?.rect;
+  if (field?.prep && (field.kind === 'boss' || field.kind === 'hidden')) {
+    if (layer === 'L' || layer === 'R') return { rect, side: layer, shop: false };
+    return { rect, side: mySide, full: true, shop: false };
+  }
   if (layer === 'L' || layer === 'R') return { rect, side: layer, half: true };
   return { rect, side: mySide };
 }

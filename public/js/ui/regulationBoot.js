@@ -70,7 +70,7 @@ export function bootCast({ players, seats = null, pub, chess = null, backups = n
   cardSkins = null, myCard = '', myCardSkin = '', assets = null, localSkins = {}, otherSkins = true }) {
   const ctx = cardContext(cardOperators(Array.isArray(chess) ? chess : chess ? Object.values(chess) : [], backups));
   const seatOf = (pid) => (Array.isArray(seats) ? seats.find((s) => s && s.playerId === pid) : null);
-  const doctors = (Array.isArray(players) ? players : []).slice(0, 6).map((p) => {
+  const doctors = (Array.isArray(players) ? players : []).map((p) => {
     const seat = seatOf(p.playerId) || { playerId: p.playerId, isBot: !!p.isBot };
     const sel = seatCardSelection({ ...seat, isBot: false }, ctx, {
       myId, myCard, myCardSkin, cardSkins, assets, localSkins, players, otherSkins,
@@ -219,11 +219,11 @@ export function RegulationBoot({ players, myId, pub, seats = null, leaving = fal
     localSkins: skinsStore.get()[SKINS_KEY] || {},
     otherSkins: settingsStore.get().otherSkins !== false,
   });
-  const list = (Array.isArray(players) ? players : []).slice(0, 6);
+  const list = Array.isArray(players) ? players : [];
   return html`<div class=${cx('pboot', 'pboot--reg', leaving && 'is-leaving', loading && 'is-loading')} role="status" aria-live="polite"
       aria-label=${t('协议启动！')} data-testid="protocol-boot" data-banner="gameStart">
     <div class="pboot__stage">
-      <div class="rboot">
+      <div class=${cx('rboot', list.length > 6 && 'is-large')}>
         <i class="rboot__ring" aria-hidden="true"></i>
         <${HoloMap} stage=${stage} />
         <span class="rboot__tag rboot__tag--l" aria-hidden="true">STRONGHOLD PROTOCOL</span>

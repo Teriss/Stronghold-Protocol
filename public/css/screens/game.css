@@ -1401,8 +1401,10 @@
   max-height: calc(50% - 1.95rem - .7rem);
   display: flex; flex-direction: column; align-items: stretch; gap: .04rem;
   padding: .04rem; pointer-events: auto; overflow: hidden;
+  cursor: grab; user-select: none; touch-action: none;
   background: rgba(8, 11, 10, .85); background: color-mix(in srgb, var(--bg-ink) 85%, transparent); border: 1px solid var(--line-2);
 }
+.ldmg.is-dragging { cursor: grabbing; }
 .ldmg__toggle {
   min-height: .32rem; padding: 0 .06rem; align-self: flex-end;
   background: none; border: 0; color: var(--text-md); font-size: calc(.14 * var(--t)); cursor: var(--sp-cursor-pointer, pointer);
@@ -2149,6 +2151,7 @@
   display: inline-flex; align-items: center; gap: .04rem; padding: .02rem .06rem;
   background: rgba(8, 12, 11, .9); border: 1px solid var(--line-2); border-radius: .03rem;
 }
+.split-pane.has-own-shop > .split-pane__layers { bottom: 1.55rem; }
 
 .splitctrl {
   display: inline-flex; align-items: center; gap: .04rem;

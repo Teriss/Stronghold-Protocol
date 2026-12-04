@@ -14,6 +14,7 @@ import { t } from '../../../shared/i18n.js';
 import { loadPref, savePref } from '../store.js';
 
 const PREF = 'leaderRankHidden';
+const POS_PREF = 'leaderRankPos';
 
 /**
  * Integer percent of the pool. 0 when the pool or the damage is not a positive finite number.
@@ -37,6 +38,102 @@ export function loadLeaderRankHidden() {
 /** @param {boolean} hidden */
 export function saveLeaderRankHidden(hidden) {
   savePref(PREF, hidden === true);
+}
+
+/** @returns {{ left: number, top: number }|null} */
+export function loadLeaderRankPos() {
+  const v = loadPref(POS_PREF, null);
+  return v && typeof v === 'object' && Number.isFinite(v.left) && Number.isFinite(v.top)
+    ? { left: Math.round(v.left), top: Math.round(v.top) }
+    : null;
+}
+
+/** @param {{ left: number, top: number }|null} pos */
+export function saveLeaderRankPos(pos) {
+  savePref(POS_PREF, pos && Number.isFinite(pos.left) && Number.isFinite(pos.top)
+    ? { left: Math.round(pos.left), top: Math.round(pos.top) }
+    : null);
+}
+
+/** Clamp a dragged `{ left, top }` position (in px relative to `.gm__hud`) within the HUD box. */
+export function clampLeaderRankPos(pos, panelSize, hudSize) {
+  if (!pos || !Number.isFinite(pos.left) || !Number.isFinite(pos.top)) return null;
+  const maxL = hudSize && panelSize ? Math.max(0, hudSize.width - panelSize.width) : Infinity;
+  const maxT = hudSize && panelSize ? Math.max(0, hudSize.height - panelSize.height) : Infinity;
+  return {
+    left: Math.round(Math.min(maxL, Math.max(0, pos.left))),
+    top: Math.round(Math.min(maxT, Math.max(0, pos.top))),
+  };
+}
+
+/**
+ * Manage dragged position of `.ldmg` (persisted locally; null = default automatic spot).
+ * @param {boolean} active
+ */
+export function useLeaderRankPos(active) {
+  const [pos, setPos] = useState(() => loadLeaderRankPos());
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!active || !pos) return undefined;
+    const onResize = () => {
+      const panel = document.querySelector('.ldmg');
+      const hud = document.querySelector('.gm__hud');
+      if (!panel || !hud) return;
+      const pb = panel.getBoundingClientRect();
+      const hb = hud.getBoundingClientRect();
+      setPos((cur) => {
+        if (!cur) return cur;
+        const clamped = clampLeaderRankPos(cur, pb, hb);
+        if (clamped && (clamped.left !== cur.left || clamped.top !== cur.top)) {
+          saveLeaderRankPos(clamped);
+          return clamped;
+        }
+        return cur;
+      });
+    };
+    addEventListener('resize', onResize);
+    return () => removeEventListener('resize', onResize);
+  }, [active, !!pos]);
+
+  const onDragStart = (e) => {
+    if (!e || e.button !== 0) return;
+    if (e.target instanceof Element && e.target.closest('.ldmg__toggle')) return;
+    const panel = e.currentTarget instanceof Element ? e.currentTarget : document.querySelector('.ldmg');
+    const hud = document.querySelector('.gm__hud');
+    if (!panel || !hud) return;
+    const pb = panel.getBoundingClientRect();
+    const hb = hud.getBoundingClientRect();
+    const baseLeft = pb.left - hb.left;
+    const baseTop = pb.top - hb.top;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+    let latest = null;
+    e.preventDefault();
+    setDragging(true);
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && dx * dx + dy * dy < 9) return;
+      moved = true;
+      latest = clampLeaderRankPos({ left: baseLeft + dx, top: baseTop + dy }, pb, hb);
+      if (latest) setPos(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+      setDragging(false);
+      if (moved && latest) saveLeaderRankPos(latest);
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+  };
+
+  return { pos, dragging, onDragStart };
 }
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
@@ -143,14 +240,24 @@ function leaderRowThumb(row, players) {
  * moves the list off a tall right column. Hidden: only the show button remains.
  * @param {{ rows: any[]|null|undefined, players: any[]|null|undefined, maxHp: number, hidden: boolean, onToggle: () => void, spot?: { top: number, right: number }|null }} props
  */
-export function LeaderRank({ rows, players, maxHp, hidden, onToggle, spot = null }) {
+export function LeaderRank({ rows, players, maxHp, hidden, onToggle, spot = null, pos = null, onDragStart = null, dragging = false }) {
   const list = Array.isArray(rows) ? rows.slice(0, 3) : [];
   const names = new Map();
   if (Array.isArray(players)) {
     for (const p of players) if (p && p.playerId) names.set(p.playerId, typeof p.name === 'string' && p.name ? p.name : p.playerId);
   }
-  return html`<aside class=${spot ? 'ldmg is-moved' : 'ldmg'} aria-label=${t('领袖伤害排行')}
-      style=${spot ? `top:${spot.top}px;right:${spot.right}px` : null}>
+  const cls = [
+    'ldmg',
+    !pos && spot ? 'is-moved' : '',
+    dragging ? 'is-dragging' : '',
+  ].filter(Boolean).join(' ');
+  const style = pos
+    ? `left:${pos.left}px;top:${pos.top}px;right:auto`
+    : spot
+      ? `top:${spot.top}px;right:${spot.right}px`
+      : null;
+  return html`<aside class=${cls} aria-label=${t('领袖伤害排行')}
+      style=${style} onPointerDown=${onDragStart}>
     <button type="button" class="ldmg__toggle" onClick=${onToggle}>${hidden ? t('显示') : t('隐藏')}</button>
     ${hidden ? null : html`<ol class="ldmg__list">
       ${list.map((row) => {

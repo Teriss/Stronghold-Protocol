@@ -15,14 +15,16 @@
   display: grid; grid-template-columns: 7.3rem .8rem minmax(0, 1fr) 0; grid-template-rows: minmax(0, 1fr);
   padding: .04rem .5rem .3rem .46rem;
 }
-.draft--detail .draft__main { grid-template-columns: 4.7rem .2rem minmax(0, 1fr) 4.6rem; }
-.draft--detail .draft-order__rows { padding: .08rem .12rem .1rem .28rem; }
-.draft--detail .dorder { grid-template-columns: minmax(0, 1fr) 1.1rem .42rem; gap: .06rem; }
-.draft--detail .dorder__box { width: 1.1rem; height: 1.1rem; }
-.draft--detail .dorder__card { padding: 0 .1rem 0 .14rem; gap: .1rem; }
-.draft--detail .dorder__name { gap: .04rem; font-size: calc(.21 * var(--t)); }
-.draft--detail .dorder__medal { width: .26rem; height: .26rem; }
-.draft--detail .dorder .pavatar { --pa: .74rem; }
+.draft--detail .draft__main { grid-template-columns: 5.8rem .16rem minmax(0, 1fr) 4.1rem; }
+.draft--detail .draft-order { padding-left: .2rem; }
+.draft--detail .draft-order__rows { padding: .08rem .08rem .1rem .22rem; }
+.draft--detail .dorder { grid-template-columns: minmax(0, 1fr) .96rem .38rem; gap: .06rem; }
+.draft--detail .dorder__box { width: .96rem; height: .96rem; }
+.draft--detail .dorder__card { padding: 0 .08rem 0 .1rem; gap: .08rem; }
+.draft--detail .dorder__name { gap: .04rem; font-size: calc(.2 * var(--t)); }
+.draft--detail .dorder__num { font-size: calc(.13 * var(--t)); }
+.draft--detail .dorder__medal { width: .24rem; height: .24rem; }
+.draft--detail .dorder .pavatar { --pa: .64rem; }
 
 /* ---- the order: name-card rows ---- */
 .draft-order {
@@ -37,6 +39,25 @@
 .draft-order__deco i + i { width: .18rem; }
 .draft-order__deco span { margin-left: .08rem; font-family: var(--font-num); font-size: calc(.1 * var(--t)); line-height: 1.15; letter-spacing: .08em; color: rgba(120, 240, 205, .55); white-space: nowrap; }
 .draft-order__rows { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .24rem; overflow: auto; padding: .08rem .5rem .1rem .3rem; scrollbar-width: none; }
+.draft-order.is-large { gap: .12rem; padding: .2rem 0 .16rem .26rem; }
+.draft-order.is-large .draft-order__rows {
+  --dgap: clamp(.06rem, calc(.72rem / max(1, var(--n, 6) - 1)), .24rem);
+  gap: var(--dgap);
+}
+.draft-order.is-large .dorder {
+  --dh: clamp(.72rem, calc((7.2rem - (var(--n, 6) - 1) * var(--dgap)) / max(1, var(--n, 6))), 1.26rem);
+  height: var(--dh);
+  grid-template-columns: minmax(0, 1fr) min(1.2rem, calc(var(--dh) * .94)) .44rem;
+}
+.draft--detail .draft-order.is-large .dorder {
+  grid-template-columns: minmax(0, 1fr) min(1.1rem, calc(var(--dh) * .94)) .42rem;
+}
+.draft-order.is-large .dorder__box { width: min(1.2rem, calc(var(--dh) * .94)); height: min(1.2rem, calc(var(--dh) * .94)); }
+.draft--detail .draft-order.is-large .dorder__box { width: min(1.1rem, calc(var(--dh) * .94)); height: min(1.1rem, calc(var(--dh) * .94)); }
+.draft-order.is-large .dorder .pavatar { --pa: min(.9rem, calc(var(--dh) * .72)); }
+.draft-order.is-large .dorder__name { font-size: min(calc(.24 * var(--t)), calc(var(--dh) * .24)); }
+.draft-order.is-large .dorder__state { font-size: min(calc(.15 * var(--t)), calc(var(--dh) * .17)); }
+.draft-order.is-large .dorder__check { width: min(.44rem, calc(var(--dh) * .36)); height: min(.44rem, calc(var(--dh) * .36)); }
 .draft-order__tip { flex: none; margin: 0; padding-right: .5rem; font-size: calc(.14 * var(--t)); line-height: 1.55; color: var(--text-dim); }
 .draft--detail .draft-order__tip, .draft--detail .draft-order__deco span { display: none; }
 

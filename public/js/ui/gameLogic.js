@@ -50,5 +50,5 @@ export { panelSide, panelSlots, PANEL_RIGHT_GAP, PANEL_RIGHT_BOTTOM, PANEL_RIGHT
 export {
   maxSplitWindows, canUseSplitScreen, nextAvailableTarget, addSplitPane, closeSplitPane, switchSplitTarget,
   reconcileSplitPanes, resolvePaneTarget, splitGridMetrics,
-  bossGroupForPlayer, effectiveSplitPanes, addSplitPaneInContext, switchSplitTargetInContext, closeSplitPaneInContext,
+  isBossMergeActive, bossGroupForPlayer, effectiveSplitPanes, addSplitPaneInContext, switchSplitTargetInContext, closeSplitPaneInContext,
 } from './gameLogic/splitView.js';

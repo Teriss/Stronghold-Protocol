@@ -5,7 +5,11 @@ import { canvasShopScale } from '../../public/js/ui/shop/host.js';
 import {
   maxSplitWindows, canUseSplitScreen, addSplitPane, closeSplitPane,
   switchSplitTarget, reconcileSplitPanes, resolvePaneTarget, splitGridMetrics,
+  isBossMergeActive, effectiveSplitPanes, addSplitPaneInContext,
+  switchSplitTargetInContext, closeSplitPaneInContext,
 } from '../../public/js/ui/gameLogic.js';
+import { sidesOf, cameraLayers, layerCamera } from '../../public/js/battle/observe.js';
+import { presetCamera } from '../../public/js/render/projection.js';
 
 const mkPlayers = (n, { dead = [] } = {}) => Array.from({ length: n }, (_, i) => ({
   playerId: `p_${i}`,
@@ -176,4 +180,61 @@ test('canvasShopScale fits inside a narrow split pane without overflowing', () =
   assert.ok(fullScale > 1.2);
   assert.ok(narrowPaneScale < unpaneMin, 'split-pane scale can go below global 0.6*base floor to fit pane width');
   assert.ok(narrowPaneScale * (576 - 186) <= 360.01);
+});
+
+test('boss round prep and combat merge split panes in pairs (max players/2)', () => {
+  const players = mkPlayers(8);
+  const bossPairs = [['p_1', 'p_0'], ['p_2', 'p_3'], ['p_4', 'p_5'], ['p_6', 'p_7']];
+  const allPanes = players.map((p, i) => ({ id: `pane-${i}`, targetId: p.playerId }));
+
+  const normalPrep = { phase: PHASE.PREP, round: 6, bossRound: 14, hiddenRound: 15, players };
+  assert.equal(isBossMergeActive(normalPrep), false);
+  assert.equal(effectiveSplitPanes(allPanes, normalPrep, { myId: 'p_0' }).panes.length, 8);
+
+  const bossPrep = { phase: PHASE.PREP, round: 14, bossRound: 14, hiddenRound: 15, players, bossPairs };
+  assert.equal(isBossMergeActive(bossPrep), true);
+  const mergedPrep = effectiveSplitPanes(allPanes, bossPrep, { myId: 'p_0', alive: true, spectator: false });
+  assert.equal(mergedPrep.bossMerged, true);
+  assert.equal(mergedPrep.panes.length, 4);
+  assert.equal(mergedPrep.panes[0].targetId, 'p_0');
+  assert.deepEqual(mergedPrep.panes[0].partnerIds, ['p_1', 'p_0']);
+
+  // Cannot add beyond bossPairs.length (4) during boss prep
+  const afterAdd = addSplitPaneInContext(mergedPrep.panes, bossPrep, { myId: 'p_0' });
+  assert.equal(afterAdd.length, 4);
+
+  // Switching target swaps the two paired groups cleanly
+  const swapped = switchSplitTargetInContext(mergedPrep.panes, 'pane-0', 'p_3', bossPrep);
+  assert.equal(swapped[0].targetId, 'p_3');
+  assert.equal(swapped[1].targetId, 'p_0');
+
+  // Closing one merged pane removes its absorbed partner pane too
+  const closed = closeSplitPaneInContext(allPanes, 'pane-2', bossPrep);
+  assert.equal(effectiveSplitPanes(closed.panes, bossPrep, { myId: 'p_0' }).panes.length, 3);
+
+  // UNITE still suspends split view even if round were bossRound
+  assert.equal(isBossMergeActive({ ...bossPrep, phase: PHASE.UNITE }), false);
+});
+
+test('boss prep scouting field exposes L / ALL / R layers and full-field camera preset', () => {
+  const players = mkPlayers(4);
+  const pub = { phase: PHASE.PREP, round: 14, bossRound: 14, hiddenRound: 15, players };
+  const scoutBossPrep = {
+    fieldId: 'n:p_2',
+    kind: 'boss',
+    prep: true,
+    side: 'L',
+    rect: { r0: 0, r1: 5, c0: 0, c1: 20 },
+    mate: { playerId: 'p_3', side: 'R' },
+  };
+  assert.deepEqual(sidesOf(scoutBossPrep), { p_2: 'L', p_3: 'R' });
+  const layers = cameraLayers(scoutBossPrep, pub, 'p_0');
+  assert.deepEqual(layers.map((l) => l.key), ['L', 'ALL', 'R']);
+  assert.deepEqual(layerCamera(scoutBossPrep, 'L', 'L'), { rect: scoutBossPrep.rect, side: 'L', shop: false });
+  assert.deepEqual(layerCamera(scoutBossPrep, 'ALL', 'L'), { rect: scoutBossPrep.rect, side: 'L', full: true, shop: false });
+
+  const vp = { width: 1280, height: 720 };
+  const halfCam = presetCamera('bossPrep', vp, { side: 'L', shop: false });
+  const fullCam = presetCamera('bossPrep', vp, { side: 'L', full: true, shop: false });
+  assert.notEqual(fullCam.tx, halfCam.tx);
 });

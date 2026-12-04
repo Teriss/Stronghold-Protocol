@@ -123,7 +123,7 @@ import { EndlessVote } from '../ui/endlessVote.js';
 import { BandCommand, CommandDraft } from '../ui/bandCommand.js';
 import { EffectsList } from '../ui/effectsList.js';
 import { CombatHud } from '../ui/combatHud.js';
-import { LeaderRank, loadLeaderRankHidden, saveLeaderRankHidden, useLeaderRankSpot } from '../ui/leaderRank.js';
+import { LeaderRank, loadLeaderRankHidden, saveLeaderRankHidden, useLeaderRankSpot, useLeaderRankPos } from '../ui/leaderRank.js';
 import { CombatMetricsPanel } from '../ui/combatMetrics.js';
 import { SettingsModal, settingsStore, useSettings } from '../ui/settings.js';
 import { ExitModal, AwayOverlay, awayStore } from '../ui/matchChrome.js';
@@ -152,7 +152,7 @@ import {
   previewEnemyKey, prepCamera, prepCameraFor, deployFoldsShop, deployZoomStep, deployZoomRemember, prepDeployCamera, deployFieldOf, fieldTile, panelSide, panelSlots, bondPopupPlace, PHONE_PANEL_QUERY, PHONE_PANEL_K, unitLoadout, deployedRecord,
   mergeTarget, mergeProgress, readyFundsPrompt, readyCommandPrompt, readyOverflowPrompt, readyPrompt, readyShopFold, ownerBandId, ownDiyRecord, ownDiyPick, ownStandIn, roundStartReplay, heldDraftPub,
   maxSplitWindows, canUseSplitScreen, reconcileSplitPanes, resolvePaneTarget, splitGridMetrics,
-  effectiveSplitPanes, addSplitPaneInContext, switchSplitTargetInContext, closeSplitPaneInContext,
+  isBossMergeActive, effectiveSplitPanes, addSplitPaneInContext, switchSplitTargetInContext, closeSplitPaneInContext,
 } from '../ui/gameLogic.js';
 import { toast } from '../ui/toasts.js';
 import { BriefingScreen } from './briefing.js';
@@ -165,7 +165,7 @@ import { net } from '../net.js';
 import { store, useStore, shallowEqual, serverNow, isSpectating } from '../store.js';
 import { battleRunner } from '../battle/runner.js';
 import '../ui/pluginFrame.js';
-import { isClientCombat, observeTarget, teammateProgress, cameraLayers, layerCamera, loneHalf, sidesOf, resumedWatch, followedScout } from '../battle/observe.js';
+import { isClientCombat, observeTarget, teammateProgress, cameraLayers, layerCamera, loneHalf, sidesOf, nameOf, resumedWatch, followedScout } from '../battle/observe.js';
 import { screenStrip, playerBonds, playerLayer, detailBondOwner, toggleBond, popupView } from '../ui/watchBonds.js';
 import { data, getMode } from '../data.js';
 import { audio, resultSpeakerOf, resultVoiceSlot } from '../audio.js';
@@ -442,7 +442,9 @@ function MatchScreen({ communication = null } = {}) {
 
   const phase = pub?.phase;
   // the ranking leaves a tall right column alone (可露希尔's TV countdown, the overtime warning under it: §37.201)
-  const leaderSpot = useLeaderRankSpot(isBossPhase(phase) && Array.isArray(pub?.leaderTop));
+  const leaderActive = isBossPhase(phase) && Array.isArray(pub?.leaderTop);
+  const leaderSpot = useLeaderRankSpot(leaderActive);
+  const leaderDrag = useLeaderRankPos(leaderActive);
   const mode = phaseMode(phase);
   const combat = isCombatPhase(phase);
   const solo = roomSolo || String(pub?.modeId || '').includes('single');
@@ -702,9 +704,18 @@ function MatchScreen({ communication = null } = {}) {
 
   // ---- split-screen multi-window support -----------------------------------------------------------------
   const splitAvailable = canUseSplitScreen(pub, { solo });
-  const splitMax = isBossPhase(phase) && Array.isArray(pub?.bossPairs) && pub.bossPairs.length > 0
+  const bossMerge = isBossMergeActive(pub);
+  const splitMax = bossMerge && Array.isArray(pub?.bossPairs) && pub.bossPairs.length > 0
     ? pub.bossPairs.length
     : maxSplitWindows(players);
+  const [ownPrepLayer, setOwnPrepLayer] = useState(null);
+  const applyBossPrepLayer = (pc, layerKey) => {
+    if (!pc || pc.kind !== 'bossPrep' || !layerKey) return pc;
+    const ownSide = pc.opts?.side === 'R' ? 'R' : 'L';
+    if (layerKey === 'ALL') return { kind: 'bossPrep', opts: { ...pc.opts, side: ownSide, boardSide: ownSide, full: true } };
+    if (layerKey === 'L' || layerKey === 'R') return { kind: 'bossPrep', opts: { ...pc.opts, side: layerKey, boardSide: ownSide } };
+    return pc;
+  };
   const splitGrid = splitMode ? splitGridMetrics(activePanes.length) : null;
   const ownResolved = ownPane ? resolvePaneTarget(pub, ownPane.targetId, { myId, alive, spectator }) : null;
   const pane0 = splitMode ? activePanes[0] : null;
@@ -783,6 +794,7 @@ function MatchScreen({ communication = null } = {}) {
   useEffect(() => {
     feedBus.clear();
     setSplitOwnField(null);
+    setOwnPrepLayer(null);
   }, [splitPhaseKey, splitMode]);
 
   const prevSplitModeRef = useRef(splitMode);
@@ -979,7 +991,7 @@ function MatchScreen({ communication = null } = {}) {
         // the battle we just left (or whatever was stored before mount) must not be re-entered next combat;
         // an m.field that arrives during prep (the upcoming battle) is a new object and will be entered
         staleFieldRef.current = activeField;
-        const pc = prepCameraFor(pub, myId, shopFolded);
+        const pc = applyBossPrepLayer(prepCameraFor(pub, myId, shopFolded), splitMode && bossMerge ? ownPrepLayer : null);
         setCam(pc.kind, pc.opts);
         prepCamSeen.current = prepCamKey;
         viewModeRef.current = 'prep';
@@ -1074,7 +1086,7 @@ function MatchScreen({ communication = null } = {}) {
       primaryView?.resize?.();
       for (const v of paneViewsRef.current.values()) v?.resize?.();
       if (splitMode && showPrep && view) {
-        const pc = prepCameraFor(pub, myId, shopFolded);
+        const pc = applyBossPrepLayer(prepCameraFor(pub, myId, shopFolded), bossMerge ? ownPrepLayer : null);
         setCam(pc.kind, { ...pc.opts, instant: true });
       }
     });
@@ -1204,7 +1216,7 @@ function MatchScreen({ communication = null } = {}) {
     if (!view || viewModeRef.current !== 'prep' || !showPrep) return;
     if (live.current.facing) cancelFacingRef.current();
     setSel(null);
-    const pc = prepCameraFor(pub, myId, shopFolded);
+    const pc = applyBossPrepLayer(prepCameraFor(pub, myId, shopFolded), splitMode && bossMerge ? ownPrepLayer : null);
     setCam(pc.kind, pc.opts);
   }, [view, prepCamKey, showPrep]);
 
@@ -1222,11 +1234,11 @@ function MatchScreen({ communication = null } = {}) {
   // (deployZoomRemember). [ASSUMED] no official source settles that order.
   useEffect(() => {
     const step = deployZoomStep(deployZoomedRef.current, deployFold);
-    const next = prepDeployCamera({
+    const next = applyBossPrepLayer(prepDeployCamera({
       pub, myId, deployFold, partial: deployPartial, releaseDeploy: step.release, folded: shopFolded,
       ownPrep: !!view && viewModeRef.current === 'prep' && showPrep,
       pen, busy: !!drag || !!facing, current: camRef.current,
-    });
+    }), splitMode && bossMerge ? ownPrepLayer : null);
     // a null release because the pen is open stays owed; a null only because the camera already
     // matches the player's fold spends it. [ASSUMED]
     deployZoomedRef.current = deployZoomRemember(step, { next, pen });
@@ -2488,12 +2500,29 @@ function MatchScreen({ communication = null } = {}) {
     bonds: data.list('bonds'), chess: (id) => data.lookup('chess', id), mode: getMode(pub?.modeId),
   }) : null;
 
-  const pane0LayerIdx = pane0Feed.layers.length ? Math.max(0, pane0Feed.layers.findIndex((l) => l.key === (pane0Feed.layer || 'ALL'))) : 0;
-  const pane0CurLayer = pane0Feed.layers[pane0LayerIdx] || null;
+  const ownPrepPair = splitMode && showPrep && ownPane && bossMerge && Array.isArray(ownPane.partnerIds) && ownPane.partnerIds.length >= 2
+    ? ownPane.partnerIds : null;
+  const ownPrepSide = ownPrepPair ? (ownPrepPair.indexOf(myId) === 1 ? 'R' : 'L') : 'L';
+  const ownPrepLayers = ownPrepPair ? [
+    { key: 'L', label: ownPrepPair[0] === myId ? t('你自己') : nameOf(pub, ownPrepPair[0]), self: ownPrepPair[0] === myId, watch: ownPrepPair[0] !== myId },
+    { key: 'ALL', label: t('全景'), self: false, watch: false },
+    { key: 'R', label: ownPrepPair[1] === myId ? t('你自己') : nameOf(pub, ownPrepPair[1]), self: ownPrepPair[1] === myId, watch: ownPrepPair[1] !== myId },
+  ] : [];
+  const effectiveOwnPrepLayer = ownPrepLayer || ownPrepSide;
+  const onOwnPrepLayer = (nextLayer) => {
+    setOwnPrepLayer(nextLayer);
+    const pc = applyBossPrepLayer(prepCameraFor(pub, myId, shopFolded), nextLayer);
+    if (pc) setCam(pc.kind, pc.opts);
+  };
+
+  const pane0Layers = pane0IsOwnInteractive ? ownPrepLayers : pane0Feed.layers;
+  const pane0LayerKey = (pane0IsOwnInteractive ? effectiveOwnPrepLayer : pane0Feed.layer) || 'ALL';
+  const pane0LayerIdx = pane0Layers.length ? Math.max(0, pane0Layers.findIndex((l) => l.key === pane0LayerKey)) : 0;
+  const pane0CurLayer = pane0Layers[pane0LayerIdx] || null;
   const stepPane0Layer = (d) => {
-    if (!pane0Feed.layers.length) return;
-    const n = Math.min(pane0Feed.layers.length - 1, Math.max(0, pane0LayerIdx + d));
-    if (n !== pane0LayerIdx) pane0Feed.onLayer(pane0Feed.layers[n].key);
+    if (!pane0Layers.length) return;
+    const n = Math.min(pane0Layers.length - 1, Math.max(0, pane0LayerIdx + d));
+    if (n !== pane0LayerIdx) (pane0IsOwnInteractive ? onOwnPrepLayer : pane0Feed.onLayer)?.(pane0Layers[n].key);
   };
 
   const shopNode = showShop ? html`<${Fragment}>
@@ -2564,10 +2593,10 @@ function MatchScreen({ communication = null } = {}) {
           <${GIcon} name="eye" /><span>${t('该目标当前没有战场')}</span>
         </div>` : null}
         ${splitMode && pane0Resolved?.leaker ? html`<div class="split-pane__note">${t('联防支援中')}</div>` : null}
-        ${splitMode && !pane0IsOwnInteractive && pane0Feed.layers.length > 0 ? html`<div class="split-pane__layers">
+        ${splitMode && pane0Layers.length > 0 ? html`<div class="split-pane__layers">
           <button type="button" class="vswitch__arrow" disabled=${pane0LayerIdx <= 0} aria-label=${t('左侧战场')} onClick=${() => stepPane0Layer(-1)}><${Icon} name="chevronLeft" /></button>
           <span class="vswitch__label">${pane0CurLayer?.label || t('全景')}</span>
-          <button type="button" class="vswitch__arrow" disabled=${pane0LayerIdx >= pane0Feed.layers.length - 1} aria-label=${t('右侧战场')} onClick=${() => stepPane0Layer(1)}><${Icon} name="chevronRight" /></button>
+          <button type="button" class="vswitch__arrow" disabled=${pane0LayerIdx >= pane0Layers.length - 1} aria-label=${t('右侧战场')} onClick=${() => stepPane0Layer(1)}><${Icon} name="chevronRight" /></button>
         </div>` : null}
       </div>
       ${splitMode ? activePanes.slice(1).map((pane, idx) => html`<${SplitFieldPane} key=${pane.id} pane=${pane} paneIndex=${idx + 1} panes=${activePanes}
@@ -2578,6 +2607,9 @@ function MatchScreen({ communication = null } = {}) {
         shopSlot=${pane.id === ownShopPaneId ? shopNode : null} hasOwnShop=${pane.id === ownShopPaneId && !barCollapsed}
         commandSlot=${ownCommandNode} topRightSlot=${pane.id === ownTopRightPaneId ? ownTopRightNode : null}
         ownHud=${pane.id === ownPane?.id ? hud : null}
+        ownPrepLayers=${pane.id === ownPane?.id && showPrep ? ownPrepLayers : null}
+        ownPrepLayer=${effectiveOwnPrepLayer}
+        onOwnPrepLayer=${onOwnPrepLayer}
         baseStage=${baseStage} bus=${feedBus} battleRunner=${battleRunner}
         onSwitchTarget=${switchPaneTarget} onClose=${closePane} onViewReady=${onPaneViewReady}
         onInspectPiece=${inspectSplitPiece} onInspectTile=${inspectSplitTile} />`) : null}
@@ -2665,7 +2697,8 @@ function MatchScreen({ communication = null } = {}) {
       ${communication && chat?.id ? html`<${ChatDanmaku} chatId=${chat.id} messages=${chat.messages} players=${players} myId=${myId} />` : null}
 
       ${isBossPhase(phase) && Array.isArray(pub?.leaderTop) ? html`<${LeaderRank} rows=${pub.leaderTop} players=${pub.players}
-        maxHp=${pub.bossHp && pub.bossHp.max} hidden=${leaderHidden} onToggle=${toggleLeaderRank} spot=${leaderSpot} />` : null}
+        maxHp=${pub.bossHp && pub.bossHp.max} hidden=${leaderHidden} onToggle=${toggleLeaderRank} spot=${leaderSpot}
+        pos=${leaderDrag.pos} dragging=${leaderDrag.dragging} onDragStart=${leaderDrag.onDragStart} />` : null}
 
       <div class="ui-slot gm__ui-slot" data-ui-slot="hud.right" aria-label=${t('界面插件')} dangerouslySetInnerHTML=${{ __html: '' }}></div>
 
