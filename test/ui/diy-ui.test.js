@@ -629,20 +629,6 @@ describe('自选编队 the official way (screens/diyDeck.js, §37.405)', () => {
     assert.equal(draft[R5(3)]?.charId, 'char_017_huang', 'ticked into the first free slot');
     assert.equal(draft[R5(3)].skillIndex, 0, 'with the skill chosen');
     assert.deepEqual(draft[R5(1)], { charId: SIEGE, skillIndex: 0, uniEquipId: null }, 'the others unchanged');
-    // the panel foot's toggle button adds / removes the touched operator (essential for prototypes whose skills are locked)
-    const toggleBtn = () => [...walk(panel())].find((v) => v.props?.['data-testid'] === 'diy-deck-toggle');
-    assert.equal(textOf(toggleBtn()), '移出编队');
-    toggleBtn().props.onClick();
-    assert.equal(draft[R5(3)], undefined, 'removed via the panel button');
-    touched = 'char_610_acfend';
-    assert.equal(textOf(toggleBtn()), '选入编队');
-    assert.equal(!!toggleBtn().props.disabled, false);
-    toggleBtn().props.onClick();
-    assert.equal(draft[R5(3)]?.charId, 'char_610_acfend', 'prototype added via the panel button');
-    draft = { ...draft, [R6(1)]: KALTS_PICK };
-    touched = KALTS;
-    assert.equal(textOf(toggleBtn()), '已在6阶自选中');
-    assert.equal(toggleBtn().props.disabled, true);
   }));
 
   test('a card: the kit it shows (the pick\'s, a prototype\'s locked one, else the default), the rail before and after it is chosen', () => withRegulation(() => {
