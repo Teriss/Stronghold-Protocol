@@ -5,6 +5,7 @@
 // [ASSUMED] the length (the recording holds it about 1.5 s before the briefing). Styles: css/screens/protocol-boot.css.
 import { html } from './components.js';
 import { PlayerAvatar } from './gameComponents.js';
+import { RoomDynIllust } from './roomDynIllust.js';
 import { cardOperators, cardContext, seatCardSelection, cardStore, CARD_KEY, CARD_SKIN_KEY } from './seatArt.js';
 import { CARD_SKINS } from '../../../shared/cardSkins.js';
 import { skinsStore, SKINS_KEY } from './skins.js';
@@ -60,8 +61,11 @@ export function ReadyCards({ players, seats = null, myId = null, matchKey, elaps
           lang: data.locale?.() || 'zh', localeName: (s) => data.localeName?.(s) || s,
         });
         const src = sel?.portraits?.[0] || null;
+        const isFramed = typeof src === 'string' && src.includes('/card-skins/room/');
+        const dynIllust = sel?.dynIllust || null;
         return html`<div key=${p.playerId} class="rcards__card" style=${`--i:${i}`}>
-          ${src ? html`<img class="rcards__art" src=${src} alt="" draggable="false" />` : html`<i class="rcards__art is-empty"></i>`}
+          ${src ? html`<img class=${`rcards__art${isFramed ? ' is-framed' : ''}`} src=${src} alt="" draggable="false" />` : html`<i class="rcards__art is-empty"></i>`}
+          ${src && dynIllust ? html`<${RoomDynIllust} key=${dynIllust.skel} dynIllust=${dynIllust} />` : null}
           <span class="rcards__bar"><span class="rcards__face"><${PlayerAvatar} player=${p} self=${p.playerId === myId} /></span><b>${p.name || ''}</b></span>
         </div>`;
       })}
