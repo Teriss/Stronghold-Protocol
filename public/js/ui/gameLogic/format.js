@@ -39,6 +39,28 @@ export function snapHud(snap) {
   return { killed, resolved: n(snap.resolved) ?? killed, total: n(snap.total), dp: n(snap.dp), dps, boss };
 }
 
+function sameDpsMap(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  for (let i = 0; i < ka.length; i += 1) if (a[ka[i]] !== b[ka[i]]) return false;
+  return true;
+}
+
+/** Value equality for snapHud() objects so periodic HUD flushes skip no-op re-renders. */
+export function sameSnapHud(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.killed === b.killed
+    && a.resolved === b.resolved
+    && a.total === b.total
+    && (a.dp ?? null) === (b.dp ?? null)
+    && sameDpsMap(a.dps, b.dps)
+    && (a.boss?.hp ?? null) === (b.boss?.hp ?? null)
+    && (a.boss?.max ?? null) === (b.boss?.max ?? null);
+}
+
 /** Boss HP fraction 0..1 (null when unknown). */
 export function bossFrac(bossHp) {
   if (!isObj(bossHp)) return null;

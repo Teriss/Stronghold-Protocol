@@ -244,6 +244,73 @@ export function sortEnemyTargets(battle, attacker, cands, priority) {
 }
 
 /**
+ * Single-pass allocation-free equivalent of `sortEnemyTargets(battle, attacker, cands, priority)[0]`.
+ * Uses the exact same comparison order and `spawnSeq` tie-break for bit-identical determinism.
+ */
+export function pickBestEnemyTarget(battle, attacker, cands, priority) {
+  const len = cands.length;
+  if (len === 0) return null;
+  if (len === 1) return cands[0];
+  const pf = priority ? (PRIORITY_FNS[priority] || null) : null;
+  const airFirst = priority === 'fly';
+  const isNear = !pf && priority === 'nearest';
+  const isFar = !pf && priority === 'farthest';
+  const ax = attacker.x, ay = attacker.y;
+  let best = cands[0];
+  let bestB = best.blockedBy === attacker ? 0 : 1;
+  let bestP = pf ? pf(best) : isNear ? bodyDist(best, ax, ay) : isFar ? -bodyDist(best, ax, ay) : 0;
+  let bestT = -(best.s.taunt || 0);
+  let bestD = NaN;
+  let bestS = best.spawnSeq;
+  for (let i = 1; i < len; i++) {
+    const e = cands[i];
+    const p = pf ? pf(e) : isNear ? bodyDist(e, ax, ay) : isFar ? -bodyDist(e, ax, ay) : 0;
+    if (airFirst && p !== bestP) {
+      if (p < bestP) {
+        best = e; bestB = e.blockedBy === attacker ? 0 : 1; bestP = p;
+        bestT = -(e.s.taunt || 0); bestD = NaN; bestS = e.spawnSeq;
+      }
+      continue;
+    }
+    const b = e.blockedBy === attacker ? 0 : 1;
+    if (b !== bestB) {
+      if (b < bestB) {
+        best = e; bestB = b; bestP = p;
+        bestT = -(e.s.taunt || 0); bestD = NaN; bestS = e.spawnSeq;
+      }
+      continue;
+    }
+    if (p !== bestP) {
+      if (p < bestP) {
+        best = e; bestB = b; bestP = p;
+        bestT = -(e.s.taunt || 0); bestD = NaN; bestS = e.spawnSeq;
+      }
+      continue;
+    }
+    const t = -(e.s.taunt || 0);
+    if (t !== bestT) {
+      if (t < bestT) {
+        best = e; bestB = b; bestP = p; bestT = t; bestD = NaN; bestS = e.spawnSeq;
+      }
+      continue;
+    }
+    if (Number.isNaN(bestD)) bestD = battle.remainingDistance(best);
+    const d = battle.remainingDistance(e);
+    if (d !== bestD) {
+      if (d < bestD) {
+        best = e; bestB = b; bestP = p; bestT = t; bestD = d; bestS = e.spawnSeq;
+      }
+      continue;
+    }
+    const s = e.spawnSeq;
+    if (s < bestS) {
+      best = e; bestB = b; bestP = p; bestT = t; bestD = d; bestS = s;
+    }
+  }
+  return best;
+}
+
+/**
  * Enemy target selection among allies (PRTS 作战机制 索敌, 敌方: "阻挡→特殊优先级→仇恨值（更容易被攻击→…→最后部署的目标→
  * 不容易被攻击）→最早出现"): its blocker first → highest taunt level → latest deployed (`aggroSeq`: the deploy order —
  * Battle.start deploys the operators first and ranks the start-of-battle summons after them; a prepared 外勤医疗 map

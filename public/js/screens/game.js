@@ -146,7 +146,7 @@ import { FOLD_CAMERA_MS } from '../render/app/tune.js';
 import {
   phaseMode, phaseBanner, isCombatPhase, showDeadPill, isBossPhase, bondLayersFrozen, placementContext, canPlace, boardTargets, dropIntent,
   battleOverSfx, uniteResultBox, battleResultBox, ownRoundLoss,
-  snapHud, activeBubbles, shortcutFor, shortcutBlocked, prepShortcutsSuspended, closesOnFieldPress, phaseTotalSeconds, homeFieldId, ownFieldId, normalizeSp, normalizePersonalChoice, sortedPlayers,
+  snapHud, sameSnapHud, activeBubbles, shortcutFor, shortcutBlocked, prepShortcutsSuspended, closesOnFieldPress, phaseTotalSeconds, homeFieldId, ownFieldId, normalizeSp, normalizePersonalChoice, sortedPlayers,
   terrainInfo, deviceInfo, deviceTipAt, noteDeviceUnits, deviceUnitsForEntry,
   countdownState, shopBlockReason, stageOverrides, effectiveStage, watchTarget, dropFailureReason,
   previewEnemyKey, prepCamera, prepCameraFor, deployFoldsShop, deployZoomStep, deployZoomRemember, prepDeployCamera, deployFieldOf, fieldTile, panelSide, panelSlots, bondPopupPlace, PHONE_PANEL_QUERY, PHONE_PANEL_K, unitLoadout, deployedRecord,
@@ -896,6 +896,23 @@ function MatchScreen({ communication = null } = {}) {
   const lastFieldRef = useRef(null);
   const viewModeRef = useRef(null);
   const snapUnitsRef = useRef(new Map());
+  const snapUnitsRawRef = useRef(null);
+  const snapUnitsDirtyRef = useRef(false);
+  const getSnapUnitsMap = () => {
+    if (snapUnitsDirtyRef.current) {
+      const mp = snapUnitsRef.current;
+      mp.clear();
+      const raw = snapUnitsRawRef.current;
+      if (Array.isArray(raw)) {
+        for (let i = 0; i < raw.length; i += 1) {
+          const t = raw[i];
+          if (Array.isArray(t)) mp.set(t[0], t);
+        }
+      }
+      snapUnitsDirtyRef.current = false;
+    }
+    return snapUnitsRef.current;
+  };
   const bondTimerSnapRef = useRef(null);
   // the shown battle's device units (crates / “双眼皮” turrets: UnitInfo by id) — the meta's `units` plus the 'spawn' events,
   // for the tap on a device (gameLogic.deviceTipAt); the renderer's pick skips devices, a tap on one lands in tileClick
@@ -1015,7 +1032,9 @@ function MatchScreen({ communication = null } = {}) {
     lastFieldRef.current = activeField.fieldId;
     reentryRef.current = null;
     viewModeRef.current = 'battle';
-    snapUnitsRef.current = new Map();
+    snapUnitsRef.current.clear();
+    snapUnitsRawRef.current = null;
+    snapUnitsDirtyRef.current = false;
     bondTimerSnapRef.current = null;
     const early = evBufRef.current.get(activeField.fieldId);
     evBufRef.current.delete(activeField.fieldId);
@@ -1069,7 +1088,8 @@ function MatchScreen({ communication = null } = {}) {
       bondTimerSnapRef.current = earlySnap;
       view.pushSnapshot(earlySnap);
       if (Array.isArray(earlySnap.units)) {
-        snapUnitsRef.current = new Map(earlySnap.units.filter(Array.isArray).map((t) => [t[0], t]));
+        snapUnitsRawRef.current = earlySnap.units;
+        snapUnitsDirtyRef.current = true;
       }
       hudRef.current = snapHud(earlySnap);
       setHud(hudRef.current);
@@ -1118,7 +1138,12 @@ function MatchScreen({ communication = null } = {}) {
   useEffect(() => {
     let last = 0;
     let pending = null;
-    const flush = () => { pending = null; last = performance.now(); setHud(hudRef.current); };
+    const flush = () => {
+      pending = null;
+      last = performance.now();
+      const next = hudRef.current;
+      setHud((prev) => (sameSnapHud(prev, next) ? prev : next));
+    };
     const onFieldMeta = (msg) => {
       if (!msg || typeof msg.fieldId !== 'string') return;
       evBufRef.current.set(msg.fieldId, []);
@@ -1140,9 +1165,8 @@ function MatchScreen({ communication = null } = {}) {
       bondTimerSnapRef.current = snap;
       view?.pushSnapshot(snap);
       if (Array.isArray(snap.units)) {
-        const mp = new Map();
-        for (const t of snap.units) if (Array.isArray(t)) mp.set(t[0], t);
-        snapUnitsRef.current = mp;
+        snapUnitsRawRef.current = snap.units;
+        snapUnitsDirtyRef.current = true;
       }
       hudRef.current = snapHud(snap);
       const dt = performance.now() - last;
@@ -1869,7 +1893,7 @@ function MatchScreen({ communication = null } = {}) {
         const paneId = L.splitMode ? (L.ownPaneId || L.pane0Id || null) : null;
         const [row, col] = t.stageTile ? [t.row, t.col] : L.terrainTile(t.row, t.col);
         const device = L.deviceBattle
-          ? deviceTipAt(L.terrainStage, row, col, { units: [...deviceUnitsRef.current.values()], snap: snapUnitsRef.current })
+          ? deviceTipAt(L.terrainStage, row, col, { units: [...deviceUnitsRef.current.values()], snap: getSnapUnitsMap() })
           : deviceInfo(L.terrainStage, row, col);
         if (device) {
           audio.sfx('click', { volume: 0.4 });
@@ -2089,15 +2113,16 @@ function MatchScreen({ communication = null } = {}) {
   const snapHp = (() => {
     const id = resolved?.unitId;
     const splitSnap = detail?.fieldId ? feedBus.getSnap(detail.fieldId) : null;
-    const t = id != null ? (snapUnitsRef.current.get(id) || splitSnap?.units?.find?.((x) => Array.isArray(x) && x[0] === id)) : null;
+    const t = id != null ? (getSnapUnitsMap().get(id) || splitSnap?.units?.find?.((x) => Array.isArray(x) && x[0] === id)) : null;
     return t ? { hp: t[3], max: t[4] } : null;
   })();
   // a crate's / turret's card closes with it: destroyed (HP gone, or its tuple left the snapshots once the die animation
   // is over — before the first snapshot of a battle nothing is judged)
   useEffect(() => {
     const id = detail?.kind === 'device' ? detail.device?.unitId : null;
-    const snap = snapUnitsRef.current;
-    if (id != null && snap.size > 0 && !(snap.get(id)?.[3] > 0)) setDetail(null);
+    if (id == null) return;
+    const snap = getSnapUnitsMap();
+    if (snap.size > 0 && !(snap.get(id)?.[3] > 0)) setDetail(null);
   }, [hud, detail]);
 
   // ---- live stats of the detail card (user playtest #4 item 7) ------------------------------------------------------
@@ -2477,7 +2502,7 @@ function MatchScreen({ communication = null } = {}) {
   // draw their own
   const cardRange = !drag && !facing && !pen && !detailTarget?.fieldId ? inspectRange({
     target: detailTarget, detail: resolved, pieces: placeCtx.pieces, showPrep, field: activeField,
-    snapshot: snapUnitsRef.current.get(resolved?.unitId),
+    snapshot: resolved?.unitId != null ? getSnapUnitsMap().get(resolved.unitId) : undefined,
     live: typeof liveStats === 'function' ? liveStats() : liveStats,
     loadout: detailLoadout, getChess: gd.chess, backups: gd.backups,
   }) : null;

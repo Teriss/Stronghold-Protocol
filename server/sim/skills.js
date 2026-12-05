@@ -174,7 +174,7 @@ export class SkillRuntime {
         if (Array.isArray(x)) keys = x;
         else if (x && typeof x === 'object' && x.side === 'ally' && x.alive && x.deployed && !x.hidden) keys = x.rangeKeys;
         else if (x && typeof x === 'object' && Array.isArray(x.keys)) { keys = x.keys; if (x.profile) prof = x.profile; }
-        if (keys && keys.length && (b.enemiesInKeys(keys, u, prof).length || this._allyTargetIn(keys))) return true;
+        if (keys && keys.length && (b.hasEnemyInKeys(keys, u, prof) || this._allyTargetIn(keys))) return true;
       }
     }
     return false;
@@ -497,7 +497,7 @@ export class SkillRuntime {
     if (this.rule === 'CUSTOM_RANGE') {
       if (!this.triggerGrid) return this._defaultCondition();
       const keys = this._triggerKeys();
-      return b.enemiesInKeys(keys, u, { canHitFly: true }).length > 0 || this._allyTargetIn(this._trigSet);
+      return b.hasEnemyInKeys(keys, u, { canHitFly: true }) || this._allyTargetIn(this._trigSet);
     }
     if (this.rule === 'SKILL_RANGE') {
       if (this.triggerAllies) return this._allyTriggerSatisfied();
@@ -526,8 +526,8 @@ export class SkillRuntime {
     const keys = range || u.baseRangeKeys || u.rangeKeys;
     if (keys) {
       if (this.healSkill) return b.injuredAlliesInKeys(keys, u, !!u.profile?.heal?.elementHealRatio).length > 0
-        || (this.triggerEnemies && b.enemiesInKeys(keys, u, TRIGGER_PROFILE).length > 0);
-      if (b.enemiesInKeys(keys, u, u.profile).length > 0 || this._allyTargetIn(keys)) return true;
+        || (this.triggerEnemies && b.hasEnemyInKeys(keys, u, TRIGGER_PROFILE));
+      if (b.hasEnemyInKeys(keys, u, u.profile) || this._allyTargetIn(keys)) return true;
       // a skill that swings at allies too (SkillSpec `allyCast`): an ally in range is a target, so the skill opens with
       // only allies around — 暴躁铁皮 S1, whose official TANK row also lists SKILL_RANGE_ENEMY
       if (this._allyCastIn(keys)) return true;
@@ -535,7 +535,7 @@ export class SkillRuntime {
     if (!this.healSkill && u.profile?.fortress) {
       // The branch's own-tile melee range also satisfies the basic cast condition for unblockable fragments.
       const here = [u.tileR * COLS + u.tileC];
-      if (b.enemiesInKeys(here, u, u.profile).length > 0 || this._allyTargetIn(here)) return true;
+      if (b.hasEnemyInKeys(here, u, u.profile) || this._allyTargetIn(here)) return true;
     }
     // the enemies a unit blocks are always its targets (Battle.blockedTargets), in range or not — PRTS 卫戍协议/帮助
     // "敌人被近战干员自身阻挡" satisfies the target condition of the basic strategy (a ranged blocker too: user playtest #6)

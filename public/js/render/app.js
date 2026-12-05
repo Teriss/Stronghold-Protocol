@@ -808,7 +808,8 @@ export async function createFieldView(host, options = {}) {
   }
 
   function updateBackdrop(t) {
-    const { height } = size();
+    if (!backdrop.visible) return;
+    const height = vp.height;
     // horizon ≈ projection of the far rows; mountains sit behind the board
     const horizon = Math.max(0, cam.project(cam.tx, cam.ty + 16, 0).y);
     bgMountains.position.set(0, Math.min(height * 0.35, horizon) - 150);
@@ -1186,7 +1187,7 @@ export async function createFieldView(host, options = {}) {
     battleMeta = null;
     interp.reset();
     fx.clear();
-    ofx.clear(); wiring.clear(); pluginFx.clear(); ofxPrevT = null;
+    ofx.clear(); ofx.glr?.pruneTextures?.(); wiring.clear(); pluginFx.clear(); ofxPrevT = null;
     meleePending.clear();
     consumedIds.clear();
     tiles.setBattleRect(null);
@@ -1672,7 +1673,7 @@ export async function createFieldView(host, options = {}) {
     gone.clear();
     interp.reset();
     fx.clear();
-    ofx.clear(); wiring.clear(); pluginFx.clear(); ofxPrevT = null;
+    ofx.clear(); ofx.glr?.pruneTextures?.(); wiring.clear(); pluginFx.clear(); ofxPrevT = null;
     meleePending.clear();
     consumedIds.clear();
     clearHl();
@@ -2162,7 +2163,9 @@ export async function createFieldView(host, options = {}) {
     if (dtRaw < 0.25) frameMs = frameMs * 0.9 + dtRaw * 1000 * 0.1;
     fps = 1000 / Math.max(1, frameMs);
     adaptLoad(dtRaw);
-    vp.width = Math.max(1, host.clientWidth || 1); vp.height = Math.max(1, host.clientHeight || 1);
+    if (!ro) {
+      vp.width = Math.max(1, host.clientWidth || 1); vp.height = Math.max(1, host.clientHeight || 1);
+    }
     clock += dt;
     if ((globalThis.devicePixelRatio || 1) !== lastDpr) { lastDpr = globalThis.devicePixelRatio || 1; resize(); }
     try {
@@ -2246,6 +2249,7 @@ export async function createFieldView(host, options = {}) {
   function resize() {
     if (destroyed) return;
     const sz = size();
+    vp.width = sz.width; vp.height = sz.height;
     const res = dpr();
     if (app.renderer.resolution !== res) app.renderer.resolution = res;
     app.renderer.resize(sz.width, sz.height);

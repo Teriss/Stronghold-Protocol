@@ -985,11 +985,16 @@ export async function createShopHost(opts = {}) {
     return changed;
   }
 
-  function paintFrame(clips = scene.motion.clipTracks()) {
+  let hotspotsDirty = true;
+
+  function paintFrame(clips = scene.motion.clipTracks(), { updateLayout = false } = {}) {
     lastPaintAt = performance.now();
     scene.slots.tickCards(performance.now());
     scene.paint({ clips });
-    updateHotspots();
+    if (updateLayout || hotspotsDirty || clips.length > 0) {
+      updateHotspots();
+      hotspotsDirty = false;
+    }
     needsPaint = false;
   }
 
@@ -1005,10 +1010,11 @@ export async function createShopHost(opts = {}) {
       scene.chrome.playFold(nextState === 'unfold');
     }
     lastState = nextState;
+    hotspotsDirty = true;
   }
 
-  scene.chrome.foldSwitchTween.onAfterHide = () => { applyState('fold', { animate: false }); needsPaint = true; };
-  scene.chrome.foldSwitchTween.onAfterShow = () => { applyState('unfold', { animate: false }); needsPaint = true; };
+  scene.chrome.foldSwitchTween.onAfterHide = () => { applyState('fold', { animate: false }); needsPaint = true; hotspotsDirty = true; };
+  scene.chrome.foldSwitchTween.onAfterShow = () => { applyState('unfold', { animate: false }); needsPaint = true; hotspotsDirty = true; };
 
   let lastPaintKey = null;
 
@@ -1040,7 +1046,7 @@ export async function createShopHost(opts = {}) {
           spine.tick(performance.now(), true);
           needsPaint = true;
         }
-        paintFrame();
+        paintFrame(undefined, { updateLayout: true });
       }
     } catch (err) {
       // A renderer throw does not escape through the caller's event/props path: record it for metrics and
@@ -1058,6 +1064,7 @@ export async function createShopHost(opts = {}) {
     if (dead) return;
     const width = Math.max(1, Math.round(container.clientWidth || DESIGN[0]));
     scene.resize(width, baseDpr || 1);
+    hotspotsDirty = true;
     needsPaint = true;
   }
 
@@ -1142,7 +1149,7 @@ export async function createShopHost(opts = {}) {
       // The spine canvas is only read by a paint, so tick it right before one; ticking it every rAF
       // renders the PIXI scene even on frames the shop canvas never shows.
       spine.tick(now);
-      paintFrame(clips);
+      paintFrame(clips, { updateLayout: cardAnim });
       lastPaintAt = now;
     }
     let finished = false;
@@ -1153,13 +1160,14 @@ export async function createShopHost(opts = {}) {
       scene.animBase = null;
       mainView.invalidate();
       updateModel({ paint: false });
+      hotspotsDirty = true;
       needsPaint = true;
     }
   }
 
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;
   if (observer) observer.observe(container);
-  const refit = () => { fitKey = ''; needsPaint = true; };
+  const refit = () => { fitKey = ''; hotspotsDirty = true; needsPaint = true; };
   const corner = gameShop ? document.querySelector('.gm__corner') : null;
   const cornerObserver = corner && typeof ResizeObserver === 'function' ? new ResizeObserver(refit) : null;
   if (cornerObserver) cornerObserver.observe(corner);

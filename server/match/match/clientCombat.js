@@ -266,6 +266,7 @@ export class MatchClientCombat {
     // the round's LP charge and the 联防 re-entry are the ones a surrendered round owes). A 联防 field has no own player
     // to bill: the last helper's surrender ends it as `'timeout'` (unitePhase.js _surrenderUnite), and every surrender
     // the field already recorded is replayed at its own field time.
+    if (f.surrendering || f.done) return;
     const elapsed = this._fieldElapsed(f);
     this._clearFieldTimers(f);
     const job = new HeadlessJob(this._specBattle(f.spec), {
@@ -275,13 +276,31 @@ export class MatchClientCombat {
       events: this._surrenderEvents(f),
     });
     job.cap = Math.min(job.cap, Math.floor(elapsed / TICK + 1e-9));
-    job.run();
-    const { battle, result, timeline } = job.output();
-    Object.assign(f, { battle, result, timeline, endGt: result.time, resultSource: 'server' });
-    for (const pid of this.watchersOf(f.fieldId)) {
-      this.sendTo(pid, { t: 'b.end', battleId: f.battleId, fieldId: f.fieldId, reason: 'timeout' });
+    f.job = job;
+    f.mode = 'server';
+    f.surrendering = true;
+    const complete = () => {
+      if (f.job !== job || f.done) return;
+      const { battle, result, timeline } = job.output();
+      Object.assign(f, { battle, result, timeline, endGt: result.time, resultSource: 'server' });
+      for (const pid of this.watchersOf(f.fieldId)) {
+        this.sendTo(pid, { t: 'b.end', battleId: f.battleId, fieldId: f.fieldId, reason: 'timeout' });
+      }
+      this._fieldDone(f);
+    };
+    const sliceCtl = testSlice(this);
+    if (!Number.isFinite(this.headlessSliceMs)) {
+      job.run(Infinity, undefined, sliceCtl);
+      complete();
+    } else {
+      const slice = () => {
+        f.sliceTimer = null;
+        if (f.job !== job || f.done) return;
+        if (job.run(this.headlessSliceMs, undefined, sliceCtl)) complete();
+        else f.sliceTimer = this.later(0, slice);
+      };
+      f.sliceTimer = this.later(0, slice);
     }
-    this._fieldDone(f);
   }
 
   /** A field has its final result. */

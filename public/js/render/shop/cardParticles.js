@@ -1034,6 +1034,10 @@ export function create(canvas, card, textures, mounted) {
   };
   const isMounted = (system) => system.site !== 'sub' || mountedMatch(String(system.path || ''));
   let clock = 0;
+  let pointScratch = new Float32Array(0);
+  let pointGpuFloats = 0;
+  let quadScratch = new Float32Array(0);
+  let quadGpuFloats = 0;
 
   const advance = (dt, nodes, unitPx) => {
     if (destroyed) return { step: 0, emitters: 0 };
@@ -1052,17 +1056,20 @@ export function create(canvas, card, textures, mounted) {
     const cx = state.rect.x + state.rect.w / 2;
     const cy = state.rect.y + state.rect.h / 2;
     const tint = system.tint || [1, 1, 1, 1];
-    const data = new Float32Array(state.alive.length * 7);
+    const needed = state.alive.length * 7;
+    if (pointScratch.length < needed) pointScratch = new Float32Array(Math.max(needed, pointScratch.length * 2 || 256));
+    const data = pointScratch;
     let n = 0;
     for (const p of state.alive) {
       if (p.alpha <= 0.002) continue;
-      data[n * 7 + 0] = cx + p.px * scale;
-      data[n * 7 + 1] = cy + p.py * scale;
-      data[n * 7 + 2] = pointSizeOf(system, p, scale);
-      data[n * 7 + 3] = p.colour[0] * tint[0];
-      data[n * 7 + 4] = p.colour[1] * tint[1];
-      data[n * 7 + 5] = p.colour[2] * tint[2];
-      data[n * 7 + 6] = p.alpha;
+      const o = n * 7;
+      data[o + 0] = cx + p.px * scale;
+      data[o + 1] = cy + p.py * scale;
+      data[o + 2] = pointSizeOf(system, p, scale);
+      data[o + 3] = p.colour[0] * tint[0];
+      data[o + 4] = p.colour[1] * tint[1];
+      data[o + 5] = p.colour[2] * tint[2];
+      data[o + 6] = p.alpha;
       n += 1;
     }
     if (!n) return 0;
@@ -1074,7 +1081,12 @@ export function create(canvas, card, textures, mounted) {
     gl.colorMask(true, true, true, true);
     gl.uniform2f(point.view, canvas.width, canvas.height);
     gl.bindBuffer(gl.ARRAY_BUFFER, point.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * 7), gl.DYNAMIC_DRAW);
+    const uploadLen = n * 7;
+    if (uploadLen > pointGpuFloats) {
+      pointGpuFloats = pointScratch.length;
+      gl.bufferData(gl.ARRAY_BUFFER, pointScratch.byteLength, gl.DYNAMIC_DRAW);
+    }
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, uploadLen));
     if (point.aPos >= 0) {
       gl.enableVertexAttribArray(point.aPos);
       gl.vertexAttribPointer(point.aPos, 2, gl.FLOAT, false, 28, 0);
@@ -1115,8 +1127,9 @@ export function create(canvas, card, textures, mounted) {
       const scaleY = (state.scale ? state.scale[1] : 1) * (state.unitScale > 0 ? state.unitScale : simulation.unitPx);
       const cx = state.rect.x + state.rect.w / 2;
       const cy = state.rect.y + state.rect.h / 2;
-      const data = new Float32Array(state.alive.length * 6 * 10);
-      const order = [0, 1, 2, 0, 2, 3];
+      const needed = state.alive.length * 6 * 10;
+      if (quadScratch.length < needed) quadScratch = new Float32Array(Math.max(needed, quadScratch.length * 2 || 1024));
+      const data = quadScratch;
       let n = 0;
       for (const p of state.alive) {
         if (p.alpha <= 0.002) continue;
@@ -1124,30 +1137,34 @@ export function create(canvas, card, textures, mounted) {
         const height = Math.max(1, Math.min(MAX_QUAD_PX, p.sizePx * Math.abs(scaleY)));
         const x = cx + p.px * scaleX;
         const y = cy + p.py * scaleY;
-        const corners = [
-          [x - width / 2, y - height / 2, 0, 0],
-          [x + width / 2, y - height / 2, 1, 0],
-          [x + width / 2, y + height / 2, 1, 1],
-          [x - width / 2, y + height / 2, 0, 1],
-        ];
+        const x0 = x - width / 2;
+        const x1 = x + width / 2;
+        const y0 = y - height / 2;
+        const y1 = y + height / 2;
         const r = COLOR_GAMMA ? linearToGamma(p.colour[0]) : p.colour[0];
         const g = COLOR_GAMMA ? linearToGamma(p.colour[1]) : p.colour[1];
         const b = COLOR_GAMMA ? linearToGamma(p.colour[2]) : p.colour[2];
-        for (const index of order) {
-          const corner = corners[index];
-          const offset = n * 10;
-          data[offset + 0] = corner[0];
-          data[offset + 1] = corner[1];
-          data[offset + 2] = corner[2];
-          data[offset + 3] = corner[3];
-          data[offset + 4] = corner[2];
-          data[offset + 5] = corner[3];
-          data[offset + 6] = r;
-          data[offset + 7] = g;
-          data[offset + 8] = b;
-          data[offset + 9] = p.alpha;
-          n += 1;
-        }
+        const a = p.alpha;
+        let o = n * 10;
+        // v0 (0,0)
+        data[o] = x0; data[o + 1] = y0; data[o + 2] = 0; data[o + 3] = 0; data[o + 4] = 0; data[o + 5] = 0;
+        data[o + 6] = r; data[o + 7] = g; data[o + 8] = b; data[o + 9] = a; o += 10;
+        // v1 (1,0)
+        data[o] = x1; data[o + 1] = y0; data[o + 2] = 1; data[o + 3] = 0; data[o + 4] = 1; data[o + 5] = 0;
+        data[o + 6] = r; data[o + 7] = g; data[o + 8] = b; data[o + 9] = a; o += 10;
+        // v2 (1,1)
+        data[o] = x1; data[o + 1] = y1; data[o + 2] = 1; data[o + 3] = 1; data[o + 4] = 1; data[o + 5] = 1;
+        data[o + 6] = r; data[o + 7] = g; data[o + 8] = b; data[o + 9] = a; o += 10;
+        // v0 (0,0)
+        data[o] = x0; data[o + 1] = y0; data[o + 2] = 0; data[o + 3] = 0; data[o + 4] = 0; data[o + 5] = 0;
+        data[o + 6] = r; data[o + 7] = g; data[o + 8] = b; data[o + 9] = a; o += 10;
+        // v2 (1,1)
+        data[o] = x1; data[o + 1] = y1; data[o + 2] = 1; data[o + 3] = 1; data[o + 4] = 1; data[o + 5] = 1;
+        data[o + 6] = r; data[o + 7] = g; data[o + 8] = b; data[o + 9] = a; o += 10;
+        // v3 (0,1)
+        data[o] = x0; data[o + 1] = y1; data[o + 2] = 0; data[o + 3] = 1; data[o + 4] = 0; data[o + 5] = 1;
+        data[o + 6] = r; data[o + 7] = g; data[o + 8] = b; data[o + 9] = a;
+        n += 6;
       }
       if (!n) continue;
       gl.useProgram(program);
@@ -1157,7 +1174,12 @@ export function create(canvas, card, textures, mounted) {
       gl.colorMask(true, true, true, true);
       gl.uniform2f(U.view, canvas.width, canvas.height);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * 10), gl.DYNAMIC_DRAW);
+      const uploadLen = n * 10;
+      if (uploadLen > quadGpuFloats) {
+        quadGpuFloats = quadScratch.length;
+        gl.bufferData(gl.ARRAY_BUFFER, quadScratch.byteLength, gl.DYNAMIC_DRAW);
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, uploadLen));
       // A linked program may drop an attribute; -1 is a GL error to enable (Firefox warns per draw).
       if (aPos >= 0) {
         gl.enableVertexAttribArray(aPos);

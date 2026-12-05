@@ -157,7 +157,12 @@ export class FxGL {
   texture(key, half) {
     const id = `${key}|${half ? 1 : 0}`;
     const t = this.textures.get(id);
-    if (t) return t.tex;
+    if (t) {
+      // LRU touch so pruneTextures() evicts the oldest unused battle textures first
+      this.textures.delete(id);
+      this.textures.set(id, t);
+      return t.tex;
+    }
     const src = this.lib.texture(key, half);
     if (!src || !src.image) return null;
     const gl = this.gl, img = src.image, info = src.info || {};
@@ -426,7 +431,21 @@ export class FxGL {
     gl.colorMask(!!(cm & 8), !!(cm & 4), !!(cm & 2), true);
   }
 
-  /** Free GPU memory of textures not used for `ttl` frames (called by the system between battles). */
+  /** Evict oldest GPU textures when total VRAM exceeds `maxBytes` (called between battles). */
+  pruneTextures(maxBytes = 48 * 1024 * 1024) {
+    if (this.stats.texBytes <= maxBytes) return;
+    const gl = this.gl;
+    for (const [id, t] of this.textures) {
+      if (this.stats.texBytes <= maxBytes) break;
+      gl.deleteTexture(t.tex);
+      this.textures.delete(id);
+      this.lib.onGpu?.delete(id);
+      this.stats.textures = Math.max(0, this.stats.textures - 1);
+      this.stats.texBytes = Math.max(0, this.stats.texBytes - (t.bytes || 0));
+    }
+  }
+
+  /** Free GPU memory of all textures (called on destroy or plugin reload). */
   dropTextures() {
     const gl = this.gl;
     for (const t of this.textures.values()) gl.deleteTexture(t.tex);

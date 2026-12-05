@@ -321,6 +321,6 @@ export class MatchWatch {
     ps._prepScoutSig = sig;
     const dest = changed ? watchers : (to ? [to] : []);
     if (!dest.length) return;
-    for (const pid of dest) this.sendTo(pid, meta);
+    for (const pid of dest) this.sendTo(pid, meta, sig);
   }
 }

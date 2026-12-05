@@ -38,7 +38,7 @@
 // point instead (moveAttracted); both re-plan the route when released (恐惧 outranks 诱导).
 
 import { ATTACK_PAUSE, ALLY_COLLIDER_RADIUS, MOVE_SCALE, PROJECTILE_SPEEDS, PROJECTILE_SPEED, BOOMERANG_RETURN_SPEED, COLS, CHAIN_RADIUS } from './constants.js';
-import { sortEnemyTargets, sortAllyTargets, canTargetEnemy, canTargetAlly, tileKeyOf, birthLocalTargets } from './targeting.js';
+import { sortEnemyTargets, pickBestEnemyTarget, sortAllyTargets, canTargetEnemy, canTargetAlly, tileKeyOf, birthLocalTargets } from './targeting.js';
 import { straightClear } from './grid.js';
 import { moveFeared, endFear } from './fear.js';
 import { hypot, powi } from './detmath.js';
@@ -220,8 +220,13 @@ export function acquireTargets(b, u, prof, state = null) {
   // This branch also governs noteAttackCommit, so a pre-move snapshot cannot silently take a global target instead.
   const birthLocal = birthLocalTargets(b, u, prof);
   if (birthLocal) {
+    const n = Math.max(1, targetCount(u, prof));
+    if (n === 1) {
+      const best = pickBestEnemyTarget(b, u, birthLocal, prof.priority);
+      return best ? [best] : [];
+    }
     sortEnemyTargets(b, u, birthLocal, prof.priority);
-    return birthLocal.slice(0, Math.max(1, targetCount(u, prof)));
+    return birthLocal.slice(0, n);
   }
   // fortress: melee while blocking, ranged splash otherwise
   if (prof.fortress) {
@@ -252,19 +257,24 @@ export function acquireTargets(b, u, prof, state = null) {
     const near = b.enemiesInKeys(here, u, prof);
     if (!near.length && b._allyTargets?.size) near.push(...b.allyTargetsInKeys(here, u));
     setFortressMelee(prof, state, near.length > 0);
-    sortEnemyTargets(b, u, near, prof.priority);
-    return near.slice(0, 1);
+    const best = pickBestEnemyTarget(b, u, near, prof.priority);
+    return best ? [best] : [];
   }
   if (extra && extra.length) {
     if (prof.allInRange) return cands.concat(extra);
+    const n = targetCount(u, prof);
+    if (n === 1 && cands.length > 0) return [pickBestEnemyTarget(b, u, cands, prof.priority)];
     sortEnemyTargets(b, u, cands, prof.priority);
     const all = cands.concat(extra);
-    const n = targetCount(u, prof);
     return n >= all.length ? all : all.slice(0, n);
   }
   if (!cands.length) return cands;
   if (prof.allInRange) return cands;
   const n = targetCount(u, prof);
+  if (n === 1) {
+    const best = pickBestEnemyTarget(b, u, cands, prof.priority);
+    return best ? [best] : [];
+  }
   sortEnemyTargets(b, u, cands, prof.priority);
   return n >= cands.length ? cands : cands.slice(0, n);
 }
@@ -633,6 +643,11 @@ function tailLength(b, e, idx) {
 export function remainingDistance(b, e) {
   const R = e.route;
   if (!R) return 0;
+  const ver = b.grid.version;
+  const ptIdx = R.pts ? R.ptIdx : -1;
+  if (e._rdVer === ver && e._rdLeg === R.legIdx && e._rdPt === ptIdx && e._rdPts === R.pts && e._rdX === e.x && e._rdY === e.y) {
+    return e._rdVal;
+  }
   let d = tailLength(b, e, R.legIdx + 1);
   const leg = R.legs[R.legIdx];
   if (leg && leg.t === 'move' && R.pts && R.ptIdx < R.pts.length) {
@@ -641,6 +656,8 @@ export function remainingDistance(b, e) {
   } else if (leg && leg.t === 'move') {
     d += hypot(leg.c - e.x, leg.r - e.y);
   }
+  e._rdVer = ver; e._rdLeg = R.legIdx; e._rdPt = ptIdx; e._rdPts = R.pts;
+  e._rdX = e.x; e._rdY = e.y; e._rdVal = d;
   return d;
 }
 

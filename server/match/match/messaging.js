@@ -10,16 +10,16 @@ import { DELAYS } from './common.js';
 import { wireMessage } from '../../../shared/i18n.js';
 
 export class MatchMessaging {
-  sendTo(playerId, msg) {
+  sendTo(playerId, msg, encoded) {
     if (this.disposed) return false;
     const ps = this.players.get(playerId) || this.spectators.get(playerId);
     if (!ps || ps.isBot || ps.left) return false;
-    try { return !!this.sendFn(playerId, msg); } catch (e) { this.reportError('send', e); return false; }
+    try { return !!(encoded !== undefined ? this.sendFn(playerId, msg, encoded) : this.sendFn(playerId, msg)); } catch (e) { this.reportError('send', e); return false; }
   }
 
-  broadcast(msg) {
+  broadcast(msg, encoded) {
     if (this.disposed) return;
-    try { this.broadcastFn(msg); } catch (e) { this.reportError('broadcast', e); }
+    try { if (encoded !== undefined) this.broadcastFn(msg, encoded); else this.broadcastFn(msg); } catch (e) { this.reportError('broadcast', e); }
   }
 
   /** @param {string|{ msgid: string, params?: object }} text a string or msg() (shared/i18n.js) */
@@ -90,7 +90,7 @@ export class MatchMessaging {
     const json = JSON.stringify(view);
     if (!force && json === ps._lastPriv) return;
     ps._lastPriv = json;
-    this.sendTo(ps.playerId, view);
+    this.sendTo(ps.playerId, view, json);
   }
 
   _maybeSendPublic(force) {

@@ -20,15 +20,20 @@ export class InPageSimHost {
     this.meter = this.sim.spec.attachLpMeter(this.battle);
     return this;
   }
-  step(n, { slice = 0 } = {}) {
+  step(n, { slice = 0, budgetMs = 0 } = {}) {
     const b = this.battle;
     const slices = [];
+    const deadline = budgetMs > 0 && typeof performance !== 'undefined' ? performance.now() + budgetMs : 0;
     let ticks = 0;
     for (; ticks < n && !b.finished; ticks++) {
       b.step();
       if (slice && (ticks + 1) % slice === 0 && ticks + 1 < n) {
         const ev = b.drainEvents() || [];
         if (ev.length) slices.push({ gt: Number(b.time) || 0, ev });
+      }
+      if (deadline && ticks > 0 && ((ticks + 1) & 3) === 0 && performance.now() >= deadline) {
+        ticks += 1;
+        break;
       }
     }
     // Lazy reads keep the vanilla runner's snapshot/event timing unchanged.
@@ -80,10 +85,12 @@ export class WorkerSimHost {
     this.events = [];
     this.statsCache = new Map();
     this.statsPending = new Set();
+    this._meta = null;
+    this._ops = null;
     this.battle = {
       snapshot: () => this.packet?.snap,
       drainEvents: () => this.events.splice(0),
-      fieldMeta: () => this.packet?.meta || { units: [] },
+      fieldMeta: () => this._meta || this.packet?.meta || { units: [] },
       getPlayer: pid => this.packet?.players?.[pid],
     };
     this.worker.onmessage = ({ data }) => {
@@ -118,6 +125,8 @@ export class WorkerSimHost {
   }
   accept(packet) {
     this.packet = packet;
+    if (packet.meta) this._meta = packet.meta;
+    if (packet.ops) this._ops = packet.ops;
     this.events.push(...packet.ev);
     Object.assign(this.battle, packet.state);
     this.meter = packet.meter;
@@ -157,7 +166,7 @@ export class WorkerSimHost {
     }
     return this.statsCache.get(id) || null;
   }
-  ownerOps(pid) { return this.packet?.ops?.[pid] || []; }
+  ownerOps(pid) { return this._ops?.[pid] || this.packet?.ops?.[pid] || []; }
   syncPool(hp, acked) { return this.rpc('syncPool', [hp, acked]).catch(() => {}); }
   async surrenderPlayer(pid) { this.accept(await this.rpc('surrender', [pid])); }
   async forceEnd(reason) { this.accept(await this.rpc('forceEnd', [reason])); }

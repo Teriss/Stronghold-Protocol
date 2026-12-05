@@ -148,7 +148,7 @@ export const ticksPerFrameCap = (speed) => Math.max(8, Math.ceil((Number(speed) 
  * is outside the capsule's denominator (DESIGN §14 顶栏胶囊) — so the length of the enemy list does.
  * @param {any} b the battle
  */
-export const uniteLeftMark = (b) => `${Number(b.killed) || 0}:${Number(b.leakedCount) || 0}:${Number(b.total) || 0}:${Array.isArray(b.enemies) ? b.enemies.length : 0}:${b.finished ? 1 : 0}`;
+export const uniteLeftMark = (b) => `${Number(b.killed) || 0}:${Number(b.leakedCount) || 0}:${Number(b.total) || 0}:${Number.isFinite(b.enemyCount) ? b.enemyCount : (Array.isArray(b.enemies) ? b.enemies.length : 0)}:${b.finished ? 1 : 0}`;
 
 /**
  * Battle logger: content errors are isolated by the sim; report them as warnings (the server logs its own) and keep
@@ -174,6 +174,7 @@ export function createBattleRunner(deps) {
   const store = deps.store;
   const now = deps.now || (() => (globalThis.performance ? performance.now() : Date.now()));
   const raf = deps.raf || ((fn) => globalThis.requestAnimationFrame(fn));
+  const catchupBudgetMs = deps.catchupBudgetMs !== undefined ? deps.catchupBudgetMs : (deps.raf ? 0 : 10);
   const caf = deps.caf || ((h) => globalThis.cancelAnimationFrame(h));
   const setIv = deps.setInterval || ((fn, ms) => globalThis.setInterval(fn, ms));
   const clearIv = deps.clearInterval || ((h) => globalThis.clearInterval(h));
@@ -502,13 +503,13 @@ export function createBattleRunner(deps) {
    * Step `n` ticks. `sliced` (a catch-up frame, a hidden-tab step): every EV_SLICE ticks the events drained so far go to
    * `e.slices` as { gt, ev } with that game time, for emitFrame / hold.
    */
-  function stepEntry(e, n, sliced = false) {
+  function stepEntry(e, n, sliced = false, budgetMs = 0) {
     const b = e.battle;
     const t = now();
     let k = 0;
     const accept = (out) => { k = out.ticks; e.slices.push(...out.slices); };
     try {
-      const out = e.host.step(n, { slice: sliced ? EV_SLICE : 0 });
+      const out = e.host.step(n, { slice: sliced ? EV_SLICE : 0, ...(budgetMs > 0 && !e.host.remote ? { budgetMs } : {}) });
       if (e.host.remote) return out.then((value) => {
         if (e.failed) return 0;
         accept(value);
@@ -749,7 +750,7 @@ export function createBattleRunner(deps) {
       if (e.battle.finished) finished(e);
       flushLeaks();
     };
-    const step = stepEntry(e, n, catchingUp || !render);
+    const step = stepEntry(e, n, catchingUp || !render, catchingUp ? catchupBudgetMs : 0);
     if (e.host.remote) {
       e.stepping = true;
       step.then(finishStep, err => failWorker(e, err)).finally(() => { e.stepping = false; schedule(); });
@@ -1022,7 +1023,7 @@ export function createBattleRunner(deps) {
       while (!battle.finished && (e.split ? isWantedSplit() : e.seq === startSeq) && targetTick(e, clock()) - battle.tickCount > ticksPerFrameCap(e.speed)) {
         applySurrenders(e);
         const n = Math.min(PREPARE_SLICE, targetTick(e, clock()) - battle.tickCount);
-        await stepEntry(e, n);
+        await stepEntry(e, n, false, catchupBudgetMs);
         try { battle.drainEvents(); } catch { /* ignore */ }
         noteLeaks(e);
         progress(e);

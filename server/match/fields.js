@@ -222,9 +222,12 @@ export class FieldRunner {
     const time = Number(f.battle.time);
     const gt = snapMsg ? snapMsg.gt : Number.isFinite(time) ? time : 0;
     const evMsg = ev.length ? { t: 'b.ev', fieldId: f.fieldId, gt, ev } : null;
+    const multi = watchers.length > 1;
+    const evJson = multi && evMsg ? JSON.stringify(evMsg) : undefined;
+    const snapJson = multi && snapMsg ? JSON.stringify(snapMsg) : undefined;
     for (const pid of watchers) {
-      if (evMsg) this.m.sendTo(pid, evMsg);
-      if (snapMsg) this.m.sendTo(pid, snapMsg);
+      if (evMsg) this.m.sendTo(pid, evMsg, evJson);
+      if (snapMsg) this.m.sendTo(pid, snapMsg, snapJson);
     }
   }
 

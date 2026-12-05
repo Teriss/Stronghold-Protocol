@@ -169,7 +169,7 @@ export class MatchCombat {
     if (this.phase === PHASE.UNITE) return this._surrenderUnite(ps);
     if (this.phase !== PHASE.COMBAT) return fail(ERR.WRONG_PHASE);
     const f = this.fields.find((field) => field.kind === 'normal' && field.players[0] === ps.playerId);
-    if (!f?.live || f.done || (!f.cc && (!this.runner || f.battle.finished))) return fail(ERR.WRONG_PHASE);
+    if (!f?.live || f.done || f.surrendering || (!f.cc && (!this.runner || f.battle.finished))) return fail(ERR.WRONG_PHASE);
 
     if (f.cc) this._surrenderClientField(f);
     else this.runner.forceField(f, 'surrender');

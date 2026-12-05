@@ -8,23 +8,29 @@ export function createSimWorker({ loadSim, prepareScripts = browserScripts } = {
   let loadingStarted = false;
   let installScripts = null;
   let workerMetrics = null;
-  const packet = (step = null) => {
+  let lastOpsKey = '';
+  const packet = (step = null, { includeMeta = false } = {}) => {
     const b = host.battle;
     const pids = (host.spec.players || []).map(p => p.playerId);
+    const allyUnits = (b.allyUnits || []).map(u => ({ id: u.id, uid: u.uid, ownerId: u.ownerId }));
+    const opsKey = allyUnits.map(u => `${u.id}:${u.ownerId}`).join(',');
+    const sendOps = includeMeta || opsKey !== lastOpsKey;
+    if (sendOps) lastOpsKey = opsKey;
     return {
       snap: b.snapshot(), ev: b.drainEvents() || [], ticks: step?.ticks || 0, slices: step?.slices || [],
       state: { time: b.time, tickCount: b.tickCount, finished: b.finished, killed: b.killed, total: b.total,
         leakedCount: b.leakedCount, flags: b.flags,
-        // A length marker, not enemy objects; runner's uniteLeftMark uses it.
-        enemies: Array(b.enemies?.length || 0).fill(null),
-        allyUnits: (b.allyUnits || []).map(u => ({ id: u.id, uid: u.uid, ownerId: u.ownerId })),
+        enemyCount: b.enemies?.length || 0,
+        allyUnits,
         sharedBoss: b.sharedBoss ? { cum: b.sharedBoss.cum, byPlayer: { ...b.sharedBoss.byPlayer } } : null,
         // An array, never the method: WorkerSimHost.battle is a plain object and Object.assign would overwrite a function.
         // null outside a leader fight so a later packet cannot leave the previous fight's rows in place.
         leaderHits: (b.kind === 'boss' || b.kind === 'hidden') && typeof b.leaderHits === 'function' ? b.leaderHits() : null },
-      meta: b.fieldMeta(), players: Object.fromEntries(pids.map(id => [id, { bonds: b.getPlayer(id)?.bonds }])),
+      ...(includeMeta ? { meta: b.fieldMeta() } : {}),
+      players: Object.fromEntries(pids.map(id => [id, { bonds: b.getPlayer(id)?.bonds }])),
       tempLayersSnapshot: host.tempLayersSnapshot(),
-      ops: Object.fromEntries(pids.map(id => [id, host.ownerOps(id)])), meter: { lp: host.meter.lp },
+      ...(sendOps ? { ops: Object.fromEntries(pids.map(id => [id, host.ownerOps(id)])) } : {}),
+      meter: { lp: host.meter.lp },
       combatMetrics: workerMetrics ? workerMetrics() : null,
       progress: host.progress(), left: host.spec.kind === 'unite' ? host.uniteLeft() : null,
       result: b.finished ? host.compactResult({ bossLike: ['boss', 'hidden'].includes(host.spec.kind), battleId: host.spec.battleId }) : null,
@@ -55,9 +61,10 @@ export function createSimWorker({ loadSim, prepareScripts = browserScripts } = {
       case 'start':
         workerMetrics?.stop?.();
         workerMetrics = null;
+        lastOpsKey = '';
         host.start(args[0]);
         if (args[1]?.metrics && host.battle) workerMetrics = trackCombat(host.battle);
-        return packet();
+        return packet(null, { includeMeta: true });
       case 'step': {
         if (!Number.isInteger(args[0]) || args[0] < 0 || args[0] > 600) throw new Error('invalid step count');
         return packet(host.step(args[0], args[1] || {}));
