@@ -20,7 +20,7 @@ import { createAssetIndex } from '../server/http/assetIndex.js';
 import { createManifestViews } from '../server/http/assetViews.js';
 import { createStaticHandler } from '../server/http/static.js';
 import { createStore } from '../public/js/store.js';
-import { CARD_KEY, CARD_SKIN_KEY, CARD_SYNC_KEY, setCard, cardStore, cardSkinEntries, cardSkinMatches, seatCardSelection } from '../public/js/ui/seatArt.js';
+import { CARD_KEY, CARD_SKIN_KEY, CARD_SYNC_KEY, setCard, cardStore, cardSkinEntries, cardSkinMatches, filterCardSkinEntries, seatCardSelection } from '../public/js/ui/seatArt.js';
 import { installCardSync, SYNC_DEBOUNCE_MS } from '../public/js/ui/loadoutSync.js';
 import { buildSaveBackup, parseSaveBackup, applySaveBackup } from '../public/js/ui/saveBackup.js';
 
@@ -255,6 +255,32 @@ test('seatArt: setCard(charId, skinId) and seatCardSelection are decoupled from 
   } finally {
     setCard(prev[CARD_KEY], prev[CARD_SKIN_KEY]);
   }
+});
+
+test('seatArt: filterCardSkinEntries filters dynamic skins alongside other tabs and filters', () => {
+  const dyn = {
+    skel: '/assets/local/card-skins/dyn/sample.skel',
+    atlas: '/assets/local/card-skins/dyn/sample.atlas',
+    textures: ['/assets/local/card-skins/dyn/sample.png'],
+    cameraSize: 5,
+    skelScale: 1,
+    localPos: [0, 0],
+    localScale: [1, 1],
+    adjust: { x: 0, y: 0, w: 1, h: 1 },
+  };
+  const entries = [
+    { skinId: 'a@dyn#1', charId: 'char_001_a', charName: '甲', zh: '甲', appellation: 'Alpha', rarity: 6, name: '动态时装', group: '时代/I', isDefault: false, dynIllust: dyn },
+    { skinId: 'a@static#1', charId: 'char_001_a', charName: '甲', zh: '甲', appellation: 'Alpha', rarity: 6, name: '静态时装', group: '时代/I', isDefault: false, dynIllust: null },
+    { skinId: 'b#2', charId: 'char_002_b', charName: '乙', zh: '乙', appellation: 'Beta', rarity: 6, name: '乙 · 精英二', group: '默认服装', isDefault: true, dynIllust: dyn },
+    { skinId: 'c#2', charId: 'char_003_c', charName: '丙', zh: '丙', appellation: 'Gamma', rarity: 5, name: '丙 · 精英二', group: '默认服装', isDefault: true, dynIllust: null },
+  ];
+  assert.deepEqual(filterCardSkinEntries(entries, { tab: 'all' }).map((e) => e.skinId), ['a@dyn#1', 'a@static#1', 'b#2', 'c#2']);
+  assert.deepEqual(filterCardSkinEntries(entries, { tab: 'outfit' }).map((e) => e.skinId), ['a@dyn#1', 'a@static#1']);
+  assert.deepEqual(filterCardSkinEntries(entries, { tab: 'default' }).map((e) => e.skinId), ['b#2', 'c#2']);
+  assert.deepEqual(filterCardSkinEntries(entries, { tab: 'dynamic' }).map((e) => e.skinId), ['a@dyn#1', 'b#2']);
+  assert.deepEqual(filterCardSkinEntries(entries, { tab: 'dynamic', group: '时代/I' }).map((e) => e.skinId), ['a@dyn#1']);
+  assert.deepEqual(filterCardSkinEntries(entries, { tab: 'dynamic', needle: 'beta' }).map((e) => e.skinId), ['b#2']);
+  assert.deepEqual(filterCardSkinEntries(entries, { tab: 'dynamic', star: 5 }).map((e) => e.skinId), []);
 });
 
 test('installCardSync syncs decoupled skinId without requiring chess/backups/roster', async (t) => {

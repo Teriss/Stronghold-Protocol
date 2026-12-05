@@ -79,7 +79,7 @@ import { store, useStore, shallowEqual, emptyMatch, isSpectating, savePref } fro
 import { data, useData, getConfig } from '../data.js';
 import { chessAvatarUrl } from '../ui/assetUrls.js';
 import { CARD_KEY, CARD_SKIN_KEY, cardStore, setCard, cardOperators, cardContext, cardGroups, cardMatches, rosterOperators,
-  seatArtSrc, withCardZh, cardSkinEntries, cardSkinMatches, seatCardSelection } from '../ui/seatArt.js';
+  seatArtSrc, withCardZh, cardSkinEntries, filterCardSkinEntries, seatCardSelection } from '../ui/seatArt.js';
 import { RoomDynIllust } from '../ui/roomDynIllust.js';
 import { CARD_ROSTER } from '../../../shared/cardRoster.js';
 import { CARD_SKINS } from '../../../shared/cardSkins.js';
@@ -325,11 +325,18 @@ function CardPicker({ current, currentSkin = '', list, others = [], byChar = nul
   roomVersion: version = DEFAULT_VERSION, m, cardSkins = null, lang = 'zh', localeName = (s) => s, localSkins = {}, onPick, onClose }) {
   const [q, setQ] = useState('');
   const [star, setStar] = useState(0);
-  const [tab, setTab] = useState('all'); // 'all' | 'outfit' | 'default' | 'room'
+  const [tab, setTab] = useState('all'); // 'all' | 'outfit' | 'dynamic' | 'default' | 'room'
   const [group, setGroup] = useState('');
   const [limit, setLimit] = useState(PAGE_SKINS);
   const skinEntries = useMemo(() => cardSkinEntries(cardSkins, m, { lang, localeName }), [cardSkins, m, lang]);
   const hasCatalog = skinEntries.length > 0;
+  const skinTabs = [
+    ['all', t('全部')],
+    ['outfit', t('时装')],
+    ['dynamic', t('动态')],
+    ['default', t('默认立绘')],
+    ['room', t('按时期干员')],
+  ];
   const groups = useMemo(() => cardGroups(list, others, version), [list, others, version]);
   const stars = useMemo(() => {
     const src = hasCatalog && tab !== 'room' ? skinEntries.map((c) => c.rarity) : groups.flatMap((g) => g.ops.map((c) => c.rarity));
@@ -347,13 +354,7 @@ function CardPicker({ current, currentSkin = '', list, others = [], byChar = nul
   const autoOn = !knownSkin && !known && !waiting;
   const needle = q.trim().toLowerCase();
   const rosterBusy = rosterState === 'idle' || rosterState === 'loading';
-  const filtered = useMemo(() => skinEntries.filter((e) => {
-    if (tab === 'outfit' && e.isDefault) return false;
-    if (tab === 'default' && !e.isDefault) return false;
-    if (group && (e.isDefault || e.group !== group)) return false;
-    if (star && e.rarity !== star) return false;
-    return cardSkinMatches(e, needle);
-  }), [skinEntries, tab, group, star, needle]);
+  const filtered = useMemo(() => filterCardSkinEntries(skinEntries, { tab, group, star, needle }), [skinEntries, tab, group, star, needle]);
 
   if (!hasCatalog || tab === 'room') {
     const shown = groups.map((g) => ({ ...g, ops: g.ops.filter((c) => (!star || c.rarity === star) && cardMatches(c, needle)) }));
@@ -372,7 +373,7 @@ function CardPicker({ current, currentSkin = '', list, others = [], byChar = nul
     return html`<${Modal} open=${true} class="cardpick" micro="SEAT CARD OPERATOR" title=${hasCatalog ? t('名片形象') : t('名片干员')} width="min(10.4rem, 96vw)"
         onClose=${onClose} actions=${html`<${Button} variant="ghost" onClick=${onClose}>${t('关闭')}<//>`}>
       ${hasCatalog ? html`<div class="cardpick__tabs" role="tablist" aria-label=${t('形象分类')}>
-        ${[['all', t('全部')], ['outfit', t('时装')], ['default', t('默认立绘')], ['room', t('按时期干员')]].map(([id, label]) =>
+        ${skinTabs.map(([id, label]) =>
           html`<button key=${id} type="button" role="tab" aria-selected=${tab === id ? 'true' : 'false'}
             class=${tab === id ? 'is-on' : ''} onClick=${() => setTab(id)}>${label}</button>`)}
       </div>` : null}
@@ -418,7 +419,7 @@ function CardPicker({ current, currentSkin = '', list, others = [], byChar = nul
   return html`<${Modal} open=${true} class="cardpick" micro="SEAT CARD APPEARANCE" title=${t('名片形象')} width="min(10.8rem, 96vw)"
       onClose=${onClose} actions=${html`<${Button} variant="ghost" onClick=${onClose}>${t('关闭')}<//>`}>
     <div class="cardpick__tabs" role="tablist" aria-label=${t('形象分类')}>
-      ${[['all', t('全部')], ['outfit', t('时装')], ['default', t('默认立绘')], ['room', t('按时期干员')]].map(([id, label]) =>
+      ${skinTabs.map(([id, label]) =>
         html`<button key=${id} type="button" role="tab" aria-selected=${tab === id ? 'true' : 'false'}
           class=${tab === id ? 'is-on' : ''} onClick=${() => setTab(id)}>${label}</button>`)}
     </div>

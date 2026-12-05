@@ -388,6 +388,23 @@ export function cardSkinMatches(entry, needle) {
 }
 
 /**
+ * Filter card-skin entries for CardPicker by category tab, outfit series, rarity, and search needle.
+ * @param {any[]} entries
+ * @param {{ tab?: string, group?: string, star?: number, needle?: string }} [f]
+ * @returns {any[]}
+ */
+export function filterCardSkinEntries(entries, { tab = 'all', group = '', star = 0, needle = '' } = {}) {
+  return (Array.isArray(entries) ? entries : []).filter((e) => {
+    if (tab === 'outfit' && e.isDefault) return false;
+    if (tab === 'dynamic' && !e.dynIllust) return false;
+    if (tab === 'default' && !e.isDefault) return false;
+    if (group && (e.isDefault || e.group !== group)) return false;
+    if (star && e.rarity !== star) return false;
+    return cardSkinMatches(e, needle);
+  });
+}
+
+/**
  * Resolve the effective seat-card appearance for a seat/player, supporting decoupled `cardSkin` selections
  * independently of `skinsStore` / `干员调配`, while staying 100% compatible with legacy `charId`-only selections.
  * @param {any} seat
