@@ -379,37 +379,7 @@ function wireNet() {
     const now = Date.now();
     const item = { ...p, receivedAt: now };
     audio.sfx('confirm', { volume: 0.45 });
-    store.set((s) => {
-      const nextPings = [...(s.pings || []).slice(-23), item];
-      // In solo matches (no room chat channel), synthesize a local danmaku line so solo pings also display the 3-color danmaku.
-      if (!s.chat && s.room?.mode === 'solo') {
-        const ownerLabel = p.isSelfTarget ? '自己' : (p.ownerName || '战场');
-        const text = p.kind === 'enemy'
-          ? `${p.actorName || ''}标记了${p.targetName || ''}`
-          : `${p.actorName || ''}标记了${ownerLabel}的${p.targetName || ''}`;
-        const localMsg = {
-          seq: ++seq,
-          playerId: p.actorId,
-          name: p.actorName,
-          at: now,
-          receivedAt: now,
-          text,
-          ping: {
-            actorName: p.actorName,
-            ownerName: p.ownerName || null,
-            isSelfTarget: !!p.isSelfTarget,
-            targetName: p.targetName,
-            kind: p.kind,
-          },
-        };
-        const prevMsgs = s.soloPingChat?.messages || [];
-        return {
-          pings: nextPings,
-          soloPingChat: { id: 'solo-ping', messages: [...prevMsgs.slice(-19), localMsg] },
-        };
-      }
-      return { pings: nextPings };
-    });
+    store.set((s) => ({ pings: [...(s.pings || []).slice(-23), item] }));
   });
   net.on('server.emotes', (msg) => {
     store.set({ serverEmotes: { vs: typeof msg.vs === 'string' ? msg.vs : null, ids: Array.isArray(msg.ids) ? msg.ids : [] } });

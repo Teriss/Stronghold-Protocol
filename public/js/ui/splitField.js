@@ -627,6 +627,7 @@ export function SplitFieldPane({
   liveLayers = null, tempLayers = null, tempLayersFieldId = null, layersDisabled = false,
   openBondId = null, onOpenBond = null, shopSlot = null, commandSlot = null, topRightSlot = null, ownHud = null, hasOwnShop = false,
   ownPrepLayers = null, ownPrepLayer = null, onOwnPrepLayer = null,
+  ownField = null, ownSnapUnits = null,
   slotStyle = null, isDragSource = false, isDragOver = false, onDragStateChange = null, onSwapPanes = null,
   baseStage, bus, battleRunner,
   onSwitchTarget, onClose, onViewReady, onInspectPiece, onInspectTile,
@@ -678,15 +679,16 @@ export function SplitFieldPane({
   const paneTemp = tempLayers && tempLayersFieldId && resolved.fieldId === tempLayersFieldId ? tempLayers : null;
   const pings = useStore((s) => s.pings);
   const combatNow = isCombatPhase(pub?.phase);
+  const activePingField = isOwnInteractive ? ownField : feed.fieldMeta;
   const pingViewCtx = {
     combat: combatNow,
     viewedPlayerId: pane.targetId || null,
-    fieldId: resolved.fieldId || feed.fieldMeta?.fieldId || null,
-    fieldPlayers: Array.isArray(feed.fieldMeta?.players) && feed.fieldMeta.players.length
-      ? feed.fieldMeta.players
+    fieldId: resolved.fieldId || activePingField?.fieldId || null,
+    fieldPlayers: Array.isArray(activePingField?.players) && activePingField.players.length
+      ? activePingField.players
       : (Array.isArray(pane.partnerIds) && pane.partnerIds.length ? pane.partnerIds : (pane.targetId ? [pane.targetId] : [])),
-    fieldUnits: feed.fieldMeta?.units || null,
-    snapUnits: feed.snapUnitsRef?.current || null,
+    fieldUnits: activePingField?.units || null,
+    snapUnits: isOwnInteractive ? (ownSnapUnits || null) : (feed.snapUnitsRef?.current || null),
   };
 
   return html`<div class=${cx('split-pane', `split-pane--${paneIndex}`, isOwnInteractive && 'is-own', hasOwnShop && 'has-own-shop', !!topRightSlot && 'has-own-topright', resolved.kind === 'eliminated' && 'is-eliminated', isDragSource && 'is-drag-source', isDragOver && 'is-drag-over')}

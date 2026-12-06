@@ -68,6 +68,17 @@ describe('boardPing pure helpers', () => {
     assert.equal(pingVisibleInView({ fieldId: 'f1', area: 'battle' }, { combat: true, fieldId: 'f1' }), true);
     assert.equal(pingVisibleInView({ fieldId: 'f2', area: 'battle' }, { combat: true, fieldId: 'f1' }), false);
 
+    // Cross-scene isolation in prep & split-screen:
+    // Prep enemy ping on player A (`fieldId: 'n:pA'`, no ownerId) renders on A (scouted or own prep), never on B or own prep of p1.
+    assert.equal(pingVisibleInView({ kind: 'enemy', ownerId: '', fieldId: 'n:pA', area: 'pen' }, { combat: false, fieldId: 'n:pA', viewedPlayerId: 'pA' }), true);
+    assert.equal(pingVisibleInView({ kind: 'enemy', ownerId: '', fieldId: 'n:pA', area: 'pen' }, { combat: false, fieldId: null, viewedPlayerId: 'pA' }), true);
+    assert.equal(pingVisibleInView({ kind: 'enemy', ownerId: '', fieldId: 'n:pA', area: 'pen' }, { combat: false, fieldId: 'n:pB', viewedPlayerId: 'pB' }), false);
+    assert.equal(pingVisibleInView({ kind: 'enemy', ownerId: '', fieldId: 'n:pA', area: 'pen' }, { combat: false, fieldId: null, viewedPlayerId: 'p1' }), false);
+    // Prep ping with different explicit fieldIds never cross-renders even if ownerId is missing.
+    assert.equal(pingVisibleInView({ kind: 'tile', ownerId: '', fieldId: 'n:pA', area: 'board' }, { combat: false, fieldId: 'n:pB', viewedPlayerId: 'pB' }), false);
+    // Combat enemy ping without fieldId/ownerId does not leak onto another explicit combat field.
+    assert.equal(pingVisibleInView({ kind: 'enemy', ownerId: '', area: 'battle' }, { combat: true, fieldId: 'fB', fieldPlayers: ['pB'] }), false);
+
     const view = {
       pieceScreenRect: (uid) => (uid === 42 ? { left: 100, top: 200, width: 40, height: 60 } : null),
       tileScreen: (r, c) => ({ x: c * 50, y: r * 50 }),
@@ -93,7 +104,7 @@ describe('boardPing pure helpers', () => {
 });
 
 describe('Lobby.sendPing server broadcast', () => {
-  it('broadcasts m.ping and colored m.chat with self/teammate wording and rate limiting', () => {
+  it('broadcasts m.ping without sending m.chat and enforces rate limiting', () => {
     let clock = 10_000;
     const lobby = new Lobby({ now: () => clock });
     const sentA = [];
@@ -113,36 +124,35 @@ describe('Lobby.sendPing server broadcast', () => {
     };
     lobby.memberSessions = () => [sessA, sessB];
 
-    // Ping teammate's operator
+    // Ping teammate's operator -> broadcasts m.ping only, no m.chat
     const r1 = lobby.sendPing(room, sessA, { t: 'g.ping', kind: 'board_op', ownerId: 'p2', targetName: '银灰', area: 'board', row: 2, col: 3, uid: 11 });
     assert.equal(r1.ok, true);
-    assert.equal(sentB.length, 2);
+    assert.equal(sentB.length, 1);
     assert.equal(sentB[0].t, 'm.ping');
     assert.equal(sentB[0].ping.isSelfTarget, false);
     assert.equal(sentB[0].ping.ownerName, '博士乙');
-    assert.equal(sentB[1].t, 'm.chat');
-    assert.equal(sentB[1].message.text, '博士甲标记了博士乙的银灰');
-    assert.equal(sentB[1].message.ping.isSelfTarget, false);
+    assert.equal(room.matchCtx.chat.messages.length, 0);
 
     // Rate limited within 600ms
     const rRate = lobby.sendPing(room, sessA, { t: 'g.ping', kind: 'tile', ownerId: 'p1', targetName: '(1,1)地块', area: 'board', row: 0, col: 0 });
     assert.equal(rRate.error, ERR.RATE);
 
-    // Ping own bench item after cooldown -> owner displays 自己
+    // Ping own bench item after cooldown -> m.ping with isSelfTarget = true, still no m.chat
     clock += 700;
     const r2 = lobby.sendPing(room, sessA, { t: 'g.ping', kind: 'bench_item', ownerId: 'p1', targetName: '支援无人机', area: 'hand', uid: 22 });
     assert.equal(r2.ok, true);
-    const lastChat = sentA[sentA.length - 1];
-    assert.equal(lastChat.t, 'm.chat');
-    assert.equal(lastChat.message.text, '博士甲标记了自己的支援无人机');
-    assert.equal(lastChat.message.ping.isSelfTarget, true);
+    const lastPingA = sentA[sentA.length - 1];
+    assert.equal(lastPingA.t, 'm.ping');
+    assert.equal(lastPingA.ping.isSelfTarget, true);
+    assert.equal(room.matchCtx.chat.messages.length, 0);
 
-    // Ping enemy -> direct wording without owner
+    // Ping enemy -> m.ping only, no m.chat
     clock += 700;
     const r3 = lobby.sendPing(room, sessA, { t: 'g.ping', kind: 'enemy', ownerId: '', targetName: '源石虫', area: 'battle', row: 2, col: 6 });
     assert.equal(r3.ok, true);
-    const enemyChat = sentB[sentB.length - 1];
-    assert.equal(enemyChat.t, 'm.chat');
-    assert.equal(enemyChat.message.text, '博士甲标记了源石虫');
+    const lastPingB = sentB[sentB.length - 1];
+    assert.equal(lastPingB.t, 'm.ping');
+    assert.equal(lastPingB.ping.kind, 'enemy');
+    assert.equal(room.matchCtx.chat.messages.length, 0);
   });
 });

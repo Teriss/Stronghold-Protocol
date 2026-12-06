@@ -741,6 +741,8 @@ function MatchScreen({ communication = null } = {}) {
       ? (splitOwnField?.fieldId === ownTargetFieldId ? splitOwnField : (field?.fieldId === ownTargetFieldId ? field : null))
       : null)
     : field;
+  live.current.ownActiveField = activeField;
+  live.current.ownTargetFieldId = ownTargetFieldId;
 
   const pings = useStore((s) => s.pings);
   const soloPingChat = useStore((s) => s.soloPingChat);
@@ -777,24 +779,26 @@ function MatchScreen({ communication = null } = {}) {
   const tryPingPiece = useCallback((e, { field: sf = null, fieldId: sfid = null, targetId = null, snap = null, ownPlaceCtx = null } = {}) => {
     if (!e || !(altDownRef.current || pingModeRef.current)) return false;
     const L = live.current;
-    const activeField = sf || L.field || null;
+    const isScopedTarget = !!(sf || sfid || targetId);
+    const activeField = isScopedTarget ? (sf || null) : (L.field || null);
     const activeFieldId = sfid || activeField?.fieldId || null;
     const fallbackOwner = targetId || (L.watchingOther ? (L.watchWho || activeField?.players?.[0] || '') : (L.myId || ''));
     const penKey = previewEnemyKey(e);
     if (penKey) {
       const enName = gd.enemy(penKey)?.name || penKey;
+      const penFieldId = activeFieldId || (fallbackOwner ? `n:${fallbackOwner}` : null);
       actions.ping({
         kind: 'enemy', ownerId: '', targetName: enName, area: 'pen',
         ...(Number.isInteger(e.row) ? { row: e.row } : {}),
         ...(Number.isInteger(e.col) ? { col: e.col } : {}),
         ...(Number.isInteger(e.uid) ? { uid: e.uid } : {}),
-        ...(activeFieldId ? { fieldId: activeFieldId } : {}),
+        ...(penFieldId ? { fieldId: penFieldId } : {}),
       });
       if (pingModeRef.current) setPingMode(false);
       return true;
     }
     if (e.unitId != null || e.unit) {
-      const snapMap = snap instanceof Map ? snap : getSnapUnitsMap();
+      const snapMap = snap instanceof Map ? snap : (isScopedTarget ? new Map() : getSnapUnitsMap());
       const snapRaw = e.unitId != null ? snapMap.get(e.unitId) : null;
       const snapCoord = Array.isArray(snapRaw) && Number.isFinite(snapRaw[1]) && Number.isFinite(snapRaw[2])
         ? { x: snapRaw[1], y: snapRaw[2], row: Math.floor(snapRaw[2]), col: Math.floor(snapRaw[1]) }
@@ -870,7 +874,8 @@ function MatchScreen({ communication = null } = {}) {
   const tryPingTile = useCallback((row, col, { field: sf = null, fieldId: sfid = null, targetId = null, extraName = null } = {}) => {
     if (!(altDownRef.current || pingModeRef.current)) return false;
     const L = live.current;
-    const activeField = sf || L.field || null;
+    const isScopedTarget = !!(sf || sfid || targetId);
+    const activeField = isScopedTarget ? (sf || null) : (L.field || null);
     const activeFieldId = sfid || activeField?.fieldId || null;
     const fallbackOwner = targetId || (L.watchingOther ? (L.watchWho || activeField?.players?.[0] || '') : (L.myId || ''));
     const ownerId = resolvePingOwner({ field: activeField, col, fallbackOwnerId: fallbackOwner });
@@ -2083,7 +2088,10 @@ function MatchScreen({ communication = null } = {}) {
       view.on('pieceClick', (e) => {
         if (!e) return;
         const L = live.current;
-        if (tryPingPiece(e, { ownPlaceCtx: L.placeCtx })) return;
+        const ownPingCtx = L.splitMode
+          ? { field: L.ownActiveField, fieldId: L.ownTargetFieldId, targetId: L.myId, snap: getSnapUnitsMap(), ownPlaceCtx: L.placeCtx }
+          : { ownPlaceCtx: L.placeCtx };
+        if (tryPingPiece(e, ownPingCtx)) return;
         audio.sfx('click', { volume: 0.4 });
         const paneId = L.splitMode ? (L.ownPaneId || L.pane0Id || null) : null;
         // an enemy of the preview pen (research 09 §2.2 "Intel": tap it for its detail card)
@@ -2112,7 +2120,10 @@ function MatchScreen({ communication = null } = {}) {
           ? deviceTipAt(L.terrainStage, row, col, { units: [...deviceUnitsRef.current.values()], snap: getSnapUnitsMap() })
           : deviceInfo(L.terrainStage, row, col);
         const info = !device ? terrainInfo(L.terrainStage, row, col) : null;
-        if (tryPingTile(row, col, { extraName: device?.name || info?.name || null })) return;
+        const ownTilePingCtx = L.splitMode
+          ? { field: L.ownActiveField, fieldId: L.ownTargetFieldId, targetId: L.myId, extraName: device?.name || info?.name || null }
+          : { extraName: device?.name || info?.name || null };
+        if (tryPingTile(row, col, ownTilePingCtx)) return;
         if (device) {
           audio.sfx('click', { volume: 0.4 });
           setSel(null);
@@ -2837,6 +2848,24 @@ function MatchScreen({ communication = null } = {}) {
           style=${pane0SlotStyle}
           data-testid=${splitMode ? 'split-pane-0' : undefined} data-pane-id=${splitMode ? (pane0?.id || '') : undefined} data-target-id=${splitMode ? (pane0?.targetId || '') : undefined}>
         <div class="gm__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
+        <${BoardPingOverlay} pings=${pings} view=${primaryView} scoped=${splitMode} containerRef=${hostRef} viewCtx=${{
+          combat,
+          viewedPlayerId: splitMode && pane0
+            ? (pane0IsOwnInteractive ? myId : (pane0.targetId || null))
+            : (watchingOther ? (watchWho || field?.players?.[0] || null) : myId),
+          fieldId: splitMode && pane0
+            ? (pane0IsOwnInteractive ? (ownTargetFieldId || activeField?.fieldId || null) : (pane0Resolved?.fieldId || pane0Feed.fieldMeta?.fieldId || null))
+            : (field?.fieldId || null),
+          fieldPlayers: splitMode && pane0
+            ? (pane0IsOwnInteractive
+              ? (Array.isArray(activeField?.players) && activeField.players.length ? activeField.players : (myId ? [myId] : []))
+              : (pane0Feed.fieldMeta?.players || pane0.partnerIds || (pane0.targetId ? [pane0.targetId] : [])))
+            : (Array.isArray(field?.players) ? field.players : []),
+          fieldUnits: splitMode && pane0
+            ? (pane0IsOwnInteractive ? (activeField?.units || null) : (pane0Feed.fieldMeta?.units || null))
+            : (field?.units || null),
+          snapUnits: splitMode && pane0 && !pane0IsOwnInteractive ? (pane0Feed.snapUnitsRef?.current || null) : getSnapUnitsMap(),
+        }} />
         ${primaryViewKind === 'loading' ? html`<div class=${splitMode ? 'split-pane__loading' : 'gm__loading'}><${Spinner} label="LOADING FIELD" /></div>` : null}
         ${splitMode ? html`<${SplitWindowHeader} pane=${pane0} paneIndex=${0} panes=${activePanes} pub=${pub} priv=${priv} myId=${myId}
           liveLayers=${liveLayers} tempLayers=${pane0Resolved?.fieldId === battleState?.fieldId ? battleState?.bondTempLayers : null}
@@ -2877,6 +2906,8 @@ function MatchScreen({ communication = null } = {}) {
           ownPrepLayers=${pane.id === ownPane?.id && showPrep ? ownPrepLayers : null}
           ownPrepLayer=${effectiveOwnPrepLayer}
           onOwnPrepLayer=${onOwnPrepLayer}
+          ownField=${pane.id === ownPane?.id ? activeField : null}
+          ownSnapUnits=${pane.id === ownPane?.id ? getSnapUnitsMap() : null}
           slotStyle=${slotStyle}
           isDragSource=${splitPaneDrag?.sourceId === pane.id}
           isDragOver=${splitPaneDrag?.targetId === pane.id}
@@ -2978,16 +3009,6 @@ function MatchScreen({ communication = null } = {}) {
       ${(communication && chat?.id)
         ? html`<${ChatDanmaku} chatId=${chat.id} messages=${chat.messages} players=${players} myId=${myId} />`
         : (soloPingChat?.id ? html`<${ChatDanmaku} chatId=${soloPingChat.id} messages=${soloPingChat.messages} players=${players} myId=${myId} />` : null)}
-      <${BoardPingOverlay} pings=${pings} view=${view} viewCtx=${{
-        combat,
-        viewedPlayerId: splitMode && pane0 && !pane0IsOwnInteractive ? pane0.targetId : (watchingOther ? (watchWho || field?.players?.[0] || null) : myId),
-        fieldId: splitMode && pane0 && !pane0IsOwnInteractive ? (pane0Resolved?.fieldId || pane0Feed.fieldMeta?.fieldId || null) : (field?.fieldId || null),
-        fieldPlayers: splitMode && pane0 && !pane0IsOwnInteractive
-          ? (pane0Feed.fieldMeta?.players || pane0.partnerIds || (pane0.targetId ? [pane0.targetId] : []))
-          : (Array.isArray(field?.players) ? field.players : []),
-        fieldUnits: splitMode && pane0 && !pane0IsOwnInteractive ? (pane0Feed.fieldMeta?.units || null) : (field?.units || null),
-        snapUnits: splitMode && pane0 && !pane0IsOwnInteractive ? (pane0Feed.snapUnitsRef?.current || null) : getSnapUnitsMap(),
-      }} />
       ${pingMode ? html`<div class="gm__ping-banner" role="status" data-testid="ping-mode-banner">
         <span>${t('战术标记模式：点击任意备战区干员/装备、已部署干员、地板或敌人进行标记（Esc 取消）')}</span>
       </div>` : null}

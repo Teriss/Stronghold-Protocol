@@ -100,20 +100,28 @@ export function resolvePingOwner({ field = null, unit = null, unitId = null, col
 export function pingVisibleInView(ping, ctx) {
   if (!ping || !ctx) return false;
   if (ping.fieldId && ctx.fieldId) {
-    if (ping.fieldId === ctx.fieldId) return true;
-    // Different explicit battle fields never cross-render.
-    if (ctx.combat) return false;
+    return ping.fieldId === ctx.fieldId;
+  }
+  if (ping.fieldId && !ctx.fieldId) {
+    // Explicit fieldId (e.g. scouted prep `n:p_A` or combat field) vs a view without fieldId (e.g. own prep).
+    if (!ctx.combat && ctx.viewedPlayerId) {
+      if (ping.fieldId === `n:${ctx.viewedPlayerId}`) return true;
+      if (ping.ownerId) return ping.ownerId === ctx.viewedPlayerId;
+    }
+    return false;
   }
   if (ctx.combat) {
     if (ping.ownerId && Array.isArray(ctx.fieldPlayers) && ctx.fieldPlayers.length) {
       return ctx.fieldPlayers.includes(ping.ownerId);
     }
+    if (ctx.fieldId) return false;
     return ping.area === 'battle' || ping.area === 'board';
   }
-  // Prep phase: match the viewed player's board/bench.
+  // Prep phase without ping.fieldId: match the viewed player's board/bench.
   if (ping.area === 'battle') return false;
   if (ping.ownerId && ctx.viewedPlayerId) return ping.ownerId === ctx.viewedPlayerId;
-  return true;
+  if (ctx.viewedPlayerId && ping.actorId) return ping.actorId === ctx.viewedPlayerId;
+  return !ctx.viewedPlayerId;
 }
 
 function unitTileCoord(u) {

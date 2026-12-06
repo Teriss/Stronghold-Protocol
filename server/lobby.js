@@ -2787,7 +2787,7 @@ export class Lobby {
     return OK;
   }
 
-  /** Tactical board ping: broadcasts `m.ping` visual marker and a structured colored `m.chat` danmaku line. */
+  /** Tactical board ping: broadcasts `m.ping` visual marker only (no chat message). */
   sendPing(room, session, msg) {
     const ctx = room.matchCtx;
     if (!ctx || !ctx.live || ctx.ended) return fail(ERR.WRONG_PHASE);
@@ -2832,37 +2832,6 @@ export class Lobby {
     const pingEncoded = encode(pingFrame);
     for (const peer of this.memberSessions(room)) {
       sendSession(peer, pingFrame, pingEncoded);
-    }
-
-    // Also broadcast as a structured chat danmaku message when room chat exists (co-op matches).
-    const chat = ctx.chat;
-    if (chat) {
-      const ownerLabel = isSelfTarget ? '自己' : (ownerName || '战场');
-      const text = msg.kind === 'enemy'
-        ? `${sender.name}标记了${targetName}`
-        : `${sender.name}标记了${ownerLabel}的${targetName}`;
-      const message = {
-        seq: ++chat.seq,
-        playerId: sender.playerId,
-        name: sender.name,
-        at: now,
-        text,
-        ping: {
-          actorName: sender.name,
-          ownerName,
-          isSelfTarget,
-          targetName,
-          kind: msg.kind,
-        },
-        ...(spectator ? { spectator: true } : {}),
-      };
-      chat.messages.push(message);
-      if (chat.messages.length > CHAT_HISTORY_LIMIT) chat.messages.shift();
-      const chatFrame = { t: 'm.chat', matchId: chat.id, message };
-      const chatEncoded = encode(chatFrame);
-      for (const peer of this.memberSessions(room)) {
-        sendSession(peer, chatFrame, chatEncoded);
-      }
     }
     return OK;
   }
