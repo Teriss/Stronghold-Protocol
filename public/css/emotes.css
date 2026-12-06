@@ -380,6 +380,12 @@
   pointer-events: none;
   overflow: hidden;
 }
+.bping-layer--scoped {
+  position: absolute;
+}
+.bping-layer--scoped .bping {
+  position: absolute;
+}
 
 .bping {
   --bp-color: #5ef2be;

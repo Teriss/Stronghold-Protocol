@@ -16,6 +16,8 @@ import {
 import { keepEarly } from '../screens/game/early.js';
 import { PHASE } from '../../../shared/constants.js';
 import { t } from '../../../shared/i18n.js';
+import { useStore } from '../store.js';
+import { BoardPingOverlay } from './boardPing.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -291,12 +293,12 @@ export function useSplitPaneFeed({
       view.on('pieceClick', (e) => {
         const L = liveRef.current;
         if (!e || !L.enabled) return;
-        L.onInspectPiece?.(e, { field: L.fieldMeta, fieldId: L.targetFieldId, targetId: L.targetId, paneId: L.paneId });
+        L.onInspectPiece?.(e, { field: L.fieldMeta, fieldId: L.targetFieldId, targetId: L.targetId, paneId: L.paneId, snap: snapUnitsRef.current });
       }),
       view.on('tileClick', (t) => {
         const L = liveRef.current;
         if (!t || !Number.isInteger(t.row) || !Number.isInteger(t.col) || !L.enabled) return;
-        L.onInspectTile?.(t, { stage: L.baseStage, field: L.fieldMeta, devices: deviceUnitsRef.current, snap: snapUnitsRef.current, paneId: L.paneId });
+        L.onInspectTile?.(t, { stage: L.baseStage, field: L.fieldMeta, fieldId: L.targetFieldId, targetId: L.targetId, devices: deviceUnitsRef.current, snap: snapUnitsRef.current, paneId: L.paneId });
       }),
     ];
     return () => { for (const off of offs) { try { off?.(); } catch { /* ignore */ } } };
@@ -547,10 +549,23 @@ export function SplitFieldPane({
   const owner = sortedPlayers(pub).find((p) => p.playerId === pane.targetId) || null;
   const paneEffects = pane.targetId === myId ? priv?.effects : (feed.fieldMeta?.effects ?? owner?.effects ?? null);
   const paneTemp = tempLayers && tempLayersFieldId && resolved.fieldId === tempLayersFieldId ? tempLayers : null;
+  const pings = useStore((s) => s.pings);
+  const combatNow = isCombatPhase(pub?.phase);
+  const pingViewCtx = {
+    combat: combatNow,
+    viewedPlayerId: pane.targetId || null,
+    fieldId: resolved.fieldId || feed.fieldMeta?.fieldId || null,
+    fieldPlayers: Array.isArray(feed.fieldMeta?.players) && feed.fieldMeta.players.length
+      ? feed.fieldMeta.players
+      : (Array.isArray(pane.partnerIds) && pane.partnerIds.length ? pane.partnerIds : (pane.targetId ? [pane.targetId] : [])),
+    fieldUnits: feed.fieldMeta?.units || null,
+    snapUnits: feed.snapUnitsRef?.current || null,
+  };
 
   return html`<div class=${cx('split-pane', `split-pane--${paneIndex}`, isOwnInteractive && 'is-own', hasOwnShop && 'has-own-shop', !!topRightSlot && 'has-own-topright', resolved.kind === 'eliminated' && 'is-eliminated')}
       data-testid=${`split-pane-${paneIndex}`} data-pane-id=${pane.id} data-target-id=${pane.targetId || ''}>
     <div class="split-pane__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
+    <${BoardPingOverlay} pings=${pings} view=${view} viewCtx=${pingViewCtx} scoped=${true} containerRef=${hostRef} />
     ${viewKind === 'loading' ? html`<div class="split-pane__loading"><${Spinner} label="LOADING FIELD" /></div>` : null}
     <${SplitWindowHeader} pane=${pane} paneIndex=${paneIndex} panes=${panes} pub=${pub} priv=${priv} myId=${myId}
       liveLayers=${liveLayers} tempLayers=${paneTemp}

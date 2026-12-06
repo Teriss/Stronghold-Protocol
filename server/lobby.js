@@ -2837,7 +2837,9 @@ export class Lobby {
     const chat = ctx.chat;
     if (chat) {
       const ownerLabel = isSelfTarget ? '自己' : (ownerName || '战场');
-      const text = `${sender.name}标记了${ownerLabel}的${targetName}`;
+      const text = msg.kind === 'enemy'
+        ? `${sender.name}标记了${targetName}`
+        : `${sender.name}标记了${ownerLabel}的${targetName}`;
       const message = {
         seq: ++chat.seq,
         playerId: sender.playerId,

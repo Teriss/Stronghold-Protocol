@@ -391,7 +391,9 @@ function wireNet() {
       // In solo matches (no room chat channel), synthesize a local danmaku line so solo pings also display the 3-color danmaku.
       if (!s.chat && s.room?.mode === 'solo') {
         const ownerLabel = p.isSelfTarget ? '自己' : (p.ownerName || '战场');
-        const text = `${p.actorName || ''}标记了${ownerLabel}的${p.targetName || ''}`;
+        const text = p.kind === 'enemy'
+          ? `${p.actorName || ''}标记了${p.targetName || ''}`
+          : `${p.actorName || ''}标记了${ownerLabel}的${p.targetName || ''}`;
         const localMsg = {
           seq: ++seq,
           playerId: p.actorId,

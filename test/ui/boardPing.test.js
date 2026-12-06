@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { validateC2S, S2C } from '../../shared/protocol.js';
 import {
-  formatTileTargetName, formatPingPlainText, pingVisibleInView, pingScreenPos,
+  formatTileTargetName, formatPingPlainText, resolvePingOwner, pingVisibleInView, pingScreenPos,
 } from '../../public/js/ui/boardPing.js';
 import { scheduleDanmaku, DANMAKU_LANES } from '../../public/js/ui/chatDanmaku.js';
 import { Lobby } from '../../server/lobby.js';
@@ -40,9 +40,29 @@ describe('boardPing pure helpers', () => {
       formatPingPlainText({ actorName: '博士A', ownerName: null, isSelfTarget: true, targetName: '源石锭' }),
       '博士A标记了自己的源石锭',
     );
+    assert.equal(
+      formatPingPlainText({ actorName: '博士A', ownerName: '博士B', isSelfTarget: false, kind: 'enemy', targetName: '整合运动士兵' }),
+      '博士A标记了整合运动士兵',
+    );
   });
 
-  it('checks view visibility and projects screen position by unitId, uid, or tile', () => {
+  it('resolves true owner on shared unite/boss fields instead of falling back to self', () => {
+    const uniteField = {
+      kind: 'unite',
+      players: ['p1', 'p2'],
+      sides: { p1: 'L', p2: 'R' },
+      units: [{ id: 99, ownerId: 'p2', row: 2, col: 10 }],
+    };
+    // Unit lookup via field.units finds teammate p2 even when fallback is p1
+    assert.equal(resolvePingOwner({ field: uniteField, unitId: 99, col: 10, fallbackOwnerId: 'p1' }), 'p2');
+    // Right half tile belongs to p2, left half tile belongs to p1
+    assert.equal(resolvePingOwner({ field: uniteField, col: 11, fallbackOwnerId: 'p1' }), 'p2');
+    assert.equal(resolvePingOwner({ field: uniteField, col: 3, fallbackOwnerId: 'p2' }), 'p1');
+    // Shared field without sides returns '' (neutral field), never blindly self
+    assert.equal(resolvePingOwner({ field: { kind: 'unite', players: ['p1', 'p2'] }, col: 5, fallbackOwnerId: 'p1' }), '');
+  });
+
+  it('checks view visibility and projects screen position by unitId, uid, fieldUnits, or tile (with scoped offset)', () => {
     assert.equal(pingVisibleInView({ ownerId: 'p2', area: 'board' }, { combat: false, viewedPlayerId: 'p2' }), true);
     assert.equal(pingVisibleInView({ ownerId: 'p2', area: 'board' }, { combat: false, viewedPlayerId: 'p1' }), false);
     assert.equal(pingVisibleInView({ fieldId: 'f1', area: 'battle' }, { combat: true, fieldId: 'f1' }), true);
@@ -52,9 +72,11 @@ describe('boardPing pure helpers', () => {
       pieceScreenRect: (uid) => (uid === 42 ? { left: 100, top: 200, width: 40, height: 60 } : null),
       tileScreen: (r, c) => ({ x: c * 50, y: r * 50 }),
     };
-    const snapUnits = new Map([[7, { row: 2, col: 4 }]]);
+    const snapUnits = new Map([[7, [7, 4.5, 2.5, 1000, 1000]]]);
+    const fieldUnits = [{ id: 88, uid: 99, x: 5.5, y: 3.5 }];
     assert.deepEqual(pingScreenPos({ unitId: 7 }, view, { snapUnits }), { x: 200, y: 100 });
     assert.deepEqual(pingScreenPos({ uid: 42 }, view), { x: 120, y: 230 });
+    assert.deepEqual(pingScreenPos({ uid: 99 }, view, { fieldUnits, containerRect: { left: 50, top: 20 } }), { x: 200, y: 130 });
     assert.deepEqual(pingScreenPos({ row: 1, col: 3 }, view), { x: 150, y: 50 });
   });
 
@@ -114,5 +136,13 @@ describe('Lobby.sendPing server broadcast', () => {
     assert.equal(lastChat.t, 'm.chat');
     assert.equal(lastChat.message.text, '博士甲标记了自己的支援无人机');
     assert.equal(lastChat.message.ping.isSelfTarget, true);
+
+    // Ping enemy -> direct wording without owner
+    clock += 700;
+    const r3 = lobby.sendPing(room, sessA, { t: 'g.ping', kind: 'enemy', ownerId: '', targetName: '源石虫', area: 'battle', row: 2, col: 6 });
+    assert.equal(r3.ok, true);
+    const enemyChat = sentB[sentB.length - 1];
+    assert.equal(enemyChat.t, 'm.chat');
+    assert.equal(enemyChat.message.text, '博士甲标记了源石虫');
   });
 });

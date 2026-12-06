@@ -1,6 +1,6 @@
 // Tactical board ping overlay & pure helpers:
 // Supports pinging bench operators, bench items/equipment, deployed board operators, tiles, and enemies
-// for any player (including self). Renders animated radar-pulse markers over the FieldView.
+// for any player (including self) in both single-screen and split-screen modes.
 
 import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
@@ -21,27 +21,38 @@ export function formatTileTargetName(row, col, extraName = null) {
 
 /**
  * Format a plain-text fallback for a tactical ping message.
- * @param {{ actorName: string, ownerName?: string|null, isSelfTarget?: boolean, targetName: string }} ping
+ * Enemy pings omit the owner ("玩家标记了敌人名"); other pings use "玩家1标记了玩家2的(目标)".
+ * @param {{ actorName: string, ownerName?: string|null, isSelfTarget?: boolean, targetName: string, kind?: string }} ping
  */
 export function formatPingPlainText(ping) {
   const actor = ping?.actorName || t('博士');
-  const owner = ping?.isSelfTarget ? t('自己') : (ping?.ownerName || t('战场'));
   const target = ping?.targetName || t('目标');
+  if (ping?.kind === 'enemy') {
+    return t('{actor}标记了{target}', { actor, target });
+  }
+  const owner = ping?.isSelfTarget ? t('自己') : (ping?.ownerName || t('战场'));
   return t('{actor}标记了{owner}的{target}', { actor, owner, target });
 }
 
 /**
- * Render the 3-color structured ping sentence: (玩家1)标记了(玩家2)的(目标).
- * When actor pings their own target, 玩家2 displays 自己.
- * Each of the 3 variables has a distinct CSS color class.
+ * Render the 3-color structured ping sentence:
+ * - For enemies: (玩家1)标记了(敌人名)
+ * - For others:  (玩家1)标记了(玩家2/自己)的(目标)
  */
 export function PingMessageText({ ping, fallbackText = '' }) {
   if (!ping || typeof ping !== 'object') {
     return html`${fallbackText}`;
   }
   const actor = ping.actorName || t('博士');
-  const owner = ping.isSelfTarget ? t('自己') : (ping.ownerName || t('战场'));
   const target = ping.targetName || t('目标');
+  if (ping.kind === 'enemy') {
+    return html`<span class="ping-msg" data-ping-kind="enemy">
+      <b class="ping-msg__actor">${actor}</b>
+      <span class="ping-msg__verb">${t('标记了')}</span>
+      <b class="ping-msg__target">${target}</b>
+    </span>`;
+  }
+  const owner = ping.isSelfTarget ? t('自己') : (ping.ownerName || t('战场'));
   return html`<span class="ping-msg" data-ping-kind=${ping.kind || 'tile'}>
     <b class="ping-msg__actor">${actor}</b>
     <span class="ping-msg__verb">${t('标记了')}</span>
@@ -52,14 +63,48 @@ export function PingMessageText({ ping, fallbackText = '' }) {
 }
 
 /**
- * Decide whether a received `m.ping` should render on the currently viewed board/field.
+ * Resolve the true owner playerId of a clicked unit or tile, especially on shared fields (联防 / 最终攻势 / 隐秘核心).
+ * Never blindly defaults to self on a multi-player shared field when the target belongs to a teammate or neutral space.
+ * @param {{ field?: any, unit?: any, unitId?: number|null, col?: number|null, fallbackOwnerId?: string|null }} opts
+ * @returns {string}
+ */
+export function resolvePingOwner({ field = null, unit = null, unitId = null, col = null, fallbackOwnerId = null } = {}) {
+  // 1. Direct ownerId on unit.
+  if (typeof unit?.ownerId === 'string' && unit.ownerId) return unit.ownerId;
+  // 2. Look up unitId inside field.units (which always carries ownerId even when b.snap omits it).
+  if (unitId != null && Array.isArray(field?.units)) {
+    const found = field.units.find((u) => u && (u.id === unitId || u.unitId === unitId));
+    if (typeof found?.ownerId === 'string' && found.ownerId) return found.ownerId;
+  }
+  // 3. Shared battlefield (unite / boss / hidden): determine owner by half-side (L: col < 8, R: col >= 8).
+  const isShared = field && (field.kind === 'unite' || field.kind === 'boss' || field.kind === 'hidden' || (Array.isArray(field.players) && field.players.length > 1));
+  if (isShared) {
+    if (field.sides && typeof field.sides === 'object' && Number.isFinite(col)) {
+      const wantSide = col >= 8 ? 'R' : 'L';
+      const entries = Object.entries(field.sides).filter(([, s]) => s === wantSide);
+      if (entries.length === 1) return entries[0][0];
+    }
+    // In a multi-player shared field without a unique owner for this tile/unit, attribute to the field (''), not self.
+    if (Array.isArray(field.players) && field.players.length > 1) return '';
+    if (Array.isArray(field.players) && field.players.length === 1) return field.players[0] || '';
+    return '';
+  }
+  return fallbackOwnerId || '';
+}
+
+/**
+ * Decide whether a received `m.ping` should render on the currently viewed board/field (single or split pane).
  * @param {any} ping
  * @param {{ combat: boolean, viewedPlayerId?: string|null, fieldId?: string|null, fieldPlayers?: string[] }} ctx
  */
 export function pingVisibleInView(ping, ctx) {
   if (!ping || !ctx) return false;
+  if (ping.fieldId && ctx.fieldId) {
+    if (ping.fieldId === ctx.fieldId) return true;
+    // Different explicit battle fields never cross-render.
+    if (ctx.combat) return false;
+  }
   if (ctx.combat) {
-    if (ping.fieldId && ctx.fieldId) return ping.fieldId === ctx.fieldId;
     if (ping.ownerId && Array.isArray(ctx.fieldPlayers) && ctx.fieldPlayers.length) {
       return ctx.fieldPlayers.includes(ping.ownerId);
     }
@@ -71,45 +116,73 @@ export function pingVisibleInView(ping, ctx) {
   return true;
 }
 
+function unitTileCoord(u) {
+  if (!u) return null;
+  // b.snap compact tuple: [id, x, y, hp, maxHp, ...] where x = col + 0.5, y = row + 0.5
+  if (Array.isArray(u) && Number.isFinite(u[1]) && Number.isFinite(u[2])) {
+    return { row: u[2] - 0.5, col: u[1] - 0.5 };
+  }
+  if (Number.isFinite(u.row) && Number.isFinite(u.col)) return { row: u.row, col: u.col };
+  if (Number.isFinite(u.x) && Number.isFinite(u.y)) return { row: u.y - 0.5, col: u.x - 0.5 };
+  return null;
+}
+
 /**
- * Project a ping target to viewport (client) coordinates using the mounted FieldView.
+ * Project a ping target to viewport (or pane-local when `containerRect` is provided) coordinates using the FieldView.
  * @param {any} ping
  * @param {any} view FieldView handle
- * @param {{ snapUnits?: Map<any, any>|null }} [ctx]
+ * @param {{ snapUnits?: Map<any, any>|null, fieldUnits?: any[]|null, containerRect?: { left: number, top: number }|null }} [ctx]
  * @returns {{ x: number, y: number } | null}
  */
 export function pingScreenPos(ping, view, ctx = {}) {
   if (!ping || !view) return null;
-  // 1. Live combat unit by unitId -> use its current position in snapshot.
-  if (ping.unitId != null && ctx.snapUnits instanceof Map) {
-    const u = ctx.snapUnits.get(ping.unitId);
-    if (u && Number.isFinite(u.row) && Number.isFinite(u.col) && typeof view.tileScreen === 'function') {
-      const pt = view.tileScreen(u.row, u.col);
-      if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) return pt;
+  let pt = null;
+  // 1. Live combat unit by unitId -> use its live position in snapshot (tracks moving enemies too).
+  if (ping.unitId != null && ctx.snapUnits instanceof Map && typeof view.tileScreen === 'function') {
+    const coord = unitTileCoord(ctx.snapUnits.get(ping.unitId));
+    if (coord) {
+      const p = view.tileScreen(coord.row, coord.col);
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) pt = p;
     }
   }
   // 2. Prep piece (bench operator / bench item / deployed piece) by uid.
-  if (Number.isInteger(ping.uid) && typeof view.pieceScreenRect === 'function') {
+  if (!pt && Number.isInteger(ping.uid) && typeof view.pieceScreenRect === 'function') {
     const rect = view.pieceScreenRect(ping.uid);
     if (rect && Number.isFinite(rect.left) && Number.isFinite(rect.top)) {
-      return {
+      pt = {
         x: rect.left + (Number.isFinite(rect.width) ? rect.width / 2 : 0),
         y: rect.top + (Number.isFinite(rect.height) ? rect.height / 2 : 0),
       };
     }
   }
-  // 3. Board/battle tile by (row, col).
-  if (Number.isInteger(ping.row) && Number.isInteger(ping.col) && typeof view.tileScreen === 'function') {
-    const pt = view.tileScreen(ping.row, ping.col);
-    if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) return pt;
+  // 3. Scouted / split-pane field unit fallback by uid or unitId in fieldUnits.
+  if (!pt && Array.isArray(ctx.fieldUnits) && typeof view.tileScreen === 'function') {
+    const fu = ctx.fieldUnits.find((u) => u && (
+      (ping.unitId != null && (u.id === ping.unitId || u.unitId === ping.unitId))
+      || (Number.isInteger(ping.uid) && u.uid === ping.uid)
+    ));
+    const coord = unitTileCoord(fu);
+    if (coord) {
+      const p = view.tileScreen(coord.row, coord.col);
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) pt = p;
+    }
   }
-  return null;
+  // 4. Board/battle tile by (row, col).
+  if (!pt && Number.isInteger(ping.row) && Number.isInteger(ping.col) && typeof view.tileScreen === 'function') {
+    const p = view.tileScreen(ping.row, ping.col);
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) pt = p;
+  }
+  if (!pt) return null;
+  if (ctx.containerRect) {
+    return { x: pt.x - ctx.containerRect.left, y: pt.y - ctx.containerRect.top };
+  }
+  return pt;
 }
 
 /**
- * Overlay rendering animated tactical ping markers on top of the battlefield.
+ * Overlay rendering animated tactical ping markers on top of a single or split-screen battlefield.
  */
-export function BoardPingOverlay({ pings = [], view = null, viewCtx = null }) {
+export function BoardPingOverlay({ pings = [], view = null, viewCtx = null, scoped = false, containerRef = null }) {
   const [now, setNow] = useState(() => Date.now());
   const active = (Array.isArray(pings) ? pings : []).filter((p) => (
     p && Number.isFinite(p.receivedAt) && (now - p.receivedAt) < PING_DURATION_MS && pingVisibleInView(p, viewCtx)
@@ -122,10 +195,11 @@ export function BoardPingOverlay({ pings = [], view = null, viewCtx = null }) {
   }, [active.length]);
 
   if (!active.length || !view) return null;
+  const containerRect = scoped && containerRef?.current ? containerRef.current.getBoundingClientRect() : null;
 
-  return html`<div class="bping-layer" aria-hidden="true" data-testid="board-ping-layer">
+  return html`<div class=${scoped ? 'bping-layer bping-layer--scoped' : 'bping-layer'} aria-hidden="true" data-testid="board-ping-layer">
     ${active.map((p) => {
-      const pt = pingScreenPos(p, view, viewCtx);
+      const pt = pingScreenPos(p, view, { ...viewCtx, containerRect });
       if (!pt) return null;
       const age = Math.max(0, now - p.receivedAt);
       const kindCls = p.kind === 'enemy' ? 'is-enemy' : (p.kind === 'bench_item' ? 'is-item' : 'is-ally');
