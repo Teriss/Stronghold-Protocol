@@ -128,9 +128,31 @@ export class WorkerSimHost {
     if (packet.meta) this._meta = packet.meta;
     if (packet.ops) this._ops = packet.ops;
     this.events.push(...packet.ev);
+    // Keep cached `_meta.units` up to date with spawned units so synchronous `fieldMeta()` reads
+    // (tab-return re-entry, switching back to an earlier battle) never miss units spawned after t = 0.
+    if (this._meta && Array.isArray(this._meta.units)) {
+      const mergeBatch = (list) => {
+        if (!Array.isArray(list)) return;
+        for (const ev of list) {
+          if (!Array.isArray(ev) || ev[0] !== 'spawn' || !ev[1] || ev[1].id == null) continue;
+          const info = ev[1];
+          const idx = this._meta.units.findIndex((u) => u && u.id === info.id);
+          if (idx >= 0) this._meta.units[idx] = info;
+          else this._meta.units.push(info);
+        }
+      };
+      for (const sl of Array.isArray(packet.slices) ? packet.slices : []) mergeBatch(sl?.ev);
+      mergeBatch(packet.ev);
+    }
     Object.assign(this.battle, packet.state);
     this.meter = packet.meter;
     return packet;
+  }
+  async refreshMeta() {
+    if (this.stopped) return this._meta || { units: [] };
+    const meta = await this.rpc('fieldMeta', []);
+    if (meta && typeof meta === 'object') this._meta = meta;
+    return this._meta || { units: [] };
   }
   async start(spec, opts = {}) {
     this.spec = spec;

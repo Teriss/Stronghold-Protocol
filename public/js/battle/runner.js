@@ -1052,7 +1052,9 @@ export function createBattleRunner(deps) {
       if (e.endReason) await endBattle(e);
       // silent catch-up to the field's clock before it is shown (a reconnect / observing a running field) — for the view
       // asked for; a superseded authority catches up in the background (advance)
+      let caughtUp = false;
       while (!battle.finished && (e.split ? isWantedSplit() : e.seq === startSeq) && targetTick(e, clock()) - battle.tickCount > ticksPerFrameCap(e.speed)) {
+        caughtUp = true;
         applySurrenders(e);
         const n = Math.min(PREPARE_SLICE, targetTick(e, clock()) - battle.tickCount);
         await stepEntry(e, n, false, catchupBudgetMs);
@@ -1063,6 +1065,10 @@ export function createBattleRunner(deps) {
         if (!wanted() || e.failed) return;
       }
       applySurrenders(e, true);
+      if (caughtUp && e.host?.remote && typeof e.host.refreshMeta === 'function') {
+        await e.host.refreshMeta();
+        if (!wanted() || e.failed) return;
+      }
       pending.delete(e.battleId);
       entries.set(e.battleId, e);
       evict();
