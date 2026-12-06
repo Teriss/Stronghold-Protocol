@@ -745,7 +745,7 @@ function History({ records, gd, onOpen, replayIds, replayMetas, onOpenImport, on
   };
   return html`<${Section} title=${t('作战记录')} micro=${`HISTORY · ${visibleRecords.length}`}>
     <div class="st-history-head">
-      <span class="t-dim">${t('在结算页点击「保存作战记录」后，对应作战记录会出现回放、分享与删除录像按钮；删除历史记录不会影响成就与累计统计。')}</span>
+      <span class="t-dim">${t('对局结束后默认自动保存录像，对应作战记录可直接回放、分享或删除；删除历史记录不会影响成就与累计统计。')}</span>
       <span class="st-replay-acts">
         ${visibleRecords.length ? html`<${Button} variant="ghost" size="sm" icon="trash" data-testid="history-clear-all" onClick=${() => setClearOpen(true)}>${t('清理历史')}<//>` : null}
         <${Button} variant="secondary" size="sm" icon="link" data-testid="history-import-replay" onClick=${onOpenImport}>${t('导入录像')}<//>

@@ -154,8 +154,14 @@ export class MatchPlatform {
     const ps = this.players.get(playerId);
     if (!ps || ps.isBot || ps.left) return fail(ERR.NOT_IN_ROOM);
     const prep = this.phase === PHASE.PREP && ruleOption(this.rules, 'prepLoadout') === 'prep';
-    if (this.disposed || this.ended || (this.phase !== PHASE.INFO_CHECK && !prep)) return fail(ERR.WRONG_PHASE, 'loadout locked for this match');
-    if (prep && ps.ready) return fail(ERR.WRONG_PHASE, 'loadout locked for this match');
+    if (this.disposed || this.ended || (this.phase !== PHASE.INFO_CHECK && !prep)) {
+      this.log?.warn?.(`[match ${this.roomCode}] setLoadout rejected for ${playerId}: phase=${this.phase}, prepRule=${ruleOption(this.rules, 'prepLoadout')}`);
+      return fail(ERR.WRONG_PHASE, 'loadout locked for this match');
+    }
+    if (prep && ps.ready) {
+      this.log?.warn?.(`[match ${this.roomCode}] setLoadout rejected for ${playerId}: already ready in PREP`);
+      return fail(ERR.WRONG_PHASE, 'loadout locked for this match');
+    }
     let res = OK;
     this.guard(() => {
       const before = prep ? ps.allChess().map((owner) => ({ owner, loadout: ps.loadoutFor(ps.gd.chess(owner.id)) })) : [];

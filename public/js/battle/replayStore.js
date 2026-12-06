@@ -1,4 +1,4 @@
-// Match battle replay capture (in-memory only until the user clicks "保存作战记录"),
+// Match battle replay capture (auto-saved by default when a match ends),
 // IndexedDB persistence, and replay sharing (JSON file + compressed share code).
 
 import { createStore } from '../store.js';
@@ -32,13 +32,16 @@ function deepClone(v) {
 /** Reactive summary of saved replays in IndexedDB: `{ ready, ids: string[], metas: object[] }`. */
 export const replayIndexStore = createStore({ ready: false, ids: [], metas: [] });
 
-// ---- in-memory capture buffer (NEVER auto-saved) ----------------------------------------------
+// ---- in-memory capture buffer (auto-saved on match end) ---------------------------------------
 
 let activeMatchKey = null;
 /** @type {Map<string, any>} battleId -> captured entry */
 const activeBattles = new Map();
-/** Frozen replay package ready to be saved on the settlement screen (null when unavailable). */
+/** Frozen replay package for the latest settlement (null when unavailable). */
 let pendingReplay = null;
+/** In-flight auto-save promise for the current finalized replay (if any). */
+let pendingSavePromise = null;
+let pendingSaveId = null;
 
 /** Reactive state for the current settlement screen's pending replay. */
 export const pendingReplayStore = createStore({ id: null, battleCount: 0, saved: false });
@@ -134,10 +137,10 @@ function kindOrder(kind) {
 }
 
 /**
- * Freeze the captured battles into a pending replay package when `m.result` arrives.
+ * Freeze the captured battles into a replay package when `m.result` arrives.
  * Prefers server-recorded `res.replayBattles` (full match, all rounds & all player fields, survives mid-match reloads),
  * falling back to client-captured `activeBattles` when absent.
- * Still in memory only — user must click "保存作战记录" to persist.
+ * Automatically persists to IndexedDB by default (pass `ctx.autoSave = false` to keep in memory only).
  */
 export function finalizeMatchReplay(res, ctx = {}) {
   const serverBattles = isObj(res) && Array.isArray(res.replayBattles) && res.replayBattles.length
@@ -190,7 +193,7 @@ export function finalizeMatchReplay(res, ctx = {}) {
 
   const v = versionOf(ctx.version) ?? versionOf(res.version) ?? null;
   const content = contentOf(ctx.content);
-  pendingReplay = {
+  const pkg = {
     kind: REPLAY_KIND,
     v: REPLAY_VERSION,
     id,
@@ -208,7 +211,23 @@ export function finalizeMatchReplay(res, ctx = {}) {
     players,
     battles,
   };
+  pendingReplay = pkg;
   syncPendingStore();
+  if (ctx.autoSave !== false) {
+    const p = saveReplayRecord(pkg)
+      .catch((err) => {
+        console.warn('[replay] auto-save failed:', err);
+        return null;
+      })
+      .finally(() => {
+        if (pendingSavePromise === p) {
+          pendingSavePromise = null;
+          pendingSaveId = null;
+        }
+      });
+    pendingSavePromise = p;
+    pendingSaveId = pkg.id;
+  }
   return pendingReplay;
 }
 
@@ -410,9 +429,20 @@ export async function saveReplayRecord(pkg) {
   return clean;
 }
 
-/** Save the current pending settlement replay when user clicks "保存作战记录". */
+/** Wait for any in-flight automatic replay save to settle. */
+export async function waitForReplayAutoSave() {
+  if (!pendingSavePromise) return null;
+  return await pendingSavePromise;
+}
+
+/** Save the current pending settlement replay (reuses in-flight auto-save if already saving). */
 export async function savePendingReplay() {
   if (!pendingReplay) return null;
+  if (pendingSavePromise && pendingSaveId === pendingReplay.id) {
+    const saved = await pendingSavePromise;
+    syncPendingStore();
+    if (saved) return saved;
+  }
   const saved = await saveReplayRecord(pendingReplay);
   syncPendingStore();
   return saved;
@@ -441,6 +471,7 @@ export async function deleteReplayRecord(id) {
 
 /** Clear all saved replay packages. */
 export async function clearAllReplays() {
+  if (pendingSavePromise) await pendingSavePromise;
   const db = await openDb();
   if (!db) {
     memoryDb.clear();

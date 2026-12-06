@@ -2031,6 +2031,7 @@ export class Lobby {
       r = ruleOption(room.content?.rules, 'prepLoadout') === 'prep'
         ? room.match.setLoadout(session.playerId, entries, ops)
         : room.match.setLoadout(session.playerId, loadout, opsSet);
+      this.log.info?.(`[lobby] ${room.code} setLoadout(${session.playerId}) -> ${JSON.stringify(r)}`);
     } catch (e) {
       this.log.error(`[lobby] ${room.code} match.setLoadout threw`, e);
       return fail(ERR.INTERNAL);

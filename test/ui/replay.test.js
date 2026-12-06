@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   captureBattleStart, finalizeMatchReplay, getPendingReplay, clearPendingReplay,
-  resetActiveReplayCapture, savePendingReplay, loadReplayRecord, deleteReplayRecord,
+  resetActiveReplayCapture, savePendingReplay, waitForReplayAutoSave, loadReplayRecord, deleteReplayRecord,
   clearAllReplays, refreshReplayIndex, replayIndexStore, pendingReplayStore,
   encodeReplayShareCode, decodeReplayShareCode, sliceSingleBattleReplay,
 } from '../../public/js/battle/replayStore.js';
@@ -46,14 +46,14 @@ function makeSpec({ round = 1, kind = 'normal', players = null, spawns = null, s
   };
 }
 
-describe('replayStore: capture without auto-save, manual save, and sharing', () => {
+describe('replayStore: auto-save on finalize, opt-out, and sharing', () => {
   beforeEach(async () => {
     resetActiveReplayCapture(null);
     clearPendingReplay();
     await clearAllReplays();
   });
 
-  it('captures battles in memory and does NOT auto-save until savePendingReplay() is called', async () => {
+  it('captures battles and auto-saves by default when finalizeMatchReplay() is called', async () => {
     const spec1 = makeSpec({ round: 1 });
     const spec2 = makeSpec({ round: 2 });
     captureBattleStart({ battleId: spec1.battleId, fieldId: spec1.fieldId, kind: 'normal', spec: spec1 }, { myId: 'p1', matchKey: 'm1' });
@@ -72,15 +72,9 @@ describe('replayStore: capture without auto-save, manual save, and sharing', () 
     assert.ok(pending);
     assert.equal(pending.battles.length, 2);
     assert.equal(pendingReplayStore.get().battleCount, 2);
-    assert.equal(pendingReplayStore.get().saved, false);
 
-    // Must NOT be persisted automatically.
-    await refreshReplayIndex();
-    assert.equal(replayIndexStore.get().ids.length, 0);
-    assert.equal(await loadReplayRecord(pending.id), null);
-
-    // Manual save persists it and updates reactive stores.
-    const saved = await savePendingReplay();
+    // Persists automatically without calling savePendingReplay().
+    const saved = await waitForReplayAutoSave();
     assert.ok(saved);
     assert.equal(pendingReplayStore.get().saved, true);
     assert.ok(replayIndexStore.get().ids.includes(saved.id));
@@ -94,6 +88,33 @@ describe('replayStore: capture without auto-save, manual save, and sharing', () 
     await deleteReplayRecord(saved.id);
     assert.equal(await loadReplayRecord(saved.id), null);
     assert.equal(getPendingReplay()?.id, saved.id);
+  });
+
+  it('supports opting out of auto-save via autoSave: false and manual savePendingReplay()', async () => {
+    const spec1 = makeSpec({ round: 1 });
+    captureBattleStart({ battleId: spec1.battleId, fieldId: spec1.fieldId, kind: 'normal', spec: spec1 }, { myId: 'p1', matchKey: 'm1b' });
+
+    const res = {
+      seed: 1001,
+      durationMs: 30000,
+      modeId: 'mode_single_normal',
+      difficulty: 'NORMAL',
+      roundsPassed: 1,
+      victory: true,
+      players: [{ playerId: 'p1', seat: 0, name: 'DoctorA', isBot: false, bandId: 'band_01' }],
+    };
+    const pending = finalizeMatchReplay(res, { myId: 'p1', roomMode: 'solo', autoSave: false });
+    assert.ok(pending);
+    assert.equal(pendingReplayStore.get().saved, false);
+
+    await refreshReplayIndex();
+    assert.equal(replayIndexStore.get().ids.length, 0);
+    assert.equal(await loadReplayRecord(pending.id), null);
+
+    const saved = await savePendingReplay();
+    assert.ok(saved);
+    assert.equal(pendingReplayStore.get().saved, true);
+    assert.ok(replayIndexStore.get().ids.includes(saved.id));
   });
 
   it('encodes and decodes full and single-round share codes round-trip', async () => {
