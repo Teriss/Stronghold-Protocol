@@ -89,7 +89,7 @@ import { html, Spinner, PhaseBanner, ResultDialog, Icon, Button, confirmDialog, 
 import { useGameData, GIcon } from '../ui/gameComponents.js';
 import { useFieldView, hudPadding, hudBands } from '../ui/fieldHost.js';
 import {
-  SplitWindowHeader, SplitFieldPane, SplitDpCounters, useSplitPaneFeed, createFieldFeedBus, splitPanePadding, splitPaneHud,
+  SplitWindowHeader, SplitFieldPane, SplitDpCounters, SplitGridResizers, useSplitPaneFeed, createFieldFeedBus, splitPanePadding, splitPaneHud,
 } from '../ui/splitField.js';
 import { TopBar, TopRightControls, liveLp, ownLeaks, uniteRemaining, tempInfo, tempReadyReason } from '../ui/hud.js';
 import { BondStrip, BondPopup } from '../ui/bondStrip.js';
@@ -154,8 +154,9 @@ import {
   countdownState, shopBlockReason, stageOverrides, effectiveStage, watchTarget, dropFailureReason,
   previewEnemyKey, prepCamera, prepCameraFor, deployFoldsShop, deployZoomStep, deployZoomRemember, prepDeployCamera, deployFieldOf, fieldTile, panelSide, panelSlots, bondPopupPlace, PHONE_PANEL_QUERY, PHONE_PANEL_K, unitLoadout, deployedRecord,
   mergeTarget, mergeProgress, readyFundsPrompt, readyCommandPrompt, readyOverflowPrompt, readyPrompt, readyShopFold, ownerBandId, ownDiyRecord, ownDiyPick, ownStandIn, roundStartReplay, heldDraftPub,
-  maxSplitWindows, canUseSplitScreen, reconcileSplitPanes, resolvePaneTarget, splitGridMetrics,
+  maxSplitWindows, canUseSplitScreen, reconcileSplitPanes, resolvePaneTarget,
   isBossMergeActive, effectiveSplitPanes, addSplitPaneInContext, switchSplitTargetInContext, closeSplitPaneInContext,
+  SPLIT_LAYOUT_PREF_KEY, splitLayoutPresets, sanitizeSplitLayoutPrefs, resolveSplitLayout, updateSplitLayoutPref, resetSplitLayoutPref,
 } from '../ui/gameLogic.js';
 import { toast } from '../ui/toasts.js';
 import { BriefingScreen } from './briefing.js';
@@ -165,7 +166,7 @@ import { ResultScreen } from './settle.js';
 import { ProtocolBoot, preloadBootArt, bootArtReady, BOOT_LEAVE_MS } from '../ui/protocolBoot.js';
 import { RegulationBoot, regBootFamily, BOOT_LOADING_MS, BOOT_FLY_MS } from '../ui/regulationBoot.js';
 import { net } from '../net.js';
-import { store, useStore, shallowEqual, serverNow, isSpectating } from '../store.js';
+import { store, useStore, shallowEqual, serverNow, isSpectating, loadPref, savePref } from '../store.js';
 import { battleRunner } from '../battle/runner.js';
 import '../ui/pluginFrame.js';
 import { isClientCombat, observeTarget, teammateProgress, cameraLayers, layerCamera, loneHalf, sidesOf, nameOf, resumedWatch, followedScout } from '../battle/observe.js';
@@ -345,6 +346,11 @@ function MatchScreen({ communication = null } = {}) {
   const barRef = useRef(null);
   const hudElRef = useRef(null);                         // .gm__hud (inside the safe-area insets: the panels' frame)
   const [splitPanes, setSplitPanes] = useState([]);      // [] = single screen; ≥2 = persisted split-screen windows [{ id, targetId }]
+  const [splitLayoutPrefs, setSplitLayoutPrefs] = useState(() => sanitizeSplitLayoutPrefs(loadPref(SPLIT_LAYOUT_PREF_KEY, null)));
+  const [splitResizingAxis, setSplitResizingAxis] = useState(null);
+  const [splitPaneDrag, setSplitPaneDrag] = useState(null);
+  const splitGridRef = useRef(null);
+  const activePanesRef = useRef([]);
   const splitActiveRef = useRef(false);
   const pane0InteractivePrepRef = useRef(false);
   const splitIdSeqRef = useRef(0);
@@ -719,7 +725,9 @@ function MatchScreen({ communication = null } = {}) {
     if (layerKey === 'L' || layerKey === 'R') return { kind: 'bossPrep', opts: { ...pc.opts, side: layerKey, boardSide: ownSide } };
     return pc;
   };
-  const splitGrid = splitMode ? splitGridMetrics(activePanes.length) : null;
+  activePanesRef.current = activePanes;
+  const splitLayout = splitMode ? resolveSplitLayout(activePanes.length, splitLayoutPrefs) : null;
+  const splitPresets = splitMode ? splitLayoutPresets(activePanes.length) : [];
   const ownResolved = ownPane ? resolvePaneTarget(pub, ownPane.targetId, { myId, alive, spectator }) : null;
   const pane0 = splitMode ? activePanes[0] : null;
   const pane0Resolved = pane0 ? resolvePaneTarget(pub, pane0.targetId, { myId, alive, spectator }) : null;
@@ -1040,6 +1048,63 @@ function MatchScreen({ communication = null } = {}) {
   const switchPaneTarget = useCallback((paneId, targetId) => {
     setSplitPanes((prev) => switchSplitTargetInContext(prev, paneId, targetId, live.current.pub));
     audio.sfx('tab', { volume: 0.4 });
+  }, []);
+
+  const selectSplitPreset = useCallback((presetId) => {
+    const count = activePanesRef.current.length;
+    if (count < 2) return;
+    setSplitLayoutPrefs((prev) => {
+      const next = updateSplitLayoutPref(prev, count, { preset: presetId });
+      savePref(SPLIT_LAYOUT_PREF_KEY, next);
+      return next;
+    });
+    audio.sfx('tab', { volume: 0.45 });
+  }, []);
+
+  const resizeSplitAxis = useCallback((axis, weights, { commit = false } = {}) => {
+    const count = activePanesRef.current.length;
+    if (count < 2) return;
+    const patch = axis === 'col' ? { colWeights: weights } : { rowWeights: weights };
+    setSplitLayoutPrefs((prev) => {
+      const next = updateSplitLayoutPref(prev, count, patch);
+      if (commit) savePref(SPLIT_LAYOUT_PREF_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const resetSplitAxis = useCallback((axis) => {
+    const count = activePanesRef.current.length;
+    if (count < 2) return;
+    setSplitLayoutPrefs((prev) => {
+      const cur = resolveSplitLayout(count, prev);
+      const preset = splitLayoutPresets(count).find((p) => p.id === cur.presetId) || splitLayoutPresets(count)[0];
+      const patch = axis === 'col'
+        ? { colWeights: [...preset.defaultColWeights] }
+        : { rowWeights: [...preset.defaultRowWeights] };
+      const next = updateSplitLayoutPref(prev, count, patch);
+      savePref(SPLIT_LAYOUT_PREF_KEY, next);
+      return next;
+    });
+    audio.sfx('tab', { volume: 0.35 });
+  }, []);
+
+  const resetSplitLayout = useCallback(() => {
+    const count = activePanesRef.current.length;
+    if (count < 2) return;
+    setSplitLayoutPrefs((prev) => {
+      const next = resetSplitLayoutPref(prev, count);
+      savePref(SPLIT_LAYOUT_PREF_KEY, next);
+      return next;
+    });
+    audio.sfx('back', { volume: 0.45 });
+  }, []);
+
+  const swapSplitPanes = useCallback((sourcePaneId, targetPaneId) => {
+    if (!sourcePaneId || !targetPaneId || sourcePaneId === targetPaneId) return;
+    const target = activePanesRef.current.find((p) => p && p.id === targetPaneId);
+    if (!target?.targetId) return;
+    setSplitPanes((prev) => switchSplitTargetInContext(prev, sourcePaneId, target.targetId, live.current.pub));
+    audio.sfx('tab', { volume: 0.45 });
   }, []);
 
   // ---- field view wiring ---------------------------------------------------------------------------------
@@ -2758,11 +2823,18 @@ function MatchScreen({ communication = null } = {}) {
   </div>` : null;
   const pane0HasTopRight = !!(splitMode && pane0 && pane0.id === ownTopRightPaneId);
 
+  const pane0Slot = splitLayout?.slots?.[0] || null;
+  const pane0SlotStyle = pane0Slot ? `grid-area:${pane0Slot.gridArea};--split-pane-k:${pane0Slot.scale}` : null;
+  const pane0DragSource = !!(splitMode && pane0 && splitPaneDrag?.sourceId === pane0.id);
+  const pane0DragOver = !!(splitMode && pane0 && splitPaneDrag?.targetId === pane0.id);
+
   return html`<div class=${cx('screen', 'gm', `gm--${mode}`, splitMode && 'is-split', pfBondRings && 'gm--pf-bond', communication && 'gm--room-chat', players.length > 4 && 'gm--large-team', regView && 'gm--reg', teamOverviewOpen && 'has-team-overview', isBossPhase(phase) && 'is-boss', drag && 'is-dragging', pingMode && 'is-ping-mode', barCollapsed && 'is-collapsed', deployPartial && 'is-deploy-partial', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', pen && 'is-pen', readyWhy && 'has-readywhy')}
       style=${pfBondRings || null} data-camera=${pen ? 'pen' : camKind}>
-    <div class=${cx('gm__split-grid', splitMode && 'is-active', splitMode && `split-grid--n${activePanes.length}`, splitGrid?.primarySpanRows && 'is-primary-span')}
-        style=${splitGrid ? `--split-cols:${splitGrid.cols};--split-rows:${splitGrid.rows}` : null}>
-      <div class=${cx('split-pane', 'split-pane--0', !splitMode && 'is-single', splitMode && pane0IsOwnInteractive && 'is-own', pane0HasOwnShop && !barCollapsed && 'has-own-shop', pane0HasTopRight && 'has-own-topright', splitMode && pane0Resolved?.kind === 'eliminated' && 'is-eliminated')}
+    <div ref=${splitGridRef}
+        class=${cx('gm__split-grid', splitMode && 'is-active', splitMode && `split-grid--n${activePanes.length}`, splitResizingAxis && 'is-resizing', splitResizingAxis && `is-resizing-${splitResizingAxis}`, splitPaneDrag && 'is-pane-dragging', splitLayout && !splitLayout.isDefault && 'is-custom-layout')}
+        style=${splitLayout ? `grid-template-columns:${splitLayout.gridTemplateColumns};grid-template-rows:${splitLayout.gridTemplateRows}` : null}>
+      <div class=${cx('split-pane', 'split-pane--0', !splitMode && 'is-single', splitMode && pane0IsOwnInteractive && 'is-own', pane0HasOwnShop && !barCollapsed && 'has-own-shop', pane0HasTopRight && 'has-own-topright', splitMode && pane0Resolved?.kind === 'eliminated' && 'is-eliminated', pane0DragSource && 'is-drag-source', pane0DragOver && 'is-drag-over')}
+          style=${pane0SlotStyle}
           data-testid=${splitMode ? 'split-pane-0' : undefined} data-pane-id=${splitMode ? (pane0?.id || '') : undefined} data-target-id=${splitMode ? (pane0?.targetId || '') : undefined}>
         <div class="gm__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
         ${primaryViewKind === 'loading' ? html`<div class=${splitMode ? 'split-pane__loading' : 'gm__loading'}><${Spinner} label="LOADING FIELD" /></div>` : null}
@@ -2770,7 +2842,9 @@ function MatchScreen({ communication = null } = {}) {
           liveLayers=${liveLayers} tempLayers=${pane0Resolved?.fieldId === battleState?.fieldId ? battleState?.bondTempLayers : null}
           layersDisabled=${layersDisabled} openBondId=${bondPop && ((pane0?.partnerIds?.includes(bondPop.ownerId)) || bondPop.ownerId === pane0?.targetId) ? bondPop.bondId : null}
           onOpenBond=${(id, ownerId) => openBond(id, ownerId, 'fly')} onBondsToggle=${() => primaryView?.resize?.()}
-          onSwitchTarget=${switchPaneTarget} onClose=${closePane} />` : null}
+          onSwitchTarget=${switchPaneTarget} onClose=${closePane}
+          onDragStateChange=${setSplitPaneDrag} onSwapPanes=${swapSplitPanes} />` : null}
+        ${pane0DragOver ? html`<div class="split-pane__swap-hint" aria-hidden="true">${t('松开互换位置')}</div>` : null}
         ${pane0HasTopRight ? ownTopRightNode : null}
         ${splitMode && pane0Effects?.length ? html`<div class="split-pane__effects" data-testid="split-effects-0">
           <${EffectsList} effects=${pane0Effects} command=${pane0?.targetId === myId ? ownCommandNode : null} />
@@ -2789,20 +2863,31 @@ function MatchScreen({ communication = null } = {}) {
           <button type="button" class="vswitch__arrow" disabled=${pane0LayerIdx >= pane0Layers.length - 1} aria-label=${t('右侧战场')} onClick=${() => stepPane0Layer(1)}><${Icon} name="chevronRight" /></button>
         </div>` : null}
       </div>
-      ${splitMode ? activePanes.slice(1).map((pane, idx) => html`<${SplitFieldPane} key=${pane.id} pane=${pane} paneIndex=${idx + 1} panes=${activePanes}
-        pub=${pub} priv=${priv} myId=${myId} alive=${alive} spectator=${spectator}
-        liveLayers=${liveLayers} tempLayers=${battleState?.bondTempLayers || null} tempLayersFieldId=${battleState?.fieldId || null}
-        layersDisabled=${layersDisabled} openBondId=${bondPop && ((pane.partnerIds?.includes(bondPop.ownerId)) || bondPop.ownerId === pane.targetId) ? bondPop.bondId : null}
-        onOpenBond=${(id, ownerId) => openBond(id, ownerId, 'fly')}
-        shopSlot=${pane.id === ownShopPaneId ? shopNode : null} hasOwnShop=${pane.id === ownShopPaneId && !barCollapsed}
-        commandSlot=${ownCommandNode} topRightSlot=${pane.id === ownTopRightPaneId ? ownTopRightNode : null}
-        ownHud=${pane.id === ownPane?.id ? hud : null}
-        ownPrepLayers=${pane.id === ownPane?.id && showPrep ? ownPrepLayers : null}
-        ownPrepLayer=${effectiveOwnPrepLayer}
-        onOwnPrepLayer=${onOwnPrepLayer}
-        baseStage=${baseStage} bus=${feedBus} battleRunner=${battleRunner}
-        onSwitchTarget=${switchPaneTarget} onClose=${closePane} onViewReady=${onPaneViewReady}
-        onInspectPiece=${inspectSplitPiece} onInspectTile=${inspectSplitTile} />`) : null}
+      ${splitMode ? activePanes.slice(1).map((pane, idx) => {
+        const slot = splitLayout?.slots?.[idx + 1] || null;
+        const slotStyle = slot ? `grid-area:${slot.gridArea};--split-pane-k:${slot.scale}` : null;
+        return html`<${SplitFieldPane} key=${pane.id} pane=${pane} paneIndex=${idx + 1} panes=${activePanes}
+          pub=${pub} priv=${priv} myId=${myId} alive=${alive} spectator=${spectator}
+          liveLayers=${liveLayers} tempLayers=${battleState?.bondTempLayers || null} tempLayersFieldId=${battleState?.fieldId || null}
+          layersDisabled=${layersDisabled} openBondId=${bondPop && ((pane.partnerIds?.includes(bondPop.ownerId)) || bondPop.ownerId === pane.targetId) ? bondPop.bondId : null}
+          onOpenBond=${(id, ownerId) => openBond(id, ownerId, 'fly')}
+          shopSlot=${pane.id === ownShopPaneId ? shopNode : null} hasOwnShop=${pane.id === ownShopPaneId && !barCollapsed}
+          commandSlot=${ownCommandNode} topRightSlot=${pane.id === ownTopRightPaneId ? ownTopRightNode : null}
+          ownHud=${pane.id === ownPane?.id ? hud : null}
+          ownPrepLayers=${pane.id === ownPane?.id && showPrep ? ownPrepLayers : null}
+          ownPrepLayer=${effectiveOwnPrepLayer}
+          onOwnPrepLayer=${onOwnPrepLayer}
+          slotStyle=${slotStyle}
+          isDragSource=${splitPaneDrag?.sourceId === pane.id}
+          isDragOver=${splitPaneDrag?.targetId === pane.id}
+          onDragStateChange=${setSplitPaneDrag}
+          onSwapPanes=${swapSplitPanes}
+          baseStage=${baseStage} bus=${feedBus} battleRunner=${battleRunner}
+          onSwitchTarget=${switchPaneTarget} onClose=${closePane} onViewReady=${onPaneViewReady}
+          onInspectPiece=${inspectSplitPiece} onInspectTile=${inspectSplitTile} />`;
+      }) : null}
+      ${splitMode && splitLayout ? html`<${SplitGridResizers} layout=${splitLayout} gridRef=${splitGridRef}
+        onResize=${resizeSplitAxis} onResetAxis=${resetSplitAxis} onResizingChange=${setSplitResizingAxis} />` : null}
     </div>
     <div class="gm__vignette" aria-hidden="true"></div>
     ${tempNotice ? html`<${TempRowNotice} equipHand=${equipHand} view=${view} count=${temp.count} items=${temp.items} label=${!drag && !facing}
@@ -2819,7 +2904,13 @@ function MatchScreen({ communication = null } = {}) {
         live=${liveLpNow} spectator=${spectator}
         spectators=${specFacts.list} myId=${myId} isHost=${specFacts.isHost} onRemoveSpectator=${removeSpectator} room=${modRoom}
         held=${hudIn === 'wait'}
-        split=${splitAvailable ? { available: true, active: splitMode, suspended: splitSuspended, hideRight: !!ownTopRightNode, count: activePanes.length, max: splitMax, onAdd: addSplit, onExit: exitSplit } : null} />
+        split=${splitAvailable ? {
+          available: true, active: splitMode, suspended: splitSuspended, hideRight: !!ownTopRightNode,
+          count: activePanes.length, max: splitMax, onAdd: addSplit, onExit: exitSplit,
+          presets: splitPresets, presetId: splitLayout?.presetId || null,
+          isDefaultLayout: splitLayout ? splitLayout.isDefault : true,
+          onSelectPreset: selectSplitPreset, onResetLayout: resetSplitLayout,
+        } : null} />
 
       ${splitMode ? null : html`<div class=${cx('gm__bonds', pfBondRings && 'gm__bonds--pf')} style=${pfBondRings || null}>
         <button type="button" class="bonds-toggle" aria-expanded=${!bondsCollapsed} aria-controls="match-bond-strip"

@@ -52,3 +52,9 @@ export {
   reconcileSplitPanes, resolvePaneTarget, splitGridMetrics,
   isBossMergeActive, bossGroupForPlayer, effectiveSplitPanes, addSplitPaneInContext, switchSplitTargetInContext, closeSplitPaneInContext,
 } from './gameLogic/splitView.js';
+export {
+  SPLIT_LAYOUT_VERSION, SPLIT_LAYOUT_PREF_KEY, SPLIT_LAYOUT_PRESETS,
+  minTrackFrac, normalizeTrackWeights, splitLayoutPresets, defaultSplitLayout,
+  sanitizeSplitLayoutPrefs, computePaneScale, computeSplitHandles, resizeSplitTrack,
+  resolveSplitLayout, updateSplitLayoutPref, resetSplitLayoutPref,
+} from './gameLogic/splitLayout.js';

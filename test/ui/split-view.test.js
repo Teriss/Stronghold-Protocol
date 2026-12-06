@@ -7,6 +7,9 @@ import {
   switchSplitTarget, reconcileSplitPanes, resolvePaneTarget, splitGridMetrics,
   isBossMergeActive, effectiveSplitPanes, addSplitPaneInContext,
   switchSplitTargetInContext, closeSplitPaneInContext,
+  SPLIT_LAYOUT_PRESETS, splitLayoutPresets, sanitizeSplitLayoutPrefs,
+  computePaneScale, computeSplitHandles, resizeSplitTrack,
+  resolveSplitLayout, updateSplitLayoutPref, resetSplitLayoutPref,
 } from '../../public/js/ui/gameLogic.js';
 import { sidesOf, cameraLayers, layerCamera } from '../../public/js/battle/observe.js';
 import { presetCamera } from '../../public/js/render/projection.js';
@@ -237,4 +240,102 @@ test('boss prep scouting field exposes L / ALL / R layers and full-field camera 
   const halfCam = presetCamera('bossPrep', vp, { side: 'L', shop: false });
   const fullCam = presetCamera('bossPrep', vp, { side: 'L', full: true, shop: false });
   assert.notEqual(fullCam.tx, halfCam.tx);
+});
+
+test('every split layout preset for 2..8 panes tiles its grid completely without overlap', () => {
+  for (let n = 2; n <= 8; n++) {
+    const presets = splitLayoutPresets(n);
+    assert.ok(presets.length >= 2, `count ${n} should offer at least 2 layout presets`);
+    assert.equal(SPLIT_LAYOUT_PRESETS[n], presets);
+    // Default preset (index 0) matches legacy splitGridMetrics dimensions
+    const legacy = splitGridMetrics(n);
+    assert.equal(presets[0].cols, legacy.cols);
+    assert.equal(presets[0].rows, legacy.rows);
+
+    for (const p of presets) {
+      assert.equal(p.slots.length, n, `preset ${n}/${p.id} slot count`);
+      const cells = new Set();
+      for (const s of p.slots) {
+        assert.ok(s.c0 >= 0 && s.c1 <= p.cols && s.c0 < s.c1);
+        assert.ok(s.r0 >= 0 && s.r1 <= p.rows && s.r0 < s.r1);
+        for (let r = s.r0; r < s.r1; r++) {
+          for (let c = s.c0; c < s.c1; c++) {
+            const key = `${r}:${c}`;
+            assert.ok(!cells.has(key), `preset ${n}/${p.id} overlaps cell ${key}`);
+            cells.add(key);
+          }
+        }
+      }
+      assert.equal(cells.size, p.cols * p.rows, `preset ${n}/${p.id} must cover all grid cells`);
+    }
+  }
+});
+
+test('computeSplitHandles avoids crossing spanning primary panes', () => {
+  // 3-pane main-left: col divider spans full height [0, 1]; row divider only spans right half [0.6, 1]
+  const p3 = splitLayoutPresets(3).find((p) => p.id === 'main-left');
+  const h3 = computeSplitHandles(p3.slots, [0.6, 0.4], [0.5, 0.5]);
+  assert.equal(h3.length, 2);
+  const colH = h3.find((h) => h.axis === 'col');
+  const rowH = h3.find((h) => h.axis === 'row');
+  assert.ok(colH && Math.abs(colH.pos - 0.6) < 1e-6 && colH.start === 0 && colH.end === 1);
+  assert.ok(rowH && Math.abs(rowH.pos - 0.5) < 1e-6 && Math.abs(rowH.start - 0.6) < 1e-6 && rowH.end === 1);
+
+  // 6-pane top-2-bot-4: row divider spans full width [0, 1]; col 1 & 3 only span bottom row, col 2 spans full height
+  const p6 = splitLayoutPresets(6).find((p) => p.id === 'top-2-bot-4');
+  const h6 = computeSplitHandles(p6.slots, [0.25, 0.25, 0.25, 0.25], [0.56, 0.44]);
+  const c1 = h6.find((h) => h.axis === 'col' && h.index === 1);
+  const c2 = h6.find((h) => h.axis === 'col' && h.index === 2);
+  const c3 = h6.find((h) => h.axis === 'col' && h.index === 3);
+  assert.ok(c1 && Math.abs(c1.start - 0.56) < 1e-6 && c1.end === 1);
+  assert.ok(c2 && c2.start === 0 && c2.end === 1);
+  assert.ok(c3 && Math.abs(c3.start - 0.56) < 1e-6 && c3.end === 1);
+});
+
+test('resizeSplitTrack preserves adjacent sum and enforces minimum track fraction', () => {
+  const w2 = resizeSplitTrack([0.5, 0.5], 1, 0.2);
+  assert.ok(Math.abs(w2[0] - 0.7) < 1e-6 && Math.abs(w2[1] - 0.3) < 1e-6);
+
+  // Extreme drag clamps to minTrackFrac (0.2 for 2 tracks)
+  const clamped = resizeSplitTrack([0.5, 0.5], 1, 0.9);
+  assert.ok(Math.abs(clamped[0] - 0.8) < 1e-6 && Math.abs(clamped[1] - 0.2) < 1e-6);
+
+  // 3-track resize leaves untouched 3rd track intact
+  const w3 = resizeSplitTrack([0.3, 0.4, 0.3], 1, 0.1);
+  assert.ok(Math.abs(w3[0] - 0.4) < 1e-6 && Math.abs(w3[1] - 0.3) < 1e-6 && Math.abs(w3[2] - 0.3) < 1e-6);
+});
+
+test('split layout prefs sanitize, update, resolve, and reset cleanly', () => {
+  const dirty = sanitizeSplitLayoutPrefs({
+    v: 1,
+    byCount: {
+      2: { preset: 'rows', colWeights: [1], rowWeights: [9, 1] },
+      3: { preset: 'nonexistent', colWeights: [-1, 0], rowWeights: 'bad' },
+      9: { preset: 'grid' },
+    },
+  });
+  assert.equal(dirty.byCount['2'].preset, 'rows');
+  assert.ok(Math.abs(dirty.byCount['2'].rowWeights[0] - 0.8) < 1e-6);
+  assert.ok(Math.abs(dirty.byCount['2'].rowWeights[1] - 0.2) < 1e-6);
+  assert.equal(dirty.byCount['3'].preset, 'main-left');
+  assert.equal(dirty.byCount['9'], undefined);
+
+  const l2 = resolveSplitLayout(2, dirty);
+  assert.equal(l2.presetId, 'rows');
+  assert.equal(l2.isDefault, false);
+
+  const updated = updateSplitLayoutPref(dirty, 4, { preset: 'main-left' });
+  const l4 = resolveSplitLayout(4, updated);
+  assert.equal(l4.presetId, 'main-left');
+  assert.equal(l4.slots[0].gridArea, '1 / 1 / 4 / 2');
+  assert.ok(l4.slots[0].scale > l4.slots[1].scale, 'larger primary slot receives a larger HUD scale');
+
+  const reset = resetSplitLayoutPref(updated, 4);
+  const l4Default = resolveSplitLayout(4, reset);
+  assert.equal(l4Default.presetId, 'grid');
+  assert.equal(l4Default.isDefault, true);
+
+  assert.ok(computePaneScale(0.7, 1) > computePaneScale(0.25, 0.5));
+  assert.ok(computePaneScale(0.05, 0.05) >= 0.42);
+  assert.ok(computePaneScale(1, 1) <= 0.84);
 });

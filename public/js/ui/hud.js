@@ -568,6 +568,100 @@ function LivePingPill({ conn }) {
   return html`<${PingPill} ms=${c?.ping} online=${c?.status === 'online'} />`;
 }
 
+function SplitPresetGlyph({ preset }) {
+  const cols = preset?.cols || 2;
+  const rows = preset?.rows || 1;
+  const cw = Array.isArray(preset?.defaultColWeights) && preset.defaultColWeights.length === cols
+    ? preset.defaultColWeights
+    : Array.from({ length: cols }, () => 1 / cols);
+  const rw = Array.isArray(preset?.defaultRowWeights) && preset.defaultRowWeights.length === rows
+    ? preset.defaultRowWeights
+    : Array.from({ length: rows }, () => 1 / rows);
+  const cxPts = [0];
+  for (let i = 0; i < cw.length; i++) cxPts.push(cxPts[i] + cw[i]);
+  const ryPts = [0];
+  for (let i = 0; i < rw.length; i++) ryPts.push(ryPts[i] + rw[i]);
+  const W = 28;
+  const H = 18;
+  const gap = 1.6;
+  return html`<svg class="splitctrl__glyph" viewBox="0 0 28 18" aria-hidden="true">
+    ${(preset?.slots || []).map((s, idx) => {
+      const x = cxPts[s.c0] * W + gap / 2;
+      const y = ryPts[s.r0] * H + gap / 2;
+      const w = Math.max(2, (cxPts[s.c1] - cxPts[s.c0]) * W - gap);
+      const h = Math.max(2, (ryPts[s.r1] - ryPts[s.r0]) * H - gap);
+      return html`<rect key=${idx} x=${x.toFixed(2)} y=${y.toFixed(2)} width=${w.toFixed(2)} height=${h.toFixed(2)} rx="1.2"
+        class=${idx === 0 ? 'is-primary' : ''} />`;
+    })}
+  </svg>`;
+}
+
+function SplitLayoutMenu({ split }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!split?.active && open) setOpen(false);
+  }, [split?.active, open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (wrapRef.current && e.target instanceof Node && wrapRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+
+  const presets = Array.isArray(split?.presets) ? split.presets : [];
+  if (!presets.length) return null;
+
+  return html`<div class="splitctrl__layout-wrap" ref=${wrapRef}>
+    <button type="button" class=${cx('splitctrl__btn', open && 'is-open', !split.isDefaultLayout && 'is-custom')}
+      aria-expanded=${open ? 'true' : 'false'} aria-haspopup="menu"
+      aria-label=${t('自定义分屏布局')} title=${t('自定义分屏布局')} data-testid="split-layout-btn"
+      onClick=${() => setOpen((v) => !v)}>
+      <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+        <rect x="1.75" y="2.25" width="5.25" height="11.5" rx="1" />
+        <rect x="9" y="2.25" width="5.25" height="4.75" rx="1" />
+        <rect x="9" y="9" width="5.25" height="4.75" rx="1" />
+      </svg>
+    </button>
+    ${open ? html`<div class="splitctrl__layout-pop" role="menu" aria-label=${t('分屏布局预设')} data-testid="split-layout-menu">
+      <div class="splitctrl__layout-head">
+        <span>${t('分屏布局')}</span>
+        <span class="splitctrl__layout-count num">${split.count}P</span>
+      </div>
+      <div class="splitctrl__presets">
+        ${presets.map((p) => {
+          const active = p.id === split.presetId;
+          return html`<button key=${p.id} type="button" role="menuitemradio" aria-checked=${active ? 'true' : 'false'}
+            class=${cx('splitctrl__preset', active && 'is-active')}
+            data-testid=${`split-preset-${p.id}`}
+            onClick=${() => { split.onSelectPreset?.(p.id); setOpen(false); }}>
+            <${SplitPresetGlyph} preset=${p} />
+            <span class="splitctrl__preset-name">${t(p.label)}</span>
+          </button>`;
+        })}
+      </div>
+      <div class="splitctrl__layout-tip">${t('拖动边界调比例 · 拖拽标题互换位置')}</div>
+      <button type="button" class="splitctrl__reset" disabled=${!!split.isDefaultLayout}
+        data-testid="split-layout-reset"
+        onClick=${() => { split.onResetLayout?.(); setOpen(false); }}>
+        ${t('重置默认布局')}
+      </button>
+    </div>` : null}
+  </div>`;
+}
+
 export function TopBar({ pub, priv, conn = null, hud, total, drawer, onExit, onDrawer, onReady, readyBusy, readyCount, playerCount, pen = false, penAvail = false, onPen = () => {},
   config = null, frozenAt = null, pause = null, surrender = null, live = null, spectator = false,
   spectators = null, myId = null, isHost = false, onRemoveSpectator = null, room = null, held = false, split = null }) {
@@ -604,6 +698,7 @@ export function TopBar({ pub, priv, conn = null, hud, total, drawer, onExit, onD
           ${split?.available ? html`<div class=${cx('splitctrl', split.active && 'is-active', split.suspended && 'is-suspended')} data-testid="split-controls">
             ${split.active ? html`
               <span class="splitctrl__count num" title=${t('分屏窗口数：{count}/{max}', { count: split.count, max: split.max })}>${t('分屏')} ${split.count}/${split.max}</span>
+              <${SplitLayoutMenu} split=${split} />
               <button type="button" class="splitctrl__btn" disabled=${split.count >= split.max} onClick=${split.onAdd}
                 aria-label=${t('添加分屏窗口')} title=${split.count >= split.max ? t('已达最大分屏数（总人数上限）') : t('添加分屏窗口')} data-testid="split-add">
                 <${Icon} name="plus" />

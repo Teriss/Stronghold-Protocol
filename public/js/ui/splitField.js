@@ -12,6 +12,7 @@ import { useFieldView } from './fieldHost.js';
 import { cameraLayers, layerCamera, loneHalf, sidesOf } from '../battle/observe.js';
 import {
   sortedPlayers, resolvePaneTarget, isCombatPhase, isBossMergeActive, phaseMode, snapHud, noteDeviceUnits, deviceUnitsForEntry,
+  resizeSplitTrack,
 } from './gameLogic.js';
 import { keepEarly } from '../screens/game/early.js';
 import { PHASE } from '../../../shared/constants.js';
@@ -106,18 +107,86 @@ export function splitPaneHud(host, kind, size, opts, { interactivePrep = false }
 }
 
 /**
+ * Interactive divider handles rendered over `.gm__split-grid` to drag-resize columns/rows
+ * and double-click to reset an axis back to the preset default weights.
+ */
+export function SplitGridResizers({ layout, gridRef, onResize, onResetAxis, onResizingChange = null }) {
+  const [draggingId, setDraggingId] = useState(null);
+  const handles = layout?.handles;
+  if (!Array.isArray(handles) || !handles.length) return null;
+
+  const onHandleDown = (h, e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const gridEl = gridRef?.current;
+    if (!gridEl) return;
+    const rect = gridEl.getBoundingClientRect();
+    const span = h.axis === 'col' ? rect.width : rect.height;
+    if (!(span > 0)) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startPos = h.axis === 'col' ? e.clientX : e.clientY;
+    const baseWeights = h.axis === 'col' ? [...layout.colWeights] : [...layout.rowWeights];
+    let latestWeights = baseWeights;
+    let moved = false;
+
+    setDraggingId(h.id);
+    onResizingChange?.(h.axis);
+    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
+
+    const onMove = (ev) => {
+      const curPos = h.axis === 'col' ? ev.clientX : ev.clientY;
+      const deltaFrac = (curPos - startPos) / span;
+      if (Math.abs(curPos - startPos) >= 1) moved = true;
+      latestWeights = resizeSplitTrack(baseWeights, h.index, deltaFrac);
+      onResize?.(h.axis, latestWeights, { commit: false });
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+      setDraggingId(null);
+      onResizingChange?.(null);
+      if (moved) onResize?.(h.axis, latestWeights, { commit: true });
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+  };
+
+  return html`<div class="split-resizers" aria-hidden="true">
+    ${handles.map((h) => {
+      const style = h.axis === 'col'
+        ? `left:${(h.pos * 100).toFixed(4)}%;top:${(h.start * 100).toFixed(4)}%;height:${((h.end - h.start) * 100).toFixed(4)}%`
+        : `top:${(h.pos * 100).toFixed(4)}%;left:${(h.start * 100).toFixed(4)}%;width:${((h.end - h.start) * 100).toFixed(4)}%`;
+      return html`<div key=${h.id}
+        class=${cx('split-resizer', h.axis === 'col' ? 'is-col' : 'is-row', draggingId === h.id && 'is-dragging')}
+        style=${style}
+        title=${t('拖动调整窗口比例（双击恢复默认）')}
+        data-testid=${`split-resizer-${h.axis}-${h.index}`}
+        onPointerDown=${(e) => onHandleDown(h, e)}
+        onDblClick=${(e) => { e.preventDefault(); e.stopPropagation(); onResetAxis?.(h.axis); }}>
+        <span class="split-resizer__line"></span>
+      </div>`;
+    })}
+  </div>`;
+}
+
+/**
  * Compact per-pane header: owner switcher (with direct swap on conflict), close button,
- * and this pane owner's active bond strip.
+ * drag-to-swap pane position, and this pane owner's active bond strip.
  */
 export function SplitWindowHeader({
   pane, paneIndex, panes, pub, priv = null, myId,
   liveLayers = null, tempLayers = null, layersDisabled = false, openBondId = null,
   onOpenBond = null, onBondsToggle = null, onSwitchTarget, onClose,
+  onDragStateChange = null, onSwapPanes = null,
 }) {
   const [open, setOpen] = useState(false);
   const [bondsCollapsed, setBondsCollapsed] = useState(false);
   const [bondOwnerId, setBondOwnerId] = useState(pane.targetId || null);
   const wrapRef = useRef(null);
+  const suppressClickRef = useRef(false);
   const players = sortedPlayers(pub);
   const partnerIds = Array.isArray(pane.partnerIds) && pane.partnerIds.length
     ? pane.partnerIds
@@ -128,6 +197,59 @@ export function SplitWindowHeader({
   const activeBondOwner = (bondOwnerId && partners.find((p) => p.playerId === bondOwnerId)) || owner;
   const isSelf = partners.some((p) => p.playerId === myId);
   const dead = partners.length > 0 && partners.every((p) => p.alive === false || p.status === 'left');
+
+  const onHeadPointerDown = (e) => {
+    if (!onSwapPanes || open) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target instanceof Element && e.target.closest('.split-pane__close, .split-pane__menu, .split-pane__pair-chip, .split-pane__switchbtn')) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let dragging = false;
+    let hoverPaneId = null;
+
+    const findPaneAt = (x, y) => {
+      try {
+        const els = document.elementsFromPoint(x, y);
+        for (const el of els) {
+          const p = el instanceof Element ? el.closest('.split-pane[data-pane-id]') : null;
+          if (p) return p.getAttribute('data-pane-id') || null;
+        }
+      } catch { /* ignore */ }
+      return null;
+    };
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragging) {
+        if (Math.hypot(dx, dy) < 6) return;
+        dragging = true;
+        suppressClickRef.current = true;
+        setOpen(false);
+      }
+      const hit = findPaneAt(ev.clientX, ev.clientY);
+      const nextTarget = hit && hit !== pane.id ? hit : null;
+      if (nextTarget !== hoverPaneId || dragging) {
+        hoverPaneId = nextTarget;
+        onDragStateChange?.({ sourceId: pane.id, targetId: hoverPaneId });
+      }
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', finish, true);
+      if (dragging) {
+        onDragStateChange?.(null);
+        if (hoverPaneId && hoverPaneId !== pane.id) {
+          onSwapPanes(pane.id, hoverPaneId);
+        }
+        setTimeout(() => { suppressClickRef.current = false; }, 0);
+      }
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', finish, true);
+  };
 
   useEffect(() => {
     if (!partners.length) return;
@@ -174,7 +296,9 @@ export function SplitWindowHeader({
 
   return html`<div class=${cx('split-pane__chrome', open && 'has-menu')} ref=${wrapRef}>
     <div class="split-pane__head-row">
-      <div class=${cx('split-pane__head', isPair && 'is-pair', isSelf && 'is-self', dead && 'is-dead')} data-testid=${`split-head-${paneIndex}`}>
+      <div class=${cx('split-pane__head', isPair && 'is-pair', isSelf && 'is-self', dead && 'is-dead', onSwapPanes && 'is-draggable')}
+          data-testid=${`split-head-${paneIndex}`}
+          onPointerDown=${onHeadPointerDown}>
       ${isPair ? html`
         <div class="split-pane__pair">
           ${partners.map((p, idx) => {
@@ -199,7 +323,9 @@ export function SplitWindowHeader({
         </button>
       ` : html`
         <button type="button" class="split-pane__owner" aria-expanded=${open ? 'true' : 'false'} aria-haspopup="listbox"
-          title=${t('点击切换窗口目标')} onClick=${() => setOpen((v) => !v)} data-testid=${`split-switch-${paneIndex}`}>
+          title=${onSwapPanes ? t('点击切换目标 · 拖动互换位置') : t('点击切换窗口目标')}
+          onClick=${() => { if (suppressClickRef.current) { suppressClickRef.current = false; return; } setOpen((v) => !v); }}
+          data-testid=${`split-switch-${paneIndex}`}>
           ${owner ? html`<span class="split-pane__avatar"><${PlayerAvatar} player=${owner} self=${isSelf} /></span>` : null}
           <span class="split-pane__seat num">P${owner ? (owner.seat ?? 0) + 1 : '-'}</span>
           <span class="split-pane__name">${owner?.name || t('未选择目标')}</span>
@@ -501,6 +627,7 @@ export function SplitFieldPane({
   liveLayers = null, tempLayers = null, tempLayersFieldId = null, layersDisabled = false,
   openBondId = null, onOpenBond = null, shopSlot = null, commandSlot = null, topRightSlot = null, ownHud = null, hasOwnShop = false,
   ownPrepLayers = null, ownPrepLayer = null, onOwnPrepLayer = null,
+  slotStyle = null, isDragSource = false, isDragOver = false, onDragStateChange = null, onSwapPanes = null,
   baseStage, bus, battleRunner,
   onSwitchTarget, onClose, onViewReady, onInspectPiece, onInspectTile,
 }) {
@@ -562,7 +689,8 @@ export function SplitFieldPane({
     snapUnits: feed.snapUnitsRef?.current || null,
   };
 
-  return html`<div class=${cx('split-pane', `split-pane--${paneIndex}`, isOwnInteractive && 'is-own', hasOwnShop && 'has-own-shop', !!topRightSlot && 'has-own-topright', resolved.kind === 'eliminated' && 'is-eliminated')}
+  return html`<div class=${cx('split-pane', `split-pane--${paneIndex}`, isOwnInteractive && 'is-own', hasOwnShop && 'has-own-shop', !!topRightSlot && 'has-own-topright', resolved.kind === 'eliminated' && 'is-eliminated', isDragSource && 'is-drag-source', isDragOver && 'is-drag-over')}
+      style=${slotStyle || null}
       data-testid=${`split-pane-${paneIndex}`} data-pane-id=${pane.id} data-target-id=${pane.targetId || ''}>
     <div class="split-pane__field" ref=${hostRef} onContextMenu=${(e) => e.preventDefault()}></div>
     <${BoardPingOverlay} pings=${pings} view=${view} viewCtx=${pingViewCtx} scoped=${true} containerRef=${hostRef} />
@@ -570,7 +698,9 @@ export function SplitFieldPane({
     <${SplitWindowHeader} pane=${pane} paneIndex=${paneIndex} panes=${panes} pub=${pub} priv=${priv} myId=${myId}
       liveLayers=${liveLayers} tempLayers=${paneTemp}
       layersDisabled=${layersDisabled} openBondId=${openBondId} onOpenBond=${onOpenBond}
-      onBondsToggle=${() => view?.resize?.()} onSwitchTarget=${onSwitchTarget} onClose=${onClose} />
+      onBondsToggle=${() => view?.resize?.()} onSwitchTarget=${onSwitchTarget} onClose=${onClose}
+      onDragStateChange=${onDragStateChange} onSwapPanes=${onSwapPanes} />
+    ${isDragOver ? html`<div class="split-pane__swap-hint" aria-hidden="true">${t('松开互换位置')}</div>` : null}
     ${topRightSlot || null}
     ${paneEffects?.length ? html`<div class="split-pane__effects" data-testid=${`split-effects-${paneIndex}`}>
       <${EffectsList} effects=${paneEffects} command=${pane.targetId === myId ? commandSlot : null} />

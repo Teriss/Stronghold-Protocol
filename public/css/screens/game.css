@@ -2171,17 +2171,129 @@
 .splitctrl__btn:hover:not(:disabled) { color: var(--mint-400); }
 .splitctrl__btn:disabled { opacity: .35; cursor: not-allowed; }
 .splitctrl__btn.is-exit:hover { color: var(--red-premium); }
+.splitctrl__btn.is-open,
+.splitctrl__btn.is-custom { color: var(--mint-400); }
 .splitctrl__entry .icon,
 .splitctrl__btn .icon { width: .15rem; height: .15rem; }
 .splitctrl__count { font-size: calc(.12 * var(--t)); color: var(--mint-400); font-weight: 600; padding: 0 .03rem; }
+
+.splitctrl__layout-wrap { position: relative; display: inline-flex; align-items: center; }
+.splitctrl__layout-pop {
+  position: absolute; top: calc(100% + .06rem); left: 0; z-index: 30;
+  width: 2.5rem; padding: .08rem;
+  display: flex; flex-direction: column; gap: .06rem;
+  background: rgba(11, 16, 15, .97); border: 1px solid var(--line-2); border-radius: .04rem;
+  box-shadow: 0 .1rem .3rem rgba(0, 0, 0, .72);
+  pointer-events: auto;
+}
+.splitctrl__layout-head {
+  display: flex; align-items: center; justify-content: space-between; gap: .06rem;
+  font-size: calc(.115 * var(--t)); font-weight: 600; color: var(--text-hi);
+  padding: 0 .02rem;
+}
+.splitctrl__layout-count {
+  font-size: calc(.1 * var(--t)); color: var(--mint-400);
+  padding: .01rem .045rem; border-radius: .02rem;
+  background: rgba(23, 249, 183, .12); border: 1px solid rgba(23, 249, 183, .32);
+}
+.splitctrl__presets {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .05rem;
+}
+.splitctrl__preset {
+  display: flex; flex-direction: column; align-items: center; gap: .04rem;
+  padding: .06rem .05rem; border: 1px solid var(--line-2); border-radius: .035rem;
+  background: rgba(255, 255, 255, .03); color: var(--text-md);
+  font-size: calc(.11 * var(--t)); cursor: var(--sp-cursor-pointer, pointer);
+  transition: border-color var(--t-fast), background var(--t-fast), color var(--t-fast);
+}
+.splitctrl__preset:hover {
+  border-color: var(--mint-600); background: rgba(23, 249, 183, .08); color: var(--text-hi);
+}
+.splitctrl__preset.is-active {
+  border-color: var(--mint-500); background: rgba(23, 249, 183, .16); color: var(--text-hi);
+}
+.splitctrl__glyph { width: .36rem; height: .24rem; display: block; }
+.splitctrl__glyph rect {
+  fill: rgba(255, 255, 255, .14); stroke: rgba(255, 255, 255, .32); stroke-width: .7;
+}
+.splitctrl__glyph rect.is-primary {
+  fill: rgba(23, 249, 183, .28); stroke: var(--mint-500);
+}
+.splitctrl__preset.is-active .splitctrl__glyph rect {
+  fill: rgba(23, 249, 183, .2); stroke: rgba(23, 249, 183, .55);
+}
+.splitctrl__preset.is-active .splitctrl__glyph rect.is-primary {
+  fill: rgba(23, 249, 183, .45); stroke: var(--mint-400);
+}
+.splitctrl__preset-name {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.splitctrl__layout-tip {
+  font-size: calc(.1 * var(--t)); color: var(--text-lo); line-height: 1.35;
+  text-align: center; padding-top: .02rem; border-top: 1px solid rgba(255, 255, 255, .07);
+}
+.splitctrl__reset {
+  width: 100%; padding: .045rem .08rem; border: 1px solid var(--line-2); border-radius: .03rem;
+  background: rgba(255, 255, 255, .04); color: var(--text-md);
+  font-size: calc(.11 * var(--t)); cursor: var(--sp-cursor-pointer, pointer);
+  transition: border-color var(--t-fast), color var(--t-fast), background var(--t-fast);
+}
+.splitctrl__reset:hover:not(:disabled) {
+  border-color: var(--mint-600); color: var(--mint-400); background: rgba(23, 249, 183, .08);
+}
+.splitctrl__reset:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ---- draggable split grid resizers & pane swap feedback ----------------------------------------- */
+.gm__split-grid.is-resizing,
+.gm__split-grid.is-pane-dragging { user-select: none; -webkit-user-select: none; }
+.gm__split-grid.is-resizing-col { cursor: col-resize; }
+.gm__split-grid.is-resizing-row { cursor: row-resize; }
+.gm__split-grid.is-resizing .split-pane__field,
+.gm__split-grid.is-resizing .gm__field { pointer-events: none; }
+
+.split-resizers { position: absolute; inset: 0; z-index: 9; pointer-events: none; }
+.split-resizer {
+  position: absolute; pointer-events: auto; touch-action: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.split-resizer.is-col { width: 10px; margin-left: -5px; cursor: col-resize; }
+.split-resizer.is-row { height: 10px; margin-top: -5px; cursor: row-resize; }
+.split-resizer__line {
+  display: block; background: transparent; border-radius: 1px;
+  transition: background var(--t-fast), box-shadow var(--t-fast);
+}
+.split-resizer.is-col .split-resizer__line { width: 2px; height: 100%; }
+.split-resizer.is-row .split-resizer__line { height: 2px; width: 100%; }
+.split-resizer:hover .split-resizer__line,
+.split-resizer.is-dragging .split-resizer__line {
+  background: var(--mint-500);
+  box-shadow: 0 0 8px rgba(23, 249, 183, .65);
+}
+
+.split-pane__head.is-draggable .split-pane__owner { cursor: grab; }
+.gm__split-grid.is-pane-dragging .split-pane__head.is-draggable .split-pane__owner { cursor: grabbing; }
+.split-pane.is-drag-source { opacity: .72; }
+.split-pane.is-drag-over {
+  border-color: var(--mint-400);
+  box-shadow: inset 0 0 0 2px rgba(23, 249, 183, .55);
+}
+.split-pane__swap-hint {
+  position: absolute; inset: 0; z-index: 15; pointer-events: none;
+  display: grid; place-items: center;
+  background: rgba(23, 249, 183, .1);
+  color: var(--mint-300, var(--mint-400)); font-size: calc(.16 * var(--t)); font-weight: 700;
+  text-shadow: 0 .02rem .12rem rgba(0, 0, 0, .85);
+}
 
 @media (max-width: 900px) {
   .gm__split-grid.is-active { left: 1.35rem; }
 }
 @media (max-aspect-ratio: 1/1) {
-  .gm__split-grid.is-active.split-grid--n2 {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: repeat(2, minmax(0, 1fr));
+  .gm__split-grid.is-active:not(.is-custom-layout).split-grid--n2 {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: repeat(2, minmax(0, 1fr)) !important;
   }
-  .gm__split-grid.is-active.is-primary-span > .split-pane--0 { grid-row: auto; }
+  .gm__split-grid.is-active:not(.is-custom-layout).split-grid--n2 > .split-pane {
+    grid-area: auto !important;
+  }
 }
