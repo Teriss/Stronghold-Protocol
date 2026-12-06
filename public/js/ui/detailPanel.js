@@ -357,8 +357,67 @@ export function garrisonTypeIconKey(garrison) {
   return EVENT_ICON[garrison?.eventType] || 's_icon_bond';
 }
 
+/**
+ * Summarize a unit's effective IN_BATTLE stacking caps (`unitStatsEntry.garrisonCaps`):
+ * native finite caps each absorb any granted stacking caps (e.g. 华法琳) on top of their own
+ * cap raises (Mon3tr / 薇薇安娜 / 凛御银灰 / 坚雷指令) and per-trigger extras (阿米娅 / 魔王).
+ * Operators with no native stacking cap show their combined granted stacking cap.
+ * @param {any} garrisonCaps
+ * @returns {Array<{ base: number, bonus: number, total: number, native: boolean }>}
+ */
+export function summarizeGarrisonCaps(garrisonCaps) {
+  const entries = Array.isArray(garrisonCaps?.entries) ? garrisonCaps.entries : [];
+  if (!entries.length) return [];
+  const native = entries.filter((e) => e && !e.granted && e.baseCap > 0);
+  const granted = entries.filter((e) => e && e.granted && e.baseCap > 0);
+  const grantedTotal = granted.reduce((sum, e) => sum + (Number(e.total) || 0), 0);
+  if (native.length) {
+    return native.map((e) => {
+      const base = Math.floor(Number(e.baseCap) || 0);
+      const total = Math.floor(Number(e.total) || base) + grantedTotal;
+      return { base, bonus: Math.max(0, total - base), total, native: true };
+    });
+  }
+  if (granted.length) {
+    const base = granted.reduce((sum, e) => sum + Math.floor(Number(e.baseCap) || 0), 0);
+    const total = Math.floor(grantedTotal);
+    return [{ base, bonus: Math.max(0, total - base), total, native: false }];
+  }
+  return [];
+}
+
+/**
+ * Rewrite explicit cap numbers in a 特质 description (`至多[叠加]16层` → `至多[叠加]16+n层`)
+ * when live cap-raising / extra-layer effects apply (`bonus > 0`).
+ * @param {string} text @param {any} garrisonCaps
+ */
+export function annotateGarrisonCapText(text, garrisonCaps) {
+  if (typeof text !== 'string' || !text) return text;
+  const items = summarizeGarrisonCaps(garrisonCaps).filter((it) => it.native && it.bonus > 0);
+  if (!items.length) return text;
+  let out = text;
+  for (const { base, bonus } of items) {
+    const re = new RegExp(`(至多(?:叠加)?)(?:<@ba\\.vup>)?${base}(?:</>)?(层)`);
+    out = out.replace(re, `$1${base}<@ba.vup>+${bonus}</>$2`);
+  }
+  return out;
+}
+
+function GarrisonCapLine({ garrisonCaps }) {
+  const items = summarizeGarrisonCaps(garrisonCaps);
+  if (!items.length) return null;
+  return html`<p class="dgarrison__cap" data-testid="garrison-cap">
+    <span class="dgarrison__cap-k">${t('最终叠层上限')}</span>
+    <span class="dgarrison__cap-v num">
+      ${items.map((it, idx) => html`${idx > 0 ? html`<span class="dgarrison__cap-sep"> / </span>` : null}<span>${it.base}${it.bonus > 0 ? html`<b class="dgarrison__cap-bonus">+${it.bonus}</b><span class="dgarrison__cap-total"> = ${it.total}</span>` : null}</span>`)}
+    </span>
+  </p>`;
+}
+
 /** The operator's own effect (特质, garrisons.json): trigger chip + description, compact. */
-export function GarrisonBlock({ garrison, m, piece = null }) {
+export function GarrisonBlock({ garrison, m, piece = null, garrisonCaps = null }) {
+  const rawText = garrisonText(garrison, piece);
+  const text = garrisonCaps ? annotateGarrisonCapText(rawText, garrisonCaps) : rawText;
   return html`<section class="dgarrison" aria-label=${t('特质')} data-garrison=${garrison.garrisonId || ''}>
     <div class="dgarrison__head">
       <span class="dgarrison__k">${t('特质')}</span>
@@ -367,7 +426,8 @@ export function GarrisonBlock({ garrison, m, piece = null }) {
         ${garrison.eventTypeDesc || ''}
       </span>
     </div>
-    <${RichText} as="p" text=${garrisonText(garrison, piece)} class="dgarrison__text" />
+    <${RichText} as="p" text=${text} class="dgarrison__text" />
+    ${garrisonCaps ? html`<${GarrisonCapLine} garrisonCaps=${garrisonCaps} />` : null}
   </section>`;
 }
 
@@ -495,9 +555,14 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, bond
         <${BondChips} bondIds=${bondIds} bonds=${bonds} off=${offBonds} onBond=${onBond} granted=${grantedIds} />
       </div>
     </div>`;
+  const liveCaps = live?.garrisonCaps ?? null;
+  const gPiece = unitGarrisonTags ? { garrisonTags: unitGarrisonTags } : piece;
   blocks.garrison = garrisons.length > 1
-    ? garrisons.map(garrison => html`<${GarrisonBlock} key=${garrison.garrisonId} garrison=${garrison} m=${m} piece=${unitGarrisonTags ? { garrisonTags: unitGarrisonTags } : piece} />`)
-    : garrisons[0] ? html`<${GarrisonBlock} key="garrison" garrison=${garrisons[0]} m=${m} piece=${unitGarrisonTags ? { garrisonTags: unitGarrisonTags } : piece} />` : null;
+    ? garrisons.map((garrison, idx) => html`<${GarrisonBlock} key=${garrison.garrisonId} garrison=${garrison} m=${m} piece=${gPiece} garrisonCaps=${idx === 0 ? liveCaps : null} />`)
+    : garrisons[0] ? html`<${GarrisonBlock} key="garrison" garrison=${garrisons[0]} m=${m} piece=${gPiece} garrisonCaps=${liveCaps} />`
+      : (liveCaps && summarizeGarrisonCaps(liveCaps).length
+        ? html`<section key="garrison" class="dgarrison" aria-label=${t('特质')}><${GarrisonCapLine} garrisonCaps=${liveCaps} /></section>`
+        : null);
   blocks.trait = body.trait?.desc ? html`<p key="trait" class="dtrait"><${Icon} name="info" /><${RichText} text=${traitText(body, golden, lo)} /></p>` : null;
   // (`fr` is the body the unit fights with — a stand-in's record for a 补位 chess; `chess` is only the range's fallback)
   blocks.stats = chessStatsBlock({ rec: fr, chess: c, live });

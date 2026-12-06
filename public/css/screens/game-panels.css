@@ -203,6 +203,12 @@
 .dgarrison__type { display: inline-flex; align-items: center; gap: .04rem; font-size: calc(.12 * var(--t)); line-height: 1.5; color: var(--gold-2); padding: 0 .07rem 0 .03rem; border: 1px solid rgba(242, 189, 62, .4); }
 .dgarrison__icon { width: .18rem; height: .18rem; object-fit: contain; }
 .dgarrison__text { font-size: calc(.15 * var(--t)); line-height: 1.55; color: var(--text-hi); }
+.dgarrison__cap { display: flex; align-items: baseline; justify-content: space-between; gap: .08rem; margin-top: .02rem; padding-top: .04rem; border-top: 1px dashed rgba(242, 189, 62, .25); font-size: calc(.13 * var(--t)); line-height: 1.4; }
+.dgarrison__cap-k { color: var(--text-lo); font-weight: 700; letter-spacing: .04em; }
+.dgarrison__cap-v { color: var(--text-hi); font-weight: 700; }
+.dgarrison__cap-bonus { color: var(--mint-400, #4ed8af); font-weight: 900; }
+.dgarrison__cap-total { color: var(--text-lo); font-weight: 600; font-size: calc(.12 * var(--t)); }
+.dgarrison__cap-sep { color: var(--text-dim); }
 .dtag-loadout { display: inline-block; margin-left: .08rem; vertical-align: .02rem; font-size: calc(.11 * var(--t)); font-weight: 700; letter-spacing: .06em;
   padding: 0 .06rem; line-height: 1.6; background: var(--mint-500); color: #062019; }
 .dmodule { display: flex; align-items: center; flex-wrap: wrap; gap: .08rem; font-size: calc(.15 * var(--t)); }

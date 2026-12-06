@@ -483,6 +483,7 @@ export function unitStatsEntry(u, s = null) {
   const range = u?.side !== 'enemy' && Array.isArray(u?.liveRangeGrid)
     ? u.liveRangeGrid.filter((p) => Array.isArray(p) && Number.isInteger(p[0]) && Number.isInteger(p[1])).map((p) => [p[0], p[1]])
     : null;
+  const garrisonCaps = u?.side !== 'enemy' && typeof u?._garrisonCapsFn === 'function' ? u._garrisonCapsFn() : null;
   return {
     id: Number.isInteger(u?.id) ? u.id : null,
     uid: Number.isInteger(u?.uid) ? u.uid : null,
@@ -493,6 +494,7 @@ export function unitStatsEntry(u, s = null) {
     base: statView(base),
     ...(range ? { range } : {}),
     ...(isDir(u?.dir) ? { dir: u.dir } : {}),
+    ...(garrisonCaps ? { garrisonCaps } : {}),
     // the enemy card greys a SILENCE-format line (折射) from this; absent flags ⇒ not silenced
     silenced: !!(cur.flags && cur.flags.silence),
   };

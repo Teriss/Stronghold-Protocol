@@ -140,9 +140,52 @@ function dispatchInstallers(battle, slice) {
   installReaders(battle, by);
 }
 
+/**
+ * Effective IN_BATTLE layer-stacking caps of `unit` (after commandLayerCapBonus, applyStackMax from
+ * Mon3tr / 薇薇安娜 / 凛御银灰, granted stacking traits like 华法琳 / 寒芒克洛丝 / 远牙, and per-trigger
+ * extra_cnt from 阿米娅 / 魔王). Returned by unitStatsEntry for the in-match detail panel.
+ */
+export function unitGarrisonCaps(battle, unit) {
+  if (!battle || !unit || !Array.isArray(battle._garInstances)) return null;
+  let extraCnt = 0;
+  const ur = Number.isInteger(unit.tileR) ? unit.tileR : unit.homeR;
+  const uc = Number.isInteger(unit.tileC) ? unit.tileC : unit.homeC;
+  for (const it of battle._garInstances) {
+    if (it.key === 'act3autochess_gar_effect_ex_bond_cnt' && it.unit === unit) {
+      extraCnt += S.num(it.bb.extra_cnt, 0);
+    } else if (it.key === 'act1autochess_gar_event_addition_cnt') {
+      const h = it.unit;
+      if (!h || h === unit || h.ownerId !== unit.ownerId || h.removed) continue;
+      if (it.bbStr.range_id && it.bbStr.range_id !== '1-1') continue;
+      const hr = Number.isInteger(h.tileR) ? h.tileR : h.homeR;
+      const hc = Number.isInteger(h.tileC) ? h.tileC : h.homeC;
+      if (!Number.isInteger(hr) || !Number.isInteger(hc) || !Number.isInteger(ur) || !Number.isInteger(uc)) continue;
+      const [fr, fc] = frontOf(hr, hc, h.dir);
+      if (ur === fr && uc === fc) extraCnt += S.num(it.bb.extra_cnt, 0);
+    }
+  }
+  const entries = [];
+  for (const it of battle._garInstances) {
+    if (it.unit !== unit || it.payload) continue;
+    if (it.bbStr.garrison_type === 'garrison_trigger_buff') continue;
+    const baseCap = Math.floor(S.num(it.bb.max_add_count_per_battle, 0));
+    if (!(baseCap > 0) || !Number.isFinite(it.cap) || !(it.cap > 0)) continue;
+    const cap = Math.floor(it.cap);
+    const rawAdd = it.bbStr.bond_add_type === 'by_charcount_samerow'
+      ? Math.max(1, S.rowMates(battle, it.unit).length) * S.num(it.bb.bond_add_count_multi, S.num(it.bb.bond_add_count, 1))
+      : amountOf(battle, it);
+    const add = Math.max(0, Math.floor(rawAdd));
+    const extra = extraCnt > 0 && add > 0 ? Math.ceil(cap / add) * extraCnt : 0;
+    entries.push({ gid: it.gid, baseCap, cap, extra, total: cap + extra, granted: !!it.grantedBy });
+  }
+  if (!entries.length) return null;
+  return { entries, extraCnt };
+}
+
 /** IN_BATTLE traits of one unit that joined after the opening install (a bench summon). No ADD_BOND grants. */
 function installLate(battle, unit) {
   if (!S.isOp(unit)) return;
+  unit._garrisonCapsFn = () => unitGarrisonCaps(battle, unit);
   const owned = battle._garOwned;
   let set = owned.get(unit);
   const fresh = [];
@@ -180,6 +223,7 @@ export function install(battle) {
   };
   for (const u of battle.allyUnits) {
     if (!S.isOp(u)) continue;
+    u._garrisonCapsFn = () => unitGarrisonCaps(battle, u);
     for (const gid of garrisonIdsOf(u)) {
       const g = S.garrisonRecord(gid);
       if (g && g.eventType === 'IN_BATTLE') add(u, g);
