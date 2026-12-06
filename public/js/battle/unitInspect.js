@@ -493,6 +493,7 @@ export function inspectLiveUnit(battle, unitId, raw) {
     defId: u.defId || '',
     charId: chessRec?.charId || null,
     ownerId: u.ownerId || null,
+    skin: typeof u.skin === 'string' && u.skin ? u.skin : null,
     name,
     alive: !!u.alive,
     downed: !!u.downed,

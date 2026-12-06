@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { html, Icon } from './components.js';
 import { DetailPanel } from './detailPanel.js';
-import { Img } from './gameComponents.js';
+import { Img, OperatorImage, TokenAvatar } from './gameComponents.js';
 import { data } from '../data.js';
-import { chessAvatarUrl, enemyIconUrl, tokenAvatarUrl, itemIconUrl } from './assetUrls.js';
+import { enemyIconUrl, itemIconUrl } from './assetUrls.js';
 import { t } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
@@ -27,19 +27,16 @@ function StatDiff({ label, val, base, lowerBetter = false, suffix = '' }) {
 
 /**
  * Real-time unit inspector panel with HP/SP meters, live stat diffs, items, active status flags, and attributed Buffs.
- * @param {{ info: any, raw?: any, onClose: () => void, side?: 'left'|'right', onSwitchMode?: (() => void)|null, switchLabel?: string, className?: string }} props
+ * @param {{ info: any, raw?: any, chess?: any, ownerId?: string|null, skin?: string|null, onClose: () => void, side?: 'left'|'right', onSwitchMode?: (() => void)|null, switchLabel?: string, className?: string }} props
  */
-export function LiveUnitInspector({ info, raw = null, onClose, side = 'right', onSwitchMode = null, switchLabel = null, className = '' }) {
+export function LiveUnitInspector({ info, raw = null, chess = null, ownerId = null, skin = null, onClose, side = 'right', onSwitchMode = null, switchLabel = null, className = '' }) {
   if (!info) return null;
   const m = data.get('assets');
   const chessMap = raw?.chess || data.get('chess') || {};
   const itemMap = raw?.items || data.get('items') || {};
-  const chessRec = info.kind === 'op' ? (chessMap[info.defId] || (info.charId ? { charId: info.charId } : null)) : null;
-  const avatar = info.kind === 'op'
-    ? chessAvatarUrl(m, chessRec)
-    : info.kind === 'enemy'
-      ? enemyIconUrl(m, info.defId)
-      : tokenAvatarUrl(m, info.defId);
+  const chessRec = info.kind === 'op' ? (chess || chessMap[info.defId] || (info.charId ? { charId: info.charId, isGolden: info.golden } : null)) : null;
+  const resolvedOwnerId = ownerId ?? info.ownerId ?? undefined;
+  const resolvedSkin = skin ?? info.skin ?? null;
   const st = info.stats || {};
   const hpPct = st.maxHp > 0 ? Math.max(0, Math.min(100, (st.hp / st.maxHp) * 100)) : 0;
   const spPct = info.spCost > 0 && info.sp != null ? Math.max(0, Math.min(100, (info.sp / info.spCost) * 100)) : 0;
@@ -51,7 +48,11 @@ export function LiveUnitInspector({ info, raw = null, onClose, side = 'right', o
   >
     <header class="rp-inspector__head">
       <div class="rp-inspector__ava">
-        <${Img} src=${avatar} fallback=${html`<${Icon} name=${info.kind === 'enemy' ? 'skull' : 'user'} />`} />
+        ${info.kind === 'op'
+          ? html`<${OperatorImage} m=${m} chess=${chessRec} ownerId=${resolvedOwnerId} skin=${resolvedSkin} fallback=${html`<${Icon} name="user" />`} />`
+          : info.kind === 'token'
+            ? html`<${TokenAvatar} m=${m} tokenId=${info.defId} ownerId=${resolvedOwnerId ?? null} skin=${resolvedSkin} fallback=${html`<${Icon} name="user" />`} />`
+            : html`<${Img} src=${enemyIconUrl(m, info.defId)} fallback=${html`<${Icon} name="skull" />`} />`}
       </div>
       <div class="rp-inspector__title">
         <strong>${info.name}${info.golden ? html`<em class="rp-tag is-gold">${t('精锐')}</em>` : null}</strong>
@@ -167,6 +168,9 @@ export function UnitDetailHost({ detail, getInspect = null, raw = null, side = '
     return html`<${LiveUnitInspector}
       info=${liveInfo}
       raw=${raw}
+      chess=${detail?.chess || null}
+      ownerId=${detail?.ownerId ?? null}
+      skin=${detail?.skin ?? null}
       side=${side}
       className="rp-inspector--game"
       onClose=${onClose}
