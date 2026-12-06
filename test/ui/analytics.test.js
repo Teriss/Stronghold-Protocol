@@ -152,4 +152,33 @@ describe('poolTracker: copy-weighted shop odds and remaining copies', () => {
     assert.ok(Math.abs(probSum - 1) < 1e-9);
     assert.ok(c1.rollProb > 0.9);
   });
+
+  it('uses authoritative server pool and poolCaps directly when provided', () => {
+    const chessMap = {
+      c1_a: { name: 'Fang', tier: 1, bonds: ['b1'], baseId: 'c1_a' },
+      c2_a: { name: 'Kroos', tier: 2, bonds: ['b1'], baseId: 'c2_a' },
+      c3_a: { name: 'BannedOp', tier: 1, bonds: ['b2'], baseId: 'c3_a' },
+    };
+    const model = computePoolOdds({
+      chessMap,
+      shopLevel: 2,
+      shopSlots: 5,
+      isCoop: true,
+      priv: { board: [], hand: [], temp: [] },
+      peekOps: null,
+      pool: { c1_a: 15, c2_a: 20 },
+      poolCaps: { c1_a: 24, c2_a: 28 },
+    });
+
+    assert.equal(model.rows.some((r) => r.id === 'c3_a'), false);
+    const c1 = model.rows.find((r) => r.id === 'c1_a');
+    const c2 = model.rows.find((r) => r.id === 'c2_a');
+    assert.equal(c1.cap, 24);
+    assert.equal(c1.left, 15);
+    assert.equal(c1.used, 9);
+    assert.equal(c2.cap, 28);
+    assert.equal(c2.left, 20);
+    assert.equal(c2.used, 8);
+    assert.equal(model.totalEligibleLeft, 35);
+  });
 });

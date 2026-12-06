@@ -200,10 +200,17 @@ export class SharedPool {
     return null;
   }
 
-  /** { baseId: left } snapshot (tests / diagnostics). */
+  /** { baseId: left } snapshot (tests / diagnostics / public pool tracker). */
   snapshot() {
     const o = {};
     for (const [id, e] of this.entries) o[id] = Math.max(0, e.left);
+    return o;
+  }
+
+  /** { baseId: cap } capacity map matching snapshot(). */
+  caps() {
+    const o = {};
+    for (const [id, e] of this.entries) o[id] = e.cap;
     return o;
   }
 
