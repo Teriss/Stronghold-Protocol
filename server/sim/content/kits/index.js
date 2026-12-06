@@ -167,6 +167,9 @@ export const OPERATOR_KIT_FILES = Object.freeze([
   'op-dminon.js',
   'op-oxi.js',
   'op-morphs.js',
+  'op-yato2.js', // [LOCAL PATCH] 麒麟R夜刀
+  'op-oblvns.js', // [LOCAL PATCH] 丰川祥子
+  'op-makoto.js', // [LOCAL PATCH] 结城理
 ]);
 
 /**

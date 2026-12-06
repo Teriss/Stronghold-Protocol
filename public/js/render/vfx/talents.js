@@ -191,6 +191,11 @@ export function formModes(idx, unitKey) {
     const sw = (n.switchMode || []).find((x) => hasMode(x?.mode));
     if (fatal && sw) out.doll ??= sw.mode;
   }
+  if (unitKey === 'char_4217_makoto') {
+    for (const [form, mode] of [['orpheus', 'Stand_S1'], ['thanatos', 'Stand_S2'], ['thanatosR', 'Stand_S3_1'], ['orpheusR', 'Stand_S3_2']]) {
+      if (hasMode(mode)) out[form] ??= mode;
+    }
+  }
   return out;
 }
 

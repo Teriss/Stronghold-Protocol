@@ -620,7 +620,8 @@ html[data-sp-slot~="shop_card_empty"] .shopbar .scard.scard--vacant > :is(.scard
 /* The shop background's shadow (§37.238): a theme's own picture across the screen's bottom edge, as high as ac_n_initial's
    bg_shadow (237 units, about 284 px at 1600×900), stretched; the official shadow layer steps aside (a 乌萨斯齐心团 /
    可露希尔 decoration never shows with a theme's own pack). */
-html[data-sp-slot~="shop_shadow"] .gm__hud > .shopbg::before {
+html[data-sp-slot~="shop_shadow"] .gm__hud > .shopbg::before,
+html[data-sp-slot~="shop_shadow"] .split-pane > .shopbg::before {
   content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(237 * .0144rem); pointer-events: none;
   background: var(--sp-img-shop_shadow) center / 100% 100% no-repeat;
 }

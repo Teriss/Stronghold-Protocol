@@ -501,7 +501,7 @@ export class FxWiring {
    * SkillFx.state), the mode its skill plan names (`modeName`, skills.js) or, without a plan, `S<n>` for skill n; an
    * enemy in a form the index names a mode for (skillfx.js formMode: Reborn, Stone, Fly …), that mode; else `Default`.
    */
-  mode(u, v, skillOn) {
+  mode(u, v, skillOn, { forAttack = true } = {}) {
     const modes = u?.modes || [];
     if (!modes.length) return null;
     const st = this.skills.state(v, skillOn);
@@ -513,10 +513,10 @@ export class FxWiring {
       const m = modeVariant(modes, name || sn, this._facing(v), !name);
       if (m) return m;
     }
-    // a form the data ties to a mode (talents.js formModes: a 重生's second form, a husk, a 傀儡师's 替身 → 风丸's Stand),
-    // else a form named like a mode
+    // a form the data ties to a mode (talents.js formModes: a 重生's second form, a husk, a 傀儡师's 替身 → 风丸's Stand,
+    // 结城理's personas Stand_S1 / Stand_S2 / Stand_S3_1 / Stand_S3_2), else a form named like a mode
     const fm = formMode(u, this.formOf(v), this.formMap(this.unitKeyOf(v)));
-    if (fm) { const m = modes.find((x) => x.name === fm); if (m && (m.attack || m.combat)) return m; }
+    if (fm) { const m = modes.find((x) => x.name === fm); if (m && (!forAttack || m.attack || m.combat)) return m; }
     return modeVariant(modes, 'Default', this._facing(v)) || modes.find((x) => x.name === 'Default') || modes[0];
   }
 
@@ -984,6 +984,8 @@ export class FxWiring {
     if (a) this._casts(a, src, tgt, phase, { owner: !again });
     if (sk) { this.skills.casts(sk, src, tgt, phase, { owner: !again }); if (!again) this.skills.attacked(sk); }
     if (!again) this.attackN.set(id, nth + 1);
+    // 丰川祥子's kit streams its own note positions and hits, including follow-up notes.
+    if (kind === 'none' && this.unitKeyOf(src) === 'char_4182_oblvns') return true;
     // a delayed shell (the sim's 'mortar': 帝国炮火先兆者's kitShell — its damage comes with the kit's 'bombard' SHELL_FLIGHT
     // s later, docs/SIM.md): no projectile flown and no hit window here; the official shell — its target's crosshair,
     // its falling missile and its explosion — plays with the kit's 'bombardShell' / 'bombard' (skills.js EMPPNT_SHELL)

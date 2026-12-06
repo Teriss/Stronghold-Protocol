@@ -245,14 +245,14 @@ export function seedAssets(store) {
 /**
  * Create a field view in `host`: the render engine when available, else the DOM fallback.
  * @param {HTMLElement} host
- * @param {{ signal?: AbortSignal, hud?: any, padding?: any }} [options] Cancels a pending mount without creating a fallback.
+ * @param {{ signal?: AbortSignal, hud?: any, padding?: any, board?: string, primary?: boolean, audio?: any }} [options] Cancels a pending mount without creating a fallback.
  * @returns {Promise<ReturnType<typeof guardView>>}
  */
-export async function mountFieldView(host, { signal, hud = hudBands, padding = hudPadding } = {}) {
+export async function mountFieldView(host, { signal, hud = hudBands, padding = hudPadding, board, primary = true, audio: audioOpt = audio } = {}) {
   checkActive(signal);
   const pref = renderPref();
   let fallbackReason = 'explicit';
-  const opts = { data, assets: data.get('assets'), audio, settings: settingsStore.get(), padding, hud, themeFetch };
+  const opts = { data, assets: data.get('assets'), audio: audioOpt, settings: settingsStore.get(), padding, hud, themeFetch, primary, ...(board ? { board } : {}) };
   if (pref !== 'fallback') {
     const controller = new AbortController();
     const onAbort = () => controller.abort(abortError(signal));
@@ -302,13 +302,18 @@ export async function mountFieldView(host, { signal, hud = hudBands, padding = h
 /**
  * Preact hook: mount a field view into `hostRef` once; returns { view, kind } (view null while loading).
  * @param {{ current: HTMLElement|null }} hostRef
+ * @param {{ primary?: boolean, board?: string, hud?: any, padding?: any }} [opts]
  */
-export function useFieldView(hostRef) {
+export function useFieldView(hostRef, { primary = true, board, hud = hudBands, padding = hudPadding } = {}) {
   const [state, setState] = useState({ view: null, kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const retries = useRef(0);
   const automaticRetries = useRef(0);
   const viewRef = useRef(null);
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
+  const paddingRef = useRef(padding);
+  paddingRef.current = padding;
   useEffect(() => {
     let dead = false, retrying = false;
     let retryTimer = null;
@@ -324,14 +329,20 @@ export function useFieldView(hostRef) {
       retrying = true; budget.current++; setAttempt((n) => n + 1);
     };
     const onRetry = () => retry(false);
-    mountFieldView(host, { signal: controller.signal }).then((view) => {
+    mountFieldView(host, {
+      signal: controller.signal,
+      primary,
+      board,
+      hud: (k, sz, o) => (typeof hudRef.current === 'function' ? hudRef.current(k, sz, o) : hudRef.current),
+      padding: (k, sz) => (typeof paddingRef.current === 'function' ? paddingRef.current(k, sz) : paddingRef.current),
+    }).then((view) => {
       if (dead) { view.destroy(); return; }
       viewRef.current = view;
       if (view.kind === 'engine') { retries.current = 0; automaticRetries.current = 0; }
       // Preserve the upstream skin/identity initialization before the first board arrives.
       view.setMe?.(store.get().me?.playerId || null);
       view.setSkins?.(store.get().match?.public?.players);
-      globalThis.__SP_VIEW__ = view; // dev / E2E introspection (view.raw.stats?.())
+      if (primary) globalThis.__SP_VIEW__ = view; // dev / E2E introspection (view.raw.stats?.())
       setState({ view, kind: view.kind });
       // A page reopened directly into a match has no pre-game time to warm its renderer. The shared imports/Pixi
       // download can finish after the first 12 s timeout: recover without requiring a tab switch or window restore.
@@ -349,6 +360,8 @@ export function useFieldView(hostRef) {
       if (s.match?.public?.players !== prev.match?.public?.players) viewRef.current?.setSkins?.(s.match?.public?.players);
     });
     const onResize = () => viewRef.current?.resize();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onResize) : null;
+    ro?.observe(host);
     // Events can retry sooner than the timer, but never race it into duplicate mounts. Automatic failures must not
     // consume the two existing user-event retries before a long outage ends or the player returns to the tab.
     window.addEventListener('resize', onResize);
@@ -360,14 +373,15 @@ export function useFieldView(hostRef) {
       controller.abort();
       unsub();
       unsubCues(); unsubSkins();
+      ro?.disconnect();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('online', onRetry);
       document.removeEventListener('visibilitychange', onRetry);
       // the dev hook must not keep the destroyed view — and through its host the whole detached match screen — alive
-      if (viewRef.current && globalThis.__SP_VIEW__ === viewRef.current) globalThis.__SP_VIEW__ = null;
+      if (primary && viewRef.current && globalThis.__SP_VIEW__ === viewRef.current) globalThis.__SP_VIEW__ = null;
       viewRef.current?.destroy();
       viewRef.current = null;
     };
-  }, [attempt]);
+  }, [attempt, primary]);
   return state;
 }

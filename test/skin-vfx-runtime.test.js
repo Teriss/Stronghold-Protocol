@@ -188,3 +188,26 @@ test('legacy index shifts affect base-mount fallback but never skin-specific poi
   assert.deepEqual(skinPoint(w.skinOfView(src), 'hit', false).pos, [0, 0.9, -1]);
   assert.deepEqual(skinPoint(w.skinOfView(src), 'muzzle', false).pos, [1, 0, -2]);
 });
+
+test('tracked note bindings resolve the caster skin replacement for trails and hits', async () => {
+  const { w, src, tgt, calls, idx, installed } = fixture();
+  await w.ready();
+  idx.projectiles.projectile_chr_oblvns_s3_phy = { main: 'oblvns_skill_03_trail_02', onHit: ['oblvns_skill_03_hit_02'] };
+  idx.skinFx[OUTFIT].replace.oblvns_skill_03_trail_02 = 'oblvns_skill_03_trail_02_skin';
+  idx.skinFx[OUTFIT].replace.oblvns_skill_03_hit_02 = 'oblvns_skill_03_hit_02_skin';
+  installed
+    .add('oblvns_skill_03_trail_02')
+    .add('oblvns_skill_03_trail_02_skin')
+    .add('oblvns_skill_03_hit_02')
+    .add('oblvns_skill_03_hit_02_skin');
+  w.skills.units.set(src.id, { id: src.id, v: src, skillId: 'skchr_oblvns_3', loops: [], tracks: [] });
+  w.view = (id) => (id === src.id ? src : id === tgt.id ? tgt : null);
+  assert.equal(w.skills.simFx('oblvnsTrail', 11, 9, { src: src.id, note: 1, skill: 'projectile_chr_oblvns_s3_phy', dc: 1, dr: 0, age: 0.1 }), true);
+  assert.equal(calls[0].key, 'oblvns_skill_03_trail_02_skin');
+  assert.equal(w.skills.simFx('oblvnsTrail', 12, 9, { src: src.id, note: 1, skill: 'projectile_chr_oblvns_s3_phy', dc: 1, dr: 0, age: 0.2 }), true);
+  assert.equal(calls.length, 1, 'subsequent samples reuse the same tracked skin trail');
+  assert.equal(w.skills.simFx('oblvnsNote', 14, 9, { src: src.id, id: tgt.id, skill: 'projectile_chr_oblvns_s3_phy' }), true);
+  assert.equal(calls[1].key, 'oblvns_skill_03_hit_02_skin');
+  assert.equal(w.skills.simFx('oblvnsTrailEnd', 14, 9, { src: src.id, note: 1 }), true);
+  assert.equal(calls[0].h.alive, false);
+});

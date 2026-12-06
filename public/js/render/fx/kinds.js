@@ -45,6 +45,8 @@ export const FX_KINDS = Object.freeze({
   // a dollkeeper knocked out as its <替身> (sim professions.js): only its model form goes back to the 本体 for the
   // redeploy — the 替身's death clip already shows the knock-out, nothing is drawn
   dollEnd: { a: 'none', c: 0xd8b0ff },
+  // 结城理's persona (sim kits/ops/op-makoto.js): only the model form changes, to the persona's clips (FORMS)
+  persona: { a: 'none', c: 0xd8b0ff },
   // 乌啾 S2 cosmetic signals (ver-turdus.js). Nothing procedural: 官方特效 off stays as it was
   // (a new 'buff' or 'spark' kind would draw a marker the client did not draw before).
   turdusCamou: { a: 'none' },
@@ -101,6 +103,24 @@ export const FX_KINDS = Object.freeze({
   veenBounce: { a: 'counter', c: 0xffd27a }, veenVolley: { a: 'volley', c: 0xffd27a },
   harpoon: { a: 'beam', c: 0xd0c0a0 }, arrowRain: { a: 'volley', c: 0xfff2d0 }, mark: { a: 'reticle', c: 0xff7b8a },
   bounce: { a: 'counter', c: 0xffd9a0 }, dying: { a: 'mark', c: 0xff5a4a },
+  // 丰川祥子's note striking an enemy (sim kits/ops/op-oblvns.js NOTE_FX)
+  oblvnsNote: { a: 'counter', c: 0xff8fc8 },
+  oblvnsTrail: { a: 'none' },
+  oblvnsTrailEnd: { a: 'none' },
+  // 结城理 (op-makoto.js) & 麒麟R夜刀 (op-yato2.js) official VFX cues (procedural stays clean when 官方特效 is off)
+  makotoChange: { a: 'none' },
+  makotoS2Hit: { a: 'none' },
+  makotoExecute: { a: 'strike', c: 0x6ea8ff },
+  makotoWeakHit: { a: 'none' },
+  makotoS3Heal: { a: 'none' },
+  makotoAllOutStart: { a: 'none' },
+  yato2Born: { a: 'none' },
+  yato2S1Combo: { a: 'none' },
+  yato2S2Hit: { a: 'none' },
+  yato2DashForm: { a: 'none' },
+  yato2Dash: { a: 'none' },
+  yato2DashEnd: { a: 'none' },
+  yato2S3End: { a: 'none' },
   // beams
   beam: { a: 'beam', c: 0xff7a5a }, link: { a: 'beam', c: 0x9ff0dc }, lightning: { a: 'bolt', c: 0xc9a2ff }, tentacle: { a: 'beam', c: 0x5fe0ff },
   sandChains: { a: 'beam', c: 0xd8c8a0 }, sandChainsCharged: { a: 'beam', c: 0xffd45a },

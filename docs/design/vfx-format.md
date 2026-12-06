@@ -1563,6 +1563,11 @@ index.json — version 1 and the version 2 fields (§33.12, §33.15; Phase 3c) �
     `oxi:heatwave`, a binding's `tag` filter) plays the projectile's `oxi_skill_03_hit_01` where the kit's explosion is
     and stops the shot whose drawn head is nearest (`ends` of a lanes binding, within `LANE_HIT_REACH` 1.25 tiles
     [ASSUMED]). The sim sends no event per shot (one per tick would move the goldens' fx counts).
+    塔露拉 S2's `oxi:retaliate` blast places the skill prefab's `_inputTargetEffects` hit at the retaliation centre.
+    丰川祥子's notes send their own positions and hit events, with the unpacked projectile key selecting its `main` and
+    `onHit` effects. A `trackId` binding keeps one trail per note even when several use the same prefab. Position and
+    heading blend on the presentation clock over at most 0.1 s. The
+    `stopTrack` event ends that trail. If playback drops an event, the trail also expires after 0.6 s without a sample.
   - A kit fx kind the skill's own official effects stand for is skipped while the skill lasts (`FX_COVER`: on, its
     activation frame, `COVER_AFTER_S` = 1 s after its end [ASSUMED], or a binding of the owner still held) when the
     skill's plan has an installed prefab: 莫斯提马 S2's zone, 白面鸮 S2's and 流明 S1's heal fields (his: the skill's

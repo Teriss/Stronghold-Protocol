@@ -59,13 +59,14 @@ function charBackdrop(groups, themeId, plateUrl) {
 
 // The freeze button's states as the panel_shop_main prefabs switch them: group_lock (the shop is not frozen, it reads
 // 冻结) is frozen_bg_normal; group_unlock (frozen, it reads 解冻) is frozen_bg_unselect (ac_n_initial) or
-// frozen_bg_unlock (乌萨斯齐心团, 可露希尔); group_disable is bg_lock or frozen_bg_disable.
+// frozen_bg_unlock (乌萨斯齐心团, 可露希尔); group_disable is frozen_bg_disable or (ac_n_initial) bg_lock.
+// Dedicated button lock sprites come before bg_lock because 可露希尔's bg_lock (176×200) is a card lock, not a button.
 const CHROME_SPRITES = Object.freeze({
   refresh: Object.freeze(['sprites/refresh_bg_normal.webp']),
-  refreshLock: Object.freeze(['sprites/bg_lock.webp', 'sprites/refresh_bg_lock.webp', 'sprites/refresh_bg_disable.webp']),
+  refreshLock: Object.freeze(['sprites/refresh_bg_lock.webp', 'sprites/refresh_bg_disable.webp', 'sprites/bg_lock.webp']),
   frozen: Object.freeze(['sprites/frozen_bg_normal.webp']),
   frozenOn: Object.freeze(['sprites/frozen_bg_unselect.webp', 'sprites/frozen_bg_unlock.webp']),
-  frozenLock: Object.freeze(['sprites/bg_lock.webp', 'sprites/frozen_bg_disable.webp']),
+  frozenLock: Object.freeze(['sprites/frozen_bg_disable.webp', 'sprites/bg_lock.webp']),
   money: Object.freeze(['sprites/bg_money.webp']),
   costFree: Object.freeze(['sprites/cost_free.webp']),
 });
@@ -912,8 +913,8 @@ export function regChromeStyle(urls) {
   put('--reg-frozen-icon', urls.frozenIcon);
   put('--reg-frozen-icon-on', urls.frozenIconOn);
   // A plate drawn from a sprite has no colour box behind it (pill and shadow edges stay transparent).
-  if (style['--reg-refresh']) style['--reg-refresh-bg'] = 'transparent';
-  if (style['--reg-frozen']) style['--reg-frozen-bg'] = 'transparent';
+  if (style['--reg-refresh'] || style['--reg-refresh-lock']) style['--reg-refresh-bg'] = 'transparent';
+  if (style['--reg-frozen'] || style['--reg-frozen-on'] || style['--reg-frozen-lock']) style['--reg-frozen-bg'] = 'transparent';
   put('--reg-char', urls.char);
   // a cut-out plate's backdrop (§37.235): sizes as unitless fractions of the card's box (css `--fw` / `--fh` live there)
   if (style['--reg-char'] && urls.charBack && regCssUrl(urls.charBack.url)) {

@@ -126,6 +126,14 @@ export function normalizeSnapshot(snap) {
   }
   const ammo = countList(snap.ammo, units), wolves = countList(snap.wolves, units), coins = countList(snap.coins, units);
   const energy = countList(snap.energy, units), charges = countList(snap.charges, units);
+  let fever = null;
+  if (Array.isArray(snap.fever)) {
+    for (const e of snap.fever) {
+      if (!Array.isArray(e) || !units.has(e[0]) || !Number.isFinite(e[1])
+          || !Number.isFinite(e[2]) || !Number.isFinite(e[3]) || e[3] <= 0) continue;
+      (fever || (fever = new Map())).set(e[0], [clamp(e[1], 0, 1), Math.max(0, e[2]), e[3]]);
+    }
+  }
   let layers = null;
   if (Array.isArray(snap.layers)) {
     for (const e of snap.layers) {
@@ -178,7 +186,7 @@ export function normalizeSnapshot(snap) {
       (face || (face = new Map())).set(e[0], e[1]);
     }
   }
-  return { t, units, down, ammo, wolves, coins, energy, charges, layers, neg, motes, stand, standCut, face, raw: snap };
+  return { t, units, down, ammo, wolves, coins, energy, charges, fever, layers, neg, motes, stand, standCut, face, raw: snap };
 }
 
 /**
@@ -461,6 +469,7 @@ export class SnapshotBuffer {
       o.coins = A.coins?.get(id) ?? null;
       o.energy = A.energy?.get(id) ?? null;
       o.charges = A.charges?.get(id) ?? null;
+      o.fever = A.fever?.get(id) ?? null;
       o.layers = A.layers?.get(id) ?? 0;
       o.neg = A.neg ? A.neg.get(id) || 0 : 0;
       o.motes = A.motes ? A.motes.get(id) || null : null;

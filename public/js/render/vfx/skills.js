@@ -1461,7 +1461,87 @@ const binding = (o) => Object.freeze({
   }))) } : {}),
   ...(o.slots ? { slots: Object.freeze(o.slots) } : {}),
 });
+
+function noteBindings(suffixes) {
+  const cases = suffixes.map((suffix) => {
+    const projectile = `projectile_chr_oblvns${suffix}`;
+    return { projectile, tag: projectile };
+  });
+  return Object.freeze({
+    oblvnsTrail: binding({ owner: 'src', track: true, trackId: 'note', part: 'main', cases }),
+    oblvnsTrailEnd: binding({ owner: 'src', stopTrack: 'note' }),
+    oblvnsNote: binding({ owner: 'src', at: 'target', target: 'id', oneshot: true, part: 'onHit', cases }),
+  });
+}
+
+function makotoCommonBindings(extra = {}) {
+  return Object.freeze({
+    makotoChange: binding({ owner: 'id', oneshot: true, keys: ['makoto_change_01'] }),
+    makotoAllOutStart: binding({ owner: 'id', oneshot: true, keys: ['makoto_change_01', 'makoto_talent_chance_01', 'makoto_talent_start_01'] }),
+    aoe: binding({ owner: 'id', at: 'point', oneshot: true, tag: 'makoto:allOut', keys: ['makoto_talent_finish_01'] }),
+    ...extra,
+  });
+}
+
 export const FX_BINDINGS = Object.freeze({
+  skchr_oblvns_1: noteBindings(['', '_talent', ...Array.from({ length: 8 }, (_, i) => `_s1_${i + 1}`)]),
+  skchr_oblvns_2: noteBindings(['_s2', '_s2_t', '_s2_slow', '_s2_slow_t']),
+  skchr_oblvns_3: noteBindings(['', '_talent', '_s3_phy', '_s3_mag']),
+  // 结城理 (op-makoto.js): instant cast enters a persona mode (Stand_S1..S3_2 handled via formModes + TalentFx);
+  // these bind the switch flash, S2 hit/execute, S3 weakness hit/delayed heal, and T2 All-Out Attack.
+  skchr_makoto_1: makotoCommonBindings(),
+  skchr_makoto_2: makotoCommonBindings({
+    makotoS2Hit: binding({ owner: 'src', at: 'target', target: 'id', oneshot: true, keys: ['makoto_skill_02_hit_01'] }),
+    makotoExecute: binding({ owner: 'src', at: 'target', target: 'id', oneshot: true, keys: ['makoto_skill_02_hit_01_finish'] }),
+  }),
+  skchr_makoto_3: makotoCommonBindings({
+    makotoWeakHit: binding({
+      owner: 'src', at: 'target', target: 'id', oneshot: true,
+      cases: [
+        { tag: 'makoto:weakPhys', keys: ['makoto_skill_03_p1_weak_01', 'makoto_skill_03_p1_hit_02'] },
+        { tag: 'makoto:weakArts', keys: ['makoto_skill_03_p1_weak_01', 'makoto_skill_03_p1_hit_01'] },
+      ],
+    }),
+    makotoS3Heal: binding({ owner: 'src', at: 'target', target: 'id', oneshot: true, keys: ['makoto_skill_03_p2_heal_01'] }),
+  }),
+  // 麒麟R夜刀 (op-yato2.js): S1 deploy + 6-hit combo flashes, S2 deploy + 16-slash random hits,
+  // S3 spinning lightning dash projectile (projectile_chr_yato2_s3), hit sparks, stop burst, and landing flash.
+  skchr_yato2_1: Object.freeze({
+    yato2Born: binding({ owner: 'id', oneshot: true, tag: 'yato2:born1', keys: ['yato2_birth_01_start'] }),
+    yato2S1Combo: binding({
+      owner: 'id', oneshot: true,
+      cases: [
+        { tag: 'yato2:s1Head', keys: ['yato2_skill_01_start_c_01', 'yato2_skill_01_start_c_02'] },
+        { tag: 'yato2:s1Tail', keys: ['yato2_skill_01_start_c_03', 'yato2_skill_01_start_c_03_02'] },
+      ],
+    }),
+  }),
+  skchr_yato2_2: Object.freeze({
+    yato2Born: binding({
+      owner: 'id', oneshot: true, until: 'skill', tag: 'yato2:born2',
+      keys: [
+        'yato2_birth_02_start',
+        'yato2_skill_02_start_01', 'yato2_skill_02_start_02', 'yato2_skill_02_start_03',
+        'yato2_skill_02_start_04', 'yato2_skill_02_start_05', 'yato2_skill_02_start_06',
+        'yato2_skill_02_start_07', 'yato2_skill_02_start_08', 'yato2_skill_02_start_09',
+        'yato2_skill_02_start_10', 'yato2_skill_02_start_02_01',
+      ],
+    }),
+    yato2S2Hit: binding({
+      owner: 'src', at: 'target', target: 'id', oneshot: true,
+      cases: [
+        { tag: 'yato2:s2Hit0', keys: ['yato2_skill_02_hit_01'] },
+        { tag: 'yato2:s2Hit1', keys: ['yato2_skill_02_hit_02'] },
+        { tag: 'yato2:s2Hit2', keys: ['yato2_skill_02_hit_03'] },
+      ],
+    }),
+  }),
+  skchr_yato2_3: Object.freeze({
+    yato2Dash: binding({ owner: 'id', track: true, trackId: 'dash', projectile: 'projectile_chr_yato2_s3', part: 'main' }),
+    yato2DashEnd: binding({ owner: 'id', stopTrack: 'dash', at: 'point', oneshot: true, keys: ['yato2_skill_03_start_02_end'] }),
+    slash: binding({ owner: 'src', at: 'target', target: 'id', oneshot: true, tag: 'yato2:dash', keys: ['yato2_skill_03_hit_01'] }),
+    yato2S3End: binding({ owner: 'id', oneshot: true, replacesEnd: true, keys: ['yato2_skill_03_end_start'] }),
+  }),
   // Existing kit event supplies the elimination position (no invented projectile collision or ally trigger).
   skchr_yu_3: Object.freeze({ firewallBlock: binding({ owner: 'id', at: 'point', oneshot: true, keys: ['yu_skill3_annex_01'] }) }),
   // 克莱门莎 S3 (op-clemnt.js bombard): the kit marks an enemy's tile ('lock': id = the enemy, src = her) and strikes it
@@ -1606,6 +1686,10 @@ export const FX_BINDINGS = Object.freeze({
   skchr_jesca2_3: Object.freeze({
     bombardShell: binding({ owner: 'id', launch: 'ExtraBomb', projectile: 'projectile_chr_jesca2_s3_bomb', during: true }),
     bombard: binding({ owner: 'id', keys: ['jesca2_skill_03_hit_02'], at: 'point', oneshot: true, ends: 'bombardShell' }),
+  }),
+  // 塔露拉 S2: the counter's prefab places its _inputTargetEffects on the retaliation centre.
+  skchr_oxi_2: Object.freeze({
+    blast: binding({ owner: 'id', keys: ['oxi_skill_02_hit_01'], at: 'point', oneshot: true, tag: 'oxi:retaliate' }),
   }),
   // 塔露拉 S3 日冕重烈 (kits/ops/op-oxi.js volley / explode; history §37.354, player report 「塔露拉3技能没有特效」): the kit
   // sends one 'heatwave' per volley (id = her, at her tile, `dir`, `n` lanes) and moves the 簇火 itself. The client's

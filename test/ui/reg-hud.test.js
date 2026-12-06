@@ -161,7 +161,7 @@ test('chrome sprites prefer the active official pack, then ac_n_initial, and ski
       'sprites/frozen_bg_normal.webp', 'sprites/frozen_bg_unlock.webp', 'sprites/shop_level_3.webp',
     ]),
     'themes/ac_s_closur': group('ac_s_closur', [
-      'sprites/closure_back_active.webp', 'sprites/bg_open.webp', 'sprites/refresh_bg_normal.webp', 'sprites/frozen_bg_unlock.webp',
+      'sprites/closure_back_active.webp', 'sprites/bg_open.webp', 'sprites/bg_lock.webp', 'sprites/refresh_bg_normal.webp', 'sprites/refresh_bg_lock.webp', 'sprites/frozen_bg_unlock.webp',
       'sprites/frozen_bg_disable.webp', 'sprites/refresh_icon.webp', 'sprites/refresh_icon_bg.webp',
     ]),
   };
@@ -200,6 +200,7 @@ test('chrome sprites prefer the active official pack, then ac_n_initial, and ski
   assert.deepEqual([backStyle['--reg-char-back-w'], backStyle['--reg-char-back-h'], backStyle['--reg-char-back-b']], ['1.2891', '1.32584', '0.04494']);
   assert.deepEqual([backStyle['--reg-char-base'], backStyle['--reg-char-bg']], ['none', 'transparent'], 'no dark green under it');
   assert.equal(regChromeStyle(iron)['--reg-char-back'], undefined);
+  assert.equal(closur.refreshLock, '/assets/local/themes/ac_s_closur/sprites/refresh_bg_lock.webp');
   assert.equal(closur.frozenLock, '/assets/local/themes/ac_s_closur/sprites/frozen_bg_disable.webp');
   assert.equal(closur.refreshIcon, '/assets/local/themes/ac_s_closur/sprites/refresh_icon.webp');
   assert.equal(closur.refreshIconBg, '/assets/local/themes/ac_s_closur/sprites/refresh_icon_bg.webp');
@@ -788,6 +789,12 @@ test('规程 freeze and refresh keep the plate, the label and a 31px glyph (#102
   assert.match(css, /\.shopbar--reg \.toolbtn--amber > \.toolbtn__img \{ background-image: var\(--reg-refresh-icon, none\); \}/);
   assert.match(css, /\.shopbar--reg \.toolbtn > \.toolbtn__lbl \{ position: relative; z-index: 1; \}/);
   assert.match(css, /\.shopbar--reg\[data-reg-theme="ac_s_closur"\] \.toolbtn > \.toolbtn__img,[\s\S]*?display: none;/);
+  assert.match(css, /\.shopbar--reg \.toolbtn \{[^}]*transition: none;/);
+  assert.match(css, /\.shopbar--reg \.toolbtn:focus-visible \{[^}]*outline: none;[^}]*box-shadow: none;/);
+  assert.match(css, /\.shopbar--reg \.toolbtn--ice:not\(\.is-on\):hover:not\(:disabled\) \{[^}]*box-shadow: none;/);
+  assert.match(css, /\.shopbar--reg \.toolbtn--ice\.is-on:hover:not\(:disabled\) \{[^}]*box-shadow: none;/);
+  assert.match(css, /\.shopbar--reg \.toolbtn--amber:hover:not\(:disabled\) \{[^}]*box-shadow: none;/);
+  assert.match(css, /\.shopbar--reg\[data-reg-theme="ac_s_closur"\] \.toolbtn--amber:disabled > \.toolbtn__ticon \{ display: none; \}/);
   const coarse = /\.sp-coarse \.shopbar--reg \.toolbtn \{([^}]*)\}/.exec(css);
   assert.ok(coarse, 'the plate has its own coarse rule');
   assert.doesNotMatch(coarse[1], /--tap-min/);

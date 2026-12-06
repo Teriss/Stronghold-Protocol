@@ -93,6 +93,7 @@ export class BattleEvents {
    *         dying ones in their death window included.
    *   face: [[id, ±1]] — a scripted horizontal sign (心虚设计师, mem.publishFacing): the model turns with the front
    *         cut while it stands. Display only; the nine-field tuples and the golden canon omit it.
+   *   fever: [[id, fill, until, duration]] — optional Fever charge ratio and active window, in battle seconds.
    * ammo / wolves / neg / motes / energy / layers / charges / stand / standCut / face are display only: no sim state
    * reads them, and the nine-field unit tuples are unchanged. bondTimers is also display only (golden canon excludes it).
    */
@@ -128,6 +129,8 @@ export class BattleEvents {
         if (cutAt <= snap.t && (listed || (listed = new Set(snap.units.map((x) => x[0])))).has(u.id)) (standCut || (standCut = [])).push([u.id, cutAt]);
       }
       if (!u.alive || !u.deployed || u.hidden) continue;
+      const fever = u.mem.feverGauge;
+      if (fever) (snap.fever || (snap.fever = [])).push([u.id, fever.value / fever.max, fever.active ? r2(fever.until) : 0, fever.duration]);
       if (u.mem.publishFacing) (face || (face = [])).push([u.id, u.facing]);
       const until = Math.round(u.atkStandUntil * 1000) / 1000;
       if (u.side === 'enemy' && !u.s.flags.fear && !u.s.flags.stun && Number.isFinite(until) && until > snap.t) {

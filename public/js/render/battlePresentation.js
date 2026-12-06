@@ -15,7 +15,9 @@ export class BattlePresentation {
     return start;
   }
   sample(s) {
-    return this.ended && s.hp > 0 && s.anim !== ANIM.DIE
-      ? { ...s, anim: ANIM.IDLE, flags: s.flags & ~END_CLEAR, vx: 0, vy: 0 } : s;
+    if (!this.ended || !(s.hp > 0) || s.anim === ANIM.DIE) return s;
+    const idle = { ...s, anim: ANIM.IDLE, flags: s.flags & ~END_CLEAR, vx: 0, vy: 0 };
+    if (idle.fever) idle.fever = null;
+    return idle;
   }
 }

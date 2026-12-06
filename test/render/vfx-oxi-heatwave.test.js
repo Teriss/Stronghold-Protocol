@@ -59,8 +59,8 @@ function makeIndex(installed = ALL, { projectile = true } = {}) {
 
 const rec = (skillId = 'skchr_oxi_3', bb = BB) => ({ skill: { skillId, index: 2, skillType: 'MANUAL', durationType: 'NONE', duration: 36, bb } });
 
-async function setup({ installed = ALL, projectile = true, active = true, record = rec(), rect = GEO.NORMAL_RECT, at = [3, 10], dir = 'RIGHT' } = {}) {
-  const index = makeIndex(installed, { projectile });
+async function setup({ installed = ALL, projectile = true, active = true, record = rec(), rect = GEO.NORMAL_RECT, at = [3, 10], dir = 'RIGHT',
+  index = makeIndex(installed, { projectile }), charId = 'char_4247_oxi' } = {}) {
   const handles = [];
   const ofx = {
     active, time: 0, lite: false, tier: active ? 'full' : 'off', timers: [], ctx: { fieldRect: () => rect },
@@ -80,7 +80,7 @@ async function setup({ installed = ALL, projectile = true, active = true, record
   const w = new FxWiring(ofx, { speed: () => 10, record: () => record, view: (id) => views.get(id) || null });
   await w.ready();
   const her = { id: 1, x: at[0], y: at[1], z: 0, visFacing: 1, isEnemy: false, alive: true, flags: 0, sp: 0, spMax: 45, dir,
-    info: { id: 1, spine: 'char_4247_oxi', defId: 'char_4247_oxi', side: 'ally', kind: 'op', skillIndex: 2 } };
+    info: { id: 1, spine: charId, defId: charId, side: 'ally', kind: 'op', skillIndex: record.skill.index } };
   views.set(1, her);
   const frame = (dt = 1 / 30) => {
     w.sync(views.values()); w.tick(); ofx.time += dt;
@@ -95,6 +95,50 @@ const volley = (w, her, n = 5, extra = {}) => w.simFx('heatwave', her.x, her.y, 
 const blast = (w, x, y, extra = {}) => w.simFx('blast', x, y, { id: 1, r: 1.5, element: 'burn', skill: 'oxi:heatwave', ...extra });
 const trails = (handles) => handles.filter((h) => h.key === TRAIL);
 const near = (a, b, eps = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) <= eps);
+
+test('塔露拉 S2 plays the extracted hit at the counter centre, only for the retaliation tag', async () => {
+  const key = 'oxi_skill_02_hit_01';
+  const index = makeIndex([...ALL, key]);
+  index.skills.skchr_oxi_2 = { roles: {}, uses: [] };
+  const record = { skill: { ...rec('skchr_oxi_2').skill, index: 1 } };
+  const { w, handles } = await setup({ record, index });
+  assert.equal(blast(w, 4, 10, { skill: 'oxi:unrelated' }), false);
+  assert.equal(blast(w, 4, 10, { skill: 'oxi:retaliate' }), true);
+  assert.deepEqual(handles.map((h) => h.key), [key]);
+  assert.ok(near(handles[0].anchor, boardToUnity(4, 10, 0)));
+});
+
+test('丰川祥子 renders multiple concurrent notes with the same prefab and stops each trail independently', async () => {
+  const charId = 'char_4182_oblvns', skillId = 'skchr_oblvns_3';
+  const projectile = 'projectile_chr_oblvns_s3_phy';
+  const trail = 'oblvns_skill_03_trail_02', hit = 'oblvns_skill_03_hit_02';
+  const index = makeIndex([trail, hit], { projectile: false });
+  index.units[charId] = { ...index.units.char_4247_oxi, modes: [], skills: {} };
+  index.skills[skillId] = { uses: [], roles: {}, projectiles: [projectile] };
+  index.projectiles[projectile] = { main: trail, onHit: [hit] };
+  const { w, handles, frame } = await setup({ index, charId, record: rec(skillId) });
+  const sample = (note, x, angle = 0) => w.simFx('oblvnsTrail', x, 10, {
+    src: 1, note, dc: Math.cos(angle), dr: Math.sin(angle), skill: projectile,
+  });
+  assert.deepEqual(bindingKeys(index, skillId).sort(), [hit, trail]);
+  assert.ok(sample(1, 4, Math.PI - 0.1));
+  assert.ok(sample(2, 3));
+  assert.ok(sample(1, 5, -Math.PI + 0.1));
+  frame(0.05);
+  assert.deepEqual(handles.map((h) => h.key), [trail, trail]);
+  assert.ok(near(handles[0].anchor, boardToUnity(4.5, 10, 0)), 'halfway between samples');
+  assert.ok(Math.abs(handles[0].yaw - Math.PI) < 1e-6, 'heading takes the short turn through the angle boundary');
+  frame(0.05);
+  assert.ok(near(handles[0].anchor, boardToUnity(5, 10, 0)));
+  assert.ok(near(handles[1].anchor, boardToUnity(3, 10, 0)));
+  assert.ok(w.simFx('oblvnsTrailEnd', 5, 10, { src: 1, note: 1 }));
+  assert.equal(handles[0].alive, false);
+  assert.equal(handles[1].alive, true);
+  assert.ok(w.simFx('oblvnsNote', 5, 10, { src: 1, id: 2, skill: projectile }));
+  assert.equal(handles[2].key, hit);
+  frame(0.7);
+  assert.equal(handles[1].alive, false, 'a missing end event cannot leave a trail behind');
+});
 
 describe('塔露拉 S3 日冕重烈 under 官方特效 (round 85)', () => {
   test('the bindings, the archetype, preloading and the plan: the volley flies the projectile, the blast is its hit', () => {

@@ -105,7 +105,7 @@ export class MatchPlatform {
   /** Shared human / external-AI semantic validation and dispatch. C2S schema: net.js / the adapter. */
   _handleSeatIntent(ps, msg) {
     // a spectator seat only watches (the platform routes nothing else of it)
-    if (ps.spectator && (!msg || msg.t !== 'g.watch')) {
+    if (ps.spectator && (!msg || (msg.t !== 'g.watch' && msg.t !== 'g.watchSplit'))) {
       // g.test shares the host's rate bucket (applyTestCommand audits SPECTATOR after the stamp).
       if (this.test && msg?.t === 'g.test') {
         let res;
@@ -278,6 +278,7 @@ export class MatchPlatform {
         if (!fid && ps.spectator && this.fields.length) { fid = (this._watchTargetField(ps, this.fields) || this.fields[0]).fieldId; this.watchers.set(playerId, fid); }
         if (fid) this._sendField(playerId, fid);
       }
+      this._resendSplit(ps);
     } else if (this.lastResultMsg) {
       this.sendTo(playerId, { ...this.lastResultMsg, playerId });
     }
@@ -294,6 +295,7 @@ export class MatchPlatform {
       ps.connected = false;
       ps.autoplay = false;
       this.watchers.delete(playerId);
+      this.splitWatchers?.delete(playerId);
       this._peekForget(playerId);
       if (this.ended) return;
       this._resume();

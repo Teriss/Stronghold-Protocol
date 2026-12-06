@@ -2072,3 +2072,21 @@ activation, but is excluded from highest-layer selection. [Official recordings](
 
 Covenant versions retain hidden permanent and temporary balances, highest-layer targeting, totals and helper
 ranking as recorded by PRTS. The existing covenant 余 strategy still skips `noStack` targets.
+
+### 丰川祥子's note follow-ups
+
+The fork's local DIY kit, `content/kits/ops/op-oblvns.js`, schedules S2 Fever and S3 follow-ups with `battle.after`.
+Each follow-up takes the cached attack amount and its original target and only spawns while the same deployment is
+alive. The note count starts at launch. Each note emits `oblvnsTrail` samples at 0.1 s intervals and
+`oblvnsTrailEnd` when it expires. `oblvnsNote` marks hits independently so S2's physical note can hit several
+enemies while its trail remains active.
+Each sample includes the note's age so the client can smooth the transition in battle time. Homing uses deterministic
+angle math, including when a target is directly behind the note. Contact uses the closest point to the target centre on
+the note's current step and measures from that point to the target's body.
+
+The optional `b.snap.fever` rows are `[unitId, chargeRatio, activeUntil, duration]`. The deadline is a battle-clock
+time and is zero while charging. Snapshots publish a row for each living, deployed, visible operator with the gauge.
+
+S2 is an instant cast with a persistent timbre buff. Its attack-SP recovery runs in both timbres. The kit checks
+full SP on each tick and casts without a target or an operation cooldown. Fever treats S2 as a switching skill
+and holds further activations until its deadline.

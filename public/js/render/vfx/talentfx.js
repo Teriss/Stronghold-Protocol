@@ -348,7 +348,7 @@ export class TalentFx {
   _modeName(U) {
     if (U.modeAt === this.w.skills.frame) return U.modeName;
     const u = this.w.unitOf(U.v);
-    const m = u ? this.w.mode(u, U.v) : null;
+    const m = u ? this.w.mode(u, U.v, undefined, { forAttack: false }) : null;
     U.modeAt = this.w.skills.frame;
     U.modeName = m?.name ?? null;
     return U.modeName;

@@ -2165,8 +2165,12 @@ def behaviour_uses(cls, fields, ek, templates=None, node=None, ability=None):
 
 
 def skill_mode(fields):
-    """The unit mode a skill behaviour switches its owner to (index into the unit's modes), or None: the blackboard
-    `mode` of a switch_mode* buff, a ToggleSkill's _switchToMode."""
+    """The unit mode a skill behaviour switches its owner to (index into the unit's modes), or None: a positive
+    _defaultModeIndex on the skill (AppearSkill / CastSkill — before an end-of-skill switch_mode_no_restore back to 0),
+    the blackboard `mode` of a switch_mode* buff, or a ToggleSkill's _switchToMode."""
+    dm = fields.get('_defaultModeIndex')
+    if isinstance(dm, int) and not isinstance(dm, bool) and dm > 0:
+        return dm
     for b in buffs_in(fields):
         if str(b.get('templateKey') or '').startswith('switch_mode'):
             for bb in b.get('blackboard') or []:

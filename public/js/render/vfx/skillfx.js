@@ -536,11 +536,16 @@ export class SkillFx {
       // a passive with nothing official to draw at that 1 (普罗旺斯 S1, 琳琅诗怀雅 S1: no cast rows) shows no procedural
       // burst either, as an active skill's cast does (R10, _noBurst) — the sim's 0.5 s window of a passive without a
       // duration is no cast in the client
-      if (on) { U.passiveDone = false; return live ? (this._passive(U, v, true) || this._noBurst(U)) : false; }
+      if (on) { U.passiveDone = false; U.endPlayed = null; return live ? (this._passive(U, v, true) || this._noBurst(U)) : false; }
       if (U.timed) {
         U.passiveDone = true;
         U.passiveOn = false;
-        if (live) { this._stopLoops(U); this._stopOwned(U); for (const e of uniq(U.plan.end)) this._keep(U, e, this._play(e, v)); }
+        if (live) {
+          this._stopLoops(U);
+          this._stopOwned(U);
+          for (const e of uniq(U.plan.end)) if (!U.endPlayed?.has(lc(e.key))) this._keep(U, e, this._play(e, v));
+        }
+        U.endPlayed = null;
       }
       return live && U.passiveDraws;
     }
@@ -549,6 +554,7 @@ export class SkillFx {
       U.startFrame = this.frame;
       U.atkN = 0;
       U.attacked = false;
+      U.endPlayed = null;
       if (!live) return false;
       this._stopReady(U);
       this._stopLoops(U);          // a cast while on (onEnd re-cast) starts afresh
@@ -584,7 +590,8 @@ export class SkillFx {
     this._stopLoops(U, true);
     this._stopOwned(U);
     this._stopTokenLoops(U);
-    for (const e of uniq(U.plan.end)) this._keep(U, e, this._play(e, v));
+    for (const e of uniq(U.plan.end)) if (!U.endPlayed?.has(lc(e.key))) this._keep(U, e, this._play(e, v));
+    U.endPlayed = null;
     return U.drawsStart;
   }
 
@@ -875,6 +882,7 @@ export class SkillFx {
     U.passiveOn = false;
     U.passiveShots = false;
     U.passiveDone = false;
+    U.endPlayed = null;
     U.on = null;
   }
 
@@ -1220,6 +1228,12 @@ export class SkillFx {
           return true;
         }
         if (bind.stopRefresh) { this._dropHeld(U, bind, extra); return true; }
+        if (bind.stopTrack) {
+          const id = extra[bind.stopTrack];
+          const shot = U.tracks?.find((s) => s.id === id);
+          if (shot && id != null) { shot.done = true; shot.h.stop(); }
+          if (!bind.keys?.length) return true;
+        }
         if (bind.path) {
           const drew = this._pathLine(U, bind, extra);
           if (drew || !bind.pass) return drew;
@@ -1318,8 +1332,8 @@ export class SkillFx {
   _lanes(U, bind, x, y, extra) {
     const proj = bind.projectile ? this.w.idx?.projectiles?.[lc(bind.projectile)] : null;
     const parts = proj ? projectileParts(proj) : null;
-    const main = parts?.main;
-    if (!main || !this.w.ofx.lib.has(main)) return false;
+    const main = parts?.main ? this.w.resolveKey(U.v, parts.main) : null;
+    if (!main) return false;
     const bb = U.srec?.bb || {};
     const exit = Number.isFinite(Number(bb.wave_exit_distance)) ? Number(bb.wave_exit_distance) : LANE_EXIT;
     const lanes = heatwaveLanes({ x, y, dir: extra.dir, n: extra.n }, this.w.ofx.ctx?.fieldRect?.() ?? null, { back: LANE_BACK, exit });
@@ -1534,7 +1548,7 @@ export class SkillFx {
       if (!who) return false;
       let drew = false;
       for (const k of keys) {
-        const h = this.w.playOn(k, who, { follow: true, loop: true, important: true });
+        const h = this.w.playOn(k, who, { follow: true, loop: true, important: true, skinFrom: U.v });
         if (!h) continue;
         drew = true;
         U.loops.push(h);
@@ -1543,7 +1557,13 @@ export class SkillFx {
     }
     if (bind.oneshot) {
       let drew = false;
-      for (const k of keys) if (this.w.playOn(k, at, { important: true, skinFrom: U.v })) drew = true;
+      for (const k of keys) {
+        const h = this.w.playOn(k, at, { important: true, skinFrom: U.v });
+        if (!h) continue;
+        drew = true;
+        if (bind.until === 'skill') U.loops.push(h);
+        if (bind.replacesEnd) (U.endPlayed ||= new Set()).add(lc(k));
+      }
       // a one-shot that also flies (流形's split: the start at the clone, then the trail from the origin)
       if (drew && bind.fly) this._flyThrown(U, bind, x, y);
       return drew;
@@ -1553,7 +1573,7 @@ export class SkillFx {
       // a loop on the owner until the skill ends (号角's overload switch), not a timer
       let drew = false;
       for (const k of keys) {
-        const h = this.w.playOn(k, at, { follow: true, loop: true, important: true });
+        const h = this.w.playOn(k, at, { follow: true, loop: true, important: true, skinFrom: U.v });
         if (!h) continue;
         drew = true;
         U.loops.push(h);
@@ -1606,26 +1626,37 @@ export class SkillFx {
 
   /**
    * A moving point the kit re-sends (FX_BINDINGS `track`: 赤刃明霄陈 S3's chen3Wave). One copy of the projectile's
-   * flying effect follows the latest sample — the prefab loops, so a new spawn per 0.12 s sample would stack trails.
+   * flying effect follows the samples. Identified tracks blend position and heading on the presentation clock.
    * Yaw is the board direction `extra.dr` / `extra.dc` (row / column), the same atan2 _flyLane uses. The skill's
    * start, its end and clear() stop it (_stopOwned). False when the effect is not installed (the procedural qi stays).
    */
   _track(U, bind, keys, x, y, extra) {
-    const main = keys[0];
+    const main = this.w.resolveKey(U.v, keys[0]);
     if (!main || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const id = bind.trackId ? extra[bind.trackId] : null;
+    if (bind.trackId && !Number.isSafeInteger(id)) return false;
     const dr = Number(extra.dr), dc = Number(extra.dc);
     const yaw = Number.isFinite(dr) && Number.isFinite(dc) && (dr !== 0 || dc !== 0) ? Math.atan2(dr, dc) : null;
     U.tracks = (U.tracks || []).filter((s) => !s.done && s.h && s.h.alive !== false);
-    let shot = U.tracks.find((s) => s.main === main);
+    const now = this.w.ofx.time;
+    let shot = U.tracks.find((s) => s.main === main && s.id === id);
     if (!shot) {
-      shot = { main, x, y, yaw: yaw ?? 0, h: null, done: false };
-      const head = (out) => boardToUnity(shot.x, shot.y, 0, out);
-      shot.h = this.w.ofx.spawn(main, { pos: head([0, 0, 0]), yaw: shot.yaw, groundZ: 0, rootRot: ID_ROT }, {
+      shot = { main, id, x, y, yaw: yaw ?? 0, h: null, done: false, seen: now, age: extra.age, blend: null };
+      shot.h = this.w.ofx.spawn(main, { pos: boardToUnity(x, y, 0), yaw: shot.yaw, groundZ: 0, rootRot: ID_ROT }, {
         important: true, loop: true,
         track: (fx) => {
           if (shot.done) return;
-          head(fx.anchor);
-          fx.yaw = shot.yaw;
+          if (id != null && this.w.ofx.time - shot.seen > 0.6) {
+            shot.done = true;
+            shot.h.stop();
+            return;
+          }
+          const blend = shot.blend;
+          const t = blend ? Math.min(1, Math.max(0, (this.w.ofx.time - shot.seen) / blend.duration)) : 1;
+          const px = blend ? blend.x + (shot.x - blend.x) * t : shot.x;
+          const py = blend ? blend.y + (shot.y - blend.y) * t : shot.y;
+          boardToUnity(px, py, 0, fx.anchor);
+          fx.yaw = blend && t < 1 ? blend.yaw + blend.turn * t : shot.yaw;
           fx.pitch = 0;
           fx.mirror = false;
         },
@@ -1633,8 +1664,24 @@ export class SkillFx {
       if (!shot.h) return false;
       U.tracks.push(shot);
     } else {
+      if (id != null) {
+        const prev = shot.blend;
+        const t = prev ? Math.min(1, Math.max(0, (now - shot.seen) / prev.duration)) : 1;
+        const startYaw = prev && t < 1 ? prev.yaw + prev.turn * t : shot.yaw;
+        const delta = (yaw ?? shot.yaw) - startYaw;
+        const interval = extra.age - shot.age;
+        shot.blend = {
+          x: prev ? prev.x + (shot.x - prev.x) * t : shot.x,
+          y: prev ? prev.y + (shot.y - prev.y) * t : shot.y,
+          yaw: startYaw,
+          turn: Math.atan2(Math.sin(delta), Math.cos(delta)),
+          duration: interval > 0 ? Math.min(interval, 0.1) : 0.1,
+        };
+        shot.age = extra.age;
+      }
       shot.x = x;
       shot.y = y;
+      shot.seen = now;
       if (yaw != null) shot.yaw = yaw;
     }
     return true;
@@ -1654,8 +1701,8 @@ export class SkillFx {
     const tx = Number(extra?.tx), ty = Number(extra?.ty);
     if (!src || !proj || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(tx) || !Number.isFinite(ty)) return false;
     const parts = projectileParts(proj);
-    const main = parts.main && this.w.ofx.lib.has(parts.main) ? parts.main : null;
-    const rope = parts.rope && this.w.ofx.lib.has(parts.rope) ? parts.rope : null;
+    const main = parts.main ? this.w.resolveKey(src, parts.main) : null;
+    const rope = parts.rope ? this.w.resolveKey(src, parts.rope) : null;
     if (!main && !rope) return false;
     const speed = Number(proj.movement?.speed);
     const dist = Math.hypot(tx - x, ty - y);
@@ -1687,7 +1734,7 @@ export class SkillFx {
       for (const h of [flight.main, flight.rope]) if (h && h.alive !== false) h.stop({});
       for (const k of proj.onReached || []) {
         const key = lc(k);
-        if (key && this.w.ofx.lib.has(key)) this.w.playOn(key, src, { important: true });
+        if (key && this.w.resolveKey(src, key)) this.w.playOn(key, src, { important: true, skinFrom: src });
       }
     };
     const trackOf = (isRope) => (fx) => {
@@ -1716,8 +1763,8 @@ export class SkillFx {
    */
   _pathLine(U, bind, extra) {
     const spec = bind?.path;
-    const lineKey = lc(spec?.line);
-    if (!spec || !lineKey || !this.w.ofx.lib.has(lineKey) || !U?.v) return false;
+    const lineKey = spec?.line ? this.w.resolveKey(U?.v, lc(spec.line)) : null;
+    if (!spec || !lineKey || !U?.v) return false;
     const rect = this.w.ofx.ctx?.fieldRect?.() ?? null;
     const tiles = clipPathTiles(pathTiles(extra?.path), rect);
     if (!tiles || tiles.length < 2) {
@@ -1756,19 +1803,19 @@ export class SkillFx {
     if (!hold.line) return false;
     const keep = (h) => { if (h) hold.handles.push(h); };
     const startKey = lc(spec.start);
-    if (startKey && this.w.ofx.lib.has(startKey)) keep(this.w.playOn(startKey, U.v, { follow: true, loop: true, important: true }));
+    if (startKey && this.w.resolveKey(U.v, startKey)) keep(this.w.playOn(startKey, U.v, { follow: true, loop: true, important: true, skinFrom: U.v }));
     const endKey = lc(spec.end);
     const last = tiles[tiles.length - 1];
-    if (endKey && this.w.ofx.lib.has(endKey)) {
+    if (endKey && this.w.resolveKey(U.v, endKey)) {
       const g = this._ground(last[1], last[0], null);
-      keep(this.w.playOn(endKey, { x: last[1], y: last[0], z: g.z || 0 }, { loop: true, important: true }));
+      keep(this.w.playOn(endKey, { x: last[1], y: last[0], z: g.z || 0 }, { loop: true, important: true, skinFrom: U.v }));
     }
     const wpKey = lc(spec.waypoint);
-    if (wpKey && this.w.ofx.lib.has(wpKey)) {
+    if (wpKey && this.w.resolveKey(U.v, wpKey)) {
       for (const i of relays) {
         const [r, c] = tiles[i];
         const g = this._ground(c, r, null);
-        keep(this.w.playOn(wpKey, { x: c, y: r, z: g.z || 0 }, { loop: true, important: true }));
+        keep(this.w.playOn(wpKey, { x: c, y: r, z: g.z || 0 }, { loop: true, important: true, skinFrom: U.v }));
       }
     }
     U.pathHold = hold;
@@ -1846,14 +1893,15 @@ export class SkillFx {
    * `untilSkill` (赤刃明霄陈 S2's respawn buffs — their hold is only a cap). A bleed that starts as the skill ends
    * is not one of these.
    */
-  _stopOwned(U) {
+  _stopOwned(U, all = false) {
     if (!U) return;
     this._stopPath(U);
     for (const s of U.tracks || []) {
+      if (s.id != null && !all) continue;   // launched notes keep flying through skill start and end
       s.done = true;
       if (s.h && s.h.alive !== false) s.h.stop({});
     }
-    U.tracks = [];
+    U.tracks = U.tracks?.filter((s) => !s.done) ?? [];
     const now = this.w.ofx.time;
     for (const m of this.marks) {
       if (m.owner !== U.id || !m.untilSkill) continue;
@@ -2391,7 +2439,7 @@ export class SkillFx {
   /** Battle reset: forget every unit (the effects themselves are cleared by OfficialFx.clear). */
   clear() {
     for (const U of this.units.values()) {
-      this._stopOwned(U);
+      this._stopOwned(U, true);
       for (const h of U?.f5loops || []) h.stop?.();
     }
     this._dropCovers();

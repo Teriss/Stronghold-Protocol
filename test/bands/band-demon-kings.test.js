@@ -204,7 +204,7 @@ const RECORDS = [
           type: 'ACTIVE',
           cost: 2,
           availType: 'ALL_LIMIT',
-          availCount: 1,
+          availCount: 2,
           unlockType: 'band_skill_load',
           unlockParam: [],
           minorUnlock: false,
@@ -215,7 +215,7 @@ const RECORDS = [
           unusableAtSpecialRecruit: false,
           desc: '万物归源',
           descRaw: '万物归源',
-          buffs: [{ key: 'skill_assimilate_char_bond', countType: 'NONE', bb: { max_uses: 1, complete_atk: 0.15, complete_true_pct: 0.15 }, bbStr: { tag: 'effect_x_band_demon_kings_amiya_complete' } }],
+          buffs: [{ key: 'skill_assimilate_char_bond', countType: 'NONE', bb: { max_uses: 2, complete_atk: 0.15, complete_true_pct: 0.15 }, bbStr: { tag: 'effect_x_band_demon_kings_amiya_complete' } }],
         },
       ],
     },
@@ -420,7 +420,7 @@ test('魔王·特雷西亚: 4 sells per charge, persists progress & charges acro
   assert.equal(ps.counters['command:theresia:charges'], 0);
 });
 
-test('魔王·阿米娅: unlocks at round 5, costs 2, max 1 use; permanently adds +1 first bond count and activates +15% ATK & 15% true conversion immediately', (t) => {
+test('魔王·阿米娅: unlocks at round 5, costs 2, max 2 uses; permanently adds +1 first bond count and activates +15% ATK & 15% true conversion at 2/2', (t) => {
   const { h, ps } = makeDemonMatch(t, AMIYA_ID, 31);
   assert.equal(ps.lp, 21);
   assert.equal(commandView(ps).reason, 'locked');
@@ -431,7 +431,7 @@ test('魔王·阿米娅: unlocks at round 5, costs 2, max 1 use; permanently add
   advancePrep(h.m, ps, 5);
   assert.equal(commandView(ps).effectId, 'effect_x_band_demon_kings_amiya_active');
   assert.equal(commandView(ps).currentCost, 2);
-  assert.equal(commandView(ps).usesLeft, 1);
+  assert.equal(commandView(ps).usesLeft, 2);
 
   // Pick a core-bond operator and equip an item on it to verify item returns on assimilation
   const coreOp = Object.values(composedData.chess).find((c) => !c.isGolden && !c.isDiy && composedData.bonds[c.bonds?.[0]]?.isCore);
@@ -448,16 +448,27 @@ test('魔王·阿米娅: unlocks at round 5, costs 2, max 1 use; permanently add
   assert.ok(ps.find(it1.uid), 'equipped item is safely returned to hand/temp');
   assert.equal(ps.bondCountBonus[coreBondId], 1);
   assert.equal(ps.bonds[coreBondId].count, 1, 'permanent +1 bond count reflected in computeBonds');
+  assert.equal(commandView(ps).usesLeft, 1);
+  assert.equal(commandView(ps).reason, null);
+  assert.ok(!ps.commandMarks.some((m) => m.tag === 'effect_x_band_demon_kings_amiya_complete'), 'complete mark does not activate after 1st use');
+
+  // 2nd assimilation completes 2/2 and adds persistent battle mark
+  const p2 = ps.acquireChess(coreOp.chessId, { silent: true });
+  assert.ok(ps.useCommand('effect_x_band_demon_kings_amiya_active', { uid: p2.uid }).ok);
+  assert.equal(ps.funds, fundsBefore - 4);
+  assert.equal(ps.find(p2.uid), null);
+  assert.equal(ps.bondCountBonus[coreBondId], 2);
+  assert.equal(ps.bonds[coreBondId].count, 2);
   assert.equal(commandView(ps).usesLeft, 0);
   assert.equal(commandView(ps).reason, 'exhausted');
   assert.ok(ps.commandMarks.some((m) => m.tag === 'effect_x_band_demon_kings_amiya_complete' && m.persistent));
 
-  // Round 10: still exhausted (1-use match cap) and persistent mark survives
+  // Round 10: still exhausted (2-use match cap) and persistent mark survives
   advancePrep(h.m, ps, 10);
   assert.equal(commandView(ps).usesLeft, 0);
   assert.equal(commandView(ps).reason, 'exhausted');
-  const p2 = ps.acquireChess(coreOp.chessId, { silent: true });
-  assert.ok(ps.useCommand('effect_x_band_demon_kings_amiya_active', { uid: p2.uid }).error);
+  const p3 = ps.acquireChess(coreOp.chessId, { silent: true });
+  assert.ok(ps.useCommand('effect_x_band_demon_kings_amiya_active', { uid: p3.uid }).error);
   assert.ok(ps.commandMarks.some((m) => m.tag === 'effect_x_band_demon_kings_amiya_complete' && m.persistent));
 
   // Battle check: active core bond operator gets +15% ATK & 15% damage converted to true damage
@@ -533,4 +544,8 @@ test('local plugins/band-demon-kings loads and resolves in roomSets for act3auto
   assert.equal(loaded[THERESIS_ID]?.name, '魔王·特蕾西斯');
   assert.equal(loaded[THERESIA_ID]?.name, '魔王·特雷西亚');
   assert.equal(loaded[AMIYA_ID]?.name, '魔王·阿米娅');
+  const amiyaActiveSkill = loaded[AMIYA_ID]?.skills?.find((s) => s.effectId === 'effect_x_band_demon_kings_amiya_active');
+  assert.equal(amiyaActiveSkill?.availType, 'ALL_LIMIT');
+  assert.equal(amiyaActiveSkill?.availCount, 2);
+  assert.equal(amiyaActiveSkill?.buffs?.[0]?.bb?.max_uses, 2);
 });

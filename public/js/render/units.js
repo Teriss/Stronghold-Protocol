@@ -98,6 +98,7 @@ import { drawCrate, rowDepthKey, ROW_KEY, deviceBoxOf, DEVICE_BOX } from './tile
 import { startAtkInterval, nextAtkInterval, clampAtkInterval } from './attackRate.js';
 import { FacingState, faceModeFlags, faceModeFor, faceAction } from './facing.js';
 import { FACE_MODES } from './faceModes.js';
+import { t } from '../../../shared/i18n.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const DIRS = ['UP', 'RIGHT', 'DOWN', 'LEFT'];
@@ -417,6 +418,24 @@ export const FORMS = Object.freeze({
   }),
   enemy_1388_wingnt: WINGNT,
   enemy_1388_wingnt_2: WINGNT,
+  // 结城理: his <替身> is the persona of his skill, each on its own clips (sim kits/ops/op-makoto.js MODEL: fx 'persona'
+  // { form, dur } right after the engine's 'doll'): it comes in on its SwitchIn and leaves on its SwitchOut over the last
+  // second of `dur`; the 本体 comes back on the <总攻击> clip (S.E.E.S.队长 strikes then). S3: <塔纳托斯·改>, a lethal hit or
+  // a cast turns it into <俄耳甫斯·改> through the change window ('orpheusRChange': ChangeBegin, then ChangeEnd landing in
+  // 'orpheusR'). <塔纳托斯> and <俄耳甫斯·改> have no attack clip (the latter never attacks); <塔纳托斯·改> never dies (a
+  // lethal hit makes the change) — P2's Die stands in. The Back skeleton has only the personas' idles and attacks.
+  char_4217_makoto: Object.freeze({
+    orpheus: Object.freeze({ change: 'Doll_Skill_1_SwitchIn', end: 'Doll_Skill_1_SwitchOut', leave: 'Skill_AllOutAttack_End', roles: dollRoles('Doll_Skill_1_Idle', 'Doll_Skill_1_Die', 'Doll_Skill_1_Attack') }),
+    thanatos: Object.freeze({ change: 'Doll_Skill_2_SwitchIn', end: 'Doll_Skill_2_SwitchOut', leave: 'Skill_AllOutAttack_End', roles: dollRoles('Doll_Skill_2_Loop', 'Doll_Skill_2_Die') }),
+    thanatosR: Object.freeze({ change: 'Doll_Skill_3_P1_SwitchIn', end: 'Doll_Skill_3_P1_SwitchOut', leave: 'Skill_AllOutAttack_End', roles: dollRoles('Doll_Skill_3_P1_Idle', 'Doll_Skill_3_P2_Die', 'Doll_Skill_3_P1_Attack_A') }),
+    orpheusRChange: Object.freeze({ change: 'Doll_Skill_3_P1toP2_ChangeBegin', end: 'Doll_Skill_3_P1toP2_ChangeEnd', next: 'orpheusR', leave: 'Skill_AllOutAttack_End', roles: dollRoles('Doll_Skill_3_P2_Loop', 'Doll_Skill_3_P2_Die') }),
+    orpheusR: Object.freeze({ change: null, end: 'Doll_Skill_3_P2_SwitchOut', leave: 'Skill_AllOutAttack_End', roles: dollRoles('Doll_Skill_3_P2_Loop', 'Doll_Skill_3_P2_Die') }),
+  }),
+  // 麒麟R夜刀 S3 空中回旋乱舞 (op-yato2.js): Start_3 leap → hidden while spinning lightning wheel dashes → Skill_3_End landing
+  char_1029_yato2: Object.freeze({
+    s3Begin: Object.freeze({ change: 'Start_3', roles: Object.freeze({ idle: 'Default', deploy: 'Default', die: 'Die' }) }),
+    s3Dash: Object.freeze({ change: null, leave: 'Skill_3_End', hidden: true, roles: Object.freeze({ idle: 'Default', deploy: 'Default', die: 'Die' }) }),
+  }),
   enemy_1040_bombd: Object.freeze({
     bombed: Object.freeze({
       roles: Object.freeze({
@@ -730,6 +749,7 @@ export class UnitView {
     this.hp = Number(info.maxHp) || 1; this.maxHp = Number(info.maxHp) || 1; this.ghostHp = this.hp;
     this.sp = 0; this.spMax = 0;
     this.ammo = null;             // [rounds left, rounds in the magazine] while an ammo skill runs (sync; b.snap `ammo`)
+    this.fever = null;            // [charge ratio, active end time, duration] from b.snap
     this.wolves = null;           // [狼影 left, the talent's maximum] of a 狼群 (sync; b.snap `wolves`)
     this.coins = null;            // [balance, cap] of 琳琅诗怀雅's skill purse, including zero
     this.coinHud = null;
@@ -1249,6 +1269,7 @@ export class UnitView {
     this.hp = hp;
     this.sp = s.sp; this.spMax = s.spMax;
     this.ammo = s.ammo || null; this.wolves = s.wolves || null; this.neg = s.neg > 0 ? Math.min(1, s.neg) : 0;
+    this.fever = s.fever ?? null;
     this.motes = s.motes && s.motes.n > 0 ? s.motes : null;
     this.coins = s.coins || null;
     this.energy = s.energy || null;
@@ -2108,6 +2129,7 @@ export class UnitView {
     }
     if (this.flags & UF.STEALTH) alpha *= 0.45;
     if (this.dimmed) alpha *= 0.35;
+    if (this._formSpec()?.hidden) alpha = 0;
     this.alpha = alpha;
 
     // body placement — the 0.12-tile jolt toward the target on an attack stands in for the avatar diamond's missing attack
@@ -2346,6 +2368,7 @@ export class UnitView {
     // the ammo bar, and the rows below move down by its height.
     let rowsTop = cy + bh / 2 + (showSp ? spH + 1.5 : 0);
     rowsTop += this._updateAmmoCount(showSp && !!ammo && this.ctx.settings?.ammoEnergyCount === true, x0 + bw / 2, rowsTop, s);
+    rowsTop += this._updateFever(showBars && !this.isEnemy ? this.fever : null, x0, rowsTop, bw, spH);
     const wolfH = this._updateWolfPips(showBars && !this.isEnemy && !!this.wolves, x0, rowsTop, s);
     const coinH = this._updateCoins(showBars && !this.isEnemy && !!this.coins, x0, rowsTop + wolfH, s);
     const energyH = this._updateEnergy(showBars && !this.isEnemy && !!this.energy && this.ctx.settings?.ammoEnergyCount === true, x0, rowsTop + wolfH + coinH, s);
@@ -2381,6 +2404,38 @@ export class UnitView {
       const progressTop = this.itemPips.length ? Math.max(s * 0.14, -s * 0.05 + pipSize / 2 + 2) : s * 0.14;
       this.itemProgressText.position.set(this.screen.x, this.screen.y + progressTop);
     }
+  }
+
+  _updateFever(fever, x, top, width, spHeight) {
+    let row = this.feverBar;
+    if (!fever) { if (row) row.group.visible = false; return 0; }
+    if (!row) {
+      const group = new this.P.Container();
+      this.hud.addChild(group);
+      const bg = bar(this.P, group, COLORS.hpBack);
+      const fill = bar(this.P, group, COLORS.fever);
+      const label = new this.P.Text('', { fontFamily: 'Bender, Oxanium, sans-serif', fontSize: 11, fontWeight: '700',
+        fill: 0xffffff, stroke: '#0b0f0e', strokeThickness: 2 });
+      label.anchor.set(1, 0.5);
+      group.addChild(label);
+      row = this.feverBar = { group, bg, fill, label };
+    }
+    const [charge, until, duration] = fever;
+    const active = until > this.gameT;
+    const ratio = active ? clamp((until - this.gameT) / duration, 0, 1) : charge;
+    const height = Math.max(4, spHeight);
+    row.group.visible = true;
+    row.group.position.set(x, top + 2 + height / 2);
+    row.bg.position.set(-1, 0);
+    row.bg.width = width + 2;
+    row.bg.height = height + 2;
+    row.fill.width = width * ratio;
+    row.fill.height = height;
+    row.fill.tint = active ? COLORS.feverActive : COLORS.fever;
+    const name = t('Fever');
+    if (row.label.text !== name) row.label.text = name;
+    row.label.x = -4;
+    return height + 4;
   }
 
   /**
