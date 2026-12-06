@@ -834,3 +834,69 @@
   display: grid; place-items: center; color: var(--square-op-tier-color); background: #101713;
   font-size: calc(.12 * var(--t)); font-weight: 900; line-height: 1.2; text-shadow: 0 1px 2px #000;
 }
+
+/* ---- Shop pool tracker floating panel (ui/poolTracker.js) ---- */
+.pool-tracker {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + .14rem);
+  width: min(4.3rem, 92vw);
+  max-height: min(6.2rem, 72vh);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+  padding: .14rem;
+  background: rgba(9, 15, 18, .94);
+  border: 1px solid rgba(94, 242, 190, .32);
+  border-radius: .06rem;
+  backdrop-filter: blur(8px);
+  color: #e6f0ec;
+  box-shadow: 0 .08rem .28rem rgba(0, 0, 0, .55);
+}
+.pool-tracker__head { display: flex; align-items: flex-start; justify-content: space-between; gap: .08rem; }
+.pool-tracker__micro { display: block; font-size: .11rem; letter-spacing: .06em; color: #5ef2be; }
+.pool-tracker__head h3 { margin: .02rem 0 0; font-size: .18rem; }
+.pool-tracker__close { background: transparent; border: 0; color: #9eb3ad; cursor: pointer; padding: .04rem; }
+.pool-tracker__close:hover { color: #fff; }
+.pool-tracker__odds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .05rem; }
+.pool-tier {
+  display: flex; flex-direction: column; align-items: center; gap: .02rem;
+  padding: .05rem .02rem; border-radius: .04rem;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .04); color: #dce8e4; cursor: pointer;
+}
+.pool-tier.is-on { border-color: #5ef2be; background: rgba(94, 242, 190, .18); color: #fff; }
+.pool-tier.is-locked { opacity: .45; }
+.pool-tier__tag { font-size: .11rem; color: #5ef2be; font-weight: 700; }
+.pool-tier b { font-size: .13rem; }
+.pool-tier small { font-size: .1rem; color: #9eb3ad; }
+.pool-tracker__search { display: flex; gap: .06rem; }
+.pool-tracker__search input {
+  flex: 1; min-width: 0; padding: .06rem .1rem; border-radius: .04rem;
+  border: 1px solid rgba(255, 255, 255, .18); background: rgba(6, 11, 14, .9);
+  color: #eef4f2; font-size: .13rem;
+}
+.pool-tracker__reset {
+  padding: .05rem .09rem; border-radius: .04rem; border: 1px solid rgba(94, 242, 190, .4);
+  background: rgba(94, 242, 190, .14); color: #7ef0cb; font-size: .12rem; cursor: pointer; white-space: nowrap;
+}
+.pool-tracker__list {
+  list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1 1 auto;
+  display: flex; flex-direction: column; gap: .05rem;
+}
+.pool-row {
+  display: flex; align-items: center; gap: .08rem;
+  padding: .05rem .08rem; border-radius: .04rem; background: rgba(255, 255, 255, .04);
+}
+.pool-row.is-locked { opacity: .48; }
+.pool-row.is-empty { opacity: .4; }
+.pool-row__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .02rem; }
+.pool-row__info strong { font-size: .14rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pool-row__info small { font-size: .11rem; color: #9eb3ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pool-row__nums { display: flex; flex-direction: column; align-items: flex-end; gap: .01rem; flex-shrink: 0; }
+.pool-row__nums b { font-size: .14rem; color: #5ef2be; }
+.pool-row__nums b small { color: #8ea39d; font-weight: 400; }
+.pool-row__nums span { font-size: .11rem; color: #fbbf24; }
+.pool-tracker__empty { padding: .18rem; text-align: center; color: #8ea39d; font-size: .13rem; }
+.pool-tracker__note { margin: 0; font-size: .11rem; color: #8ea39d; line-height: 1.35; }

@@ -126,6 +126,7 @@ import { EffectsList } from '../ui/effectsList.js';
 import { CombatHud } from '../ui/combatHud.js';
 import { LeaderRank, loadLeaderRankHidden, saveLeaderRankHidden, useLeaderRankSpot, useLeaderRankPos } from '../ui/leaderRank.js';
 import { CombatMetricsPanel } from '../ui/combatMetrics.js';
+import { PoolTrackerPanel } from '../ui/poolTracker.js';
 import { SettingsModal, settingsStore, useSettings } from '../ui/settings.js';
 import { ExitModal, AwayOverlay, awayStore } from '../ui/matchChrome.js';
 import { RoundPopup, PhasePopup, phasePopupOf, roundsToBoss, preloadPopupArt } from '../ui/matchPopups.js';
@@ -1579,6 +1580,7 @@ function MatchScreen({ communication = null } = {}) {
   const pings = useStore((s) => s.pings);
   const soloPingChat = useStore((s) => s.soloPingChat);
   const [pingMode, setPingMode] = useState(false);
+  const [poolOpen, setPoolOpen] = useState(false);
   const pingModeRef = useRef(false);
   pingModeRef.current = pingMode;
   const altDownRef = useRef(false);
@@ -2858,15 +2860,24 @@ function MatchScreen({ communication = null } = {}) {
           onToggle=${() => setBossRouteVisible(visible => !visible)} />` : null}
         <${AiTakeoverPanel} />
         ${showMetrics && metricsOpen ? html`<${CombatMetricsPanel} myId=${myId} onClose=${() => setMetricsOpen(false)} />` : null}
+        ${poolOpen && priv ? html`<${PoolTrackerPanel} pub=${pub} priv=${priv} onClose=${() => setPoolOpen(false)} />` : null}
         ${communication || (spectator ? null : html`<${EmoteWheel} open=${emoteOpen} onToggle=${setEmoteOpen} onSend=${(id) => actions.emote(id)} disabled=${!online} />`)}
         ${showMetrics ? html`<button type="button" class="gm__gear gm__metrics" aria-label=${t('作战统计')} title=${t('作战统计')} aria-expanded=${metricsOpen}
           aria-controls="combat-metrics-panel" onKeyDown=${(e) => { if (e.key === ' ') e.stopPropagation(); }} onClick=${() => {
             setMetricsOpen(!metricsOpen);
+            setPoolOpen(false);
             setEmoteOpen(false);
             setDetail(null);
             setSel(null);
             setBondOpen(null);
           }}><${Icon} name="signal" /></button>` : null}
+        ${priv && !spectator ? html`<button type="button" class=${cx('gm__gear', poolOpen && 'gm__ping-btn is-active')} aria-label=${t('卡池余量与概率')}
+          title=${t('卡池余量与概率')} aria-expanded=${poolOpen} data-testid="pool-tracker-toggle"
+          onClick=${() => {
+            setPoolOpen((v) => !v);
+            setMetricsOpen(false);
+            setEmoteOpen(false);
+          }}><${Icon} name="chart" /></button>` : null}
         <button type="button" class=${cx('gm__gear gm__ping-btn', pingMode && 'is-active')} aria-pressed=${pingMode ? 'true' : 'false'}
           aria-label=${t('战术标记')} title=${t('战术标记（Alt+左键 或按 G 切换）')} data-testid="ping-mode-toggle"
           onClick=${() => setPingMode((v) => !v)}><${Icon} name="search" /></button>

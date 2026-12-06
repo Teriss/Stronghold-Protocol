@@ -20,11 +20,18 @@ export function summarizeByPlayer(rows, players) {
   for (const r of rows || []) {
     let entry = byOwner.get(r.ownerId);
     if (!entry) {
-      entry = { ownerId: r.ownerId, damage: 0, healing: 0, seconds: 0, types: { phys: 0, arts: 0, true: 0, elemental: 0 } };
+      entry = {
+        ownerId: r.ownerId, damage: 0, healing: 0, damageTaken: 0, blocks: 0, kills: 0, controlSec: 0, seconds: 0,
+        types: { phys: 0, arts: 0, true: 0, elemental: 0 },
+      };
       byOwner.set(r.ownerId, entry);
     }
     entry.damage += r.damage || 0;
     entry.healing += r.healing || 0;
+    entry.damageTaken += r.damageTaken || 0;
+    entry.blocks += r.blocks || 0;
+    entry.kills += r.kills || 0;
+    entry.controlSec += r.controlSec || 0;
     if ((r.seconds || 0) > entry.seconds) entry.seconds = r.seconds || 0;
     for (const type of TYPES) entry.types[type.id] += r.types?.[type.id] || 0;
   }
@@ -33,7 +40,7 @@ export function summarizeByPlayer(rows, players) {
   const seen = new Set();
   for (const p of players || []) {
     seen.add(p.playerId);
-    const agg = byOwner.get(p.playerId) || { ownerId: p.playerId, damage: 0, healing: 0, seconds: 0, types: { phys: 0, arts: 0, true: 0, elemental: 0 } };
+    const agg = byOwner.get(p.playerId) || { ownerId: p.playerId, damage: 0, healing: 0, damageTaken: 0, blocks: 0, kills: 0, controlSec: 0, seconds: 0, types: { phys: 0, arts: 0, true: 0, elemental: 0 } };
     const dps = agg.seconds > 0 ? agg.damage / agg.seconds : 0;
     const hps = agg.seconds > 0 ? agg.healing / agg.seconds : 0;
     out.push({ key: p.playerId, ownerId: p.playerId, player: p, name: p.name || '', seat: p.seat ?? 99, ...agg, dps, hps });
@@ -54,6 +61,7 @@ export function CombatMetricsPanel({ myId, onClose, runner = battleRunner, playe
   const showPlayers = playerList.length > 1;
   const defaultTarget = myId && playerList.some((p) => p.playerId === myId) ? myId : 'ALL';
   const [scope, setScope] = useState('battle');
+  const [metricTab, setMetricTab] = useState('offense');
   const [selectedId, setSelectedId] = useState(() => defaultTarget);
   const [allView, setAllView] = useState('players');
   const closeRef = useRef(null);
@@ -114,9 +122,18 @@ export function CombatMetricsPanel({ myId, onClose, runner = battleRunner, playe
   const isAllView = showPlayers && activeTarget === 'ALL';
   const showPlayerRows = isAllView && allView === 'players';
   const playerNames = new Map(playerList.map((p) => [p.playerId, p.name || t('博士')]));
-  const result = ((showPlayers || myId) ? runner?.combatMetrics({ scope, ownerId: queryOwner }) : null) || { rows: [], damage: 0, healing: 0 };
-  const displayRows = showPlayerRows ? summarizeByPlayer(result.rows, playerList) : result.rows;
-  const maximum = Math.max(1, ...displayRows.map((r) => r.damage));
+  const result = ((showPlayers || myId) ? runner?.combatMetrics({ scope, ownerId: queryOwner }) : null) || { rows: [], damage: 0, healing: 0, damageTaken: 0, blocks: 0, kills: 0, controlSec: 0 };
+  const rawDisplayRows = showPlayerRows ? summarizeByPlayer(result.rows, playerList) : result.rows;
+  const displayRows = [...rawDisplayRows].sort((a, b) => {
+    if (metricTab === 'defense') return (b.damageTaken || 0) - (a.damageTaken || 0) || (b.blocks || 0) - (a.blocks || 0);
+    if (metricTab === 'control') return (b.controlSec || 0) - (a.controlSec || 0) || (b.kills || 0) - (a.kills || 0);
+    return (b.damage || 0) - (a.damage || 0) || (b.healing || 0) - (a.healing || 0);
+  });
+  const maximum = metricTab === 'defense'
+    ? Math.max(1, ...displayRows.map((r) => r.damageTaken || 0))
+    : metricTab === 'control'
+      ? Math.max(1, ...displayRows.map((r) => r.controlSec || 0))
+      : Math.max(1, ...displayRows.map((r) => r.damage || 0));
   return html`<section ref=${panelRef} id="combat-metrics-panel" class="combat-metrics brackets" role="dialog" aria-label=${t('作战统计')}
       onKeyDown=${(e) => { if (e.key === 'Escape') onClose(); e.stopPropagation(); }}>
     <header class="combat-metrics__head">
@@ -126,6 +143,10 @@ export function CombatMetricsPanel({ myId, onClose, runner = battleRunner, playe
         <div class="combat-metrics__scopes" role="group" aria-label=${t('统计范围')}>
           ${[['battle', t('当前战斗')], ['match', t('本局累计')], ['last', t('上一场战斗')]].map(([id, label]) => html`<button type="button" key=${id}
             aria-pressed=${scope === id} onClick=${() => setScope(id)}>${label}</button>`)}
+        </div>
+        <div class="combat-metrics__scopes" role="group" aria-label=${t('统计维度')} data-testid="combat-metrics-tabs">
+          ${[['offense', t('输出/治疗')], ['defense', t('承伤/阻挡')], ['control', t('控场/击倒')]].map(([id, label]) => html`<button type="button" key=${id}
+            aria-pressed=${metricTab === id} onClick=${() => setMetricTab(id)}>${label}</button>`)}
         </div>
       </div>
       ${showPlayers ? html`<div class="combat-metrics__players" role="group" aria-label=${t('统计对象')} data-testid="combat-metrics-players">
@@ -154,12 +175,18 @@ export function CombatMetricsPanel({ myId, onClose, runner = battleRunner, playe
     </header>
     <div class="combat-metrics__body" tabindex="0">
     <div class="combat-metrics__totals">
-      <span>${t('总伤害')} <b>${number(result.damage)}</b></span><span>${t('总治疗')} <b>${number(result.healing)}</b></span>
+      ${metricTab === 'defense'
+        ? html`<span>${t('总承伤')} <b>${number(result.damageTaken)}</b></span><span>${t('阻挡拦截')} <b>${number(result.blocks)}</b></span>`
+        : metricTab === 'control'
+          ? html`<span>${t('控场总计')} <b>${rate(result.controlSec)}s</b></span><span>${t('总击倒')} <b>${number(result.kills)}</b></span>`
+          : html`<span>${t('总伤害')} <b>${number(result.damage)}</b></span><span>${t('总治疗')} <b>${number(result.healing)}</b></span>`}
     </div>
-    <div class="combat-metrics__legend" aria-label=${t('伤害类型图例')}>
+    ${metricTab === 'offense' ? html`<div class="combat-metrics__legend" aria-label=${t('伤害类型图例')}>
       ${TYPES.map((type) => html`<span key=${type.id} class=${`combat-metrics__type combat-metrics__type--${type.id}`}>${t(type.label)}</span>`)}
       <span class="combat-metrics__sort">${t('伤害降序')}</span>
-    </div>
+    </div>` : html`<div class="combat-metrics__legend">
+      <span class="combat-metrics__sort">${metricTab === 'defense' ? t('承伤降序') : t('控场时长降序')}</span>
+    </div>`}
     <ol class="combat-metrics__list" tabindex="0" aria-label=${showPlayerRows ? t('全队统计') : t('干员伤害排行')}>
       ${displayRows.length ? displayRows.map((r, i) => {
         const description = TYPES.map((type) => `${t(type.label)} ${number(r.types[type.id])}`).join('，');
@@ -173,14 +200,28 @@ export function CombatMetricsPanel({ myId, onClose, runner = battleRunner, playe
           <div class="combat-metrics__unit">
             <div class="combat-metrics__name"><b title=${r.name || r.defId}>${showPlayerRows ? (r.name || t('博士')) : (r.name || r.defId)}</b>${ownerName ? html`<span class="combat-metrics__owner" title=${ownerName}>${ownerName}</span>` : null}</div>
             <div class="combat-metrics__bar" role="img" aria-label=${description} title=${description}>
-              ${TYPES.map((t) => html`<span key=${t.id} class=${`combat-metrics__segment combat-metrics__segment--${t.id}`}
-                style=${{ width: `${r.types[t.id] / maximum * 100}%` }}></span>`)}
+              ${metricTab === 'defense'
+                ? html`<span class="combat-metrics__segment" style=${{ width: `${(r.damageTaken || 0) / maximum * 100}%`, background: '#f59e0b' }}></span>`
+                : metricTab === 'control'
+                  ? html`<span class="combat-metrics__segment" style=${{ width: `${(r.controlSec || 0) / maximum * 100}%`, background: '#a78bfa' }}></span>`
+                  : TYPES.map((t) => html`<span key=${t.id} class=${`combat-metrics__segment combat-metrics__segment--${t.id}`}
+                    style=${{ width: `${r.types[t.id] / maximum * 100}%` }}></span>`)}
             </div>
             <div class="combat-metrics__values">
-              <span><small>${t('伤害')}</small><b>${number(r.damage)}</b></span>
-              <span><small>DPS</small><b>${rate(r.dps)}</b></span>
-              <span class="combat-metrics__heal"><small>${t('治疗')}</small><b>${number(r.healing)}</b></span>
-              <span class="combat-metrics__heal"><small>HPS</small><b>${rate(r.hps)}</b></span>
+              ${metricTab === 'defense'
+                ? html`<span><small>${t('承伤')}</small><b>${number(r.damageTaken)}</b></span>
+                  <span><small>${t('阻挡')}</small><b>${number(r.blocks)}</b></span>
+                  <span><small>${t('击倒')}</small><b>${number(r.kills)}</b></span>
+                  <span class="combat-metrics__heal"><small>${t('治疗')}</small><b>${number(r.healing)}</b></span>`
+                : metricTab === 'control'
+                  ? html`<span><small>${t('控场')}</small><b>${rate(r.controlSec)}s</b></span>
+                    <span><small>${t('击倒')}</small><b>${number(r.kills)}</b></span>
+                    <span><small>${t('阻挡')}</small><b>${number(r.blocks)}</b></span>
+                    <span><small>${t('伤害')}</small><b>${number(r.damage)}</b></span>`
+                  : html`<span><small>${t('伤害')}</small><b>${number(r.damage)}</b></span>
+                    <span><small>DPS</small><b>${rate(r.dps)}</b></span>
+                    <span class="combat-metrics__heal"><small>${t('治疗')}</small><b>${number(r.healing)}</b></span>
+                    <span class="combat-metrics__heal"><small>HPS</small><b>${rate(r.hps)}</b></span>`}
             </div>
           </div>
         </li>`;

@@ -295,6 +295,17 @@ export function normalizeRecord(raw) {
     ...(versionOf(r.version) ? { version: versionOf(r.version) } : {}),
     players,
   };
+  if (Array.isArray(r.timeline) && r.timeline.length) {
+    const tl = r.timeline.slice(0, 32).filter(isObj).map((pt) => ({
+      round: int(pt.round, 0),
+      gold: Math.max(0, int(pt.gold, 0)),
+      layers: Math.max(0, int(pt.layers, 0)),
+      lp: Math.max(0, int(pt.lp, 0)),
+      level: Math.max(1, Math.min(6, int(pt.level, 1))),
+      leaked: Math.max(0, int(pt.leaked, 0)),
+    })).filter((pt) => pt.round >= 1);
+    if (tl.length) rec.timeline = tl;
+  }
   // Only the literal true. A hand-edited string cannot mark a real match as a test, and a missing key leaves
   // the content id of a normal record unchanged.
   if (r.test === true) rec.test = true;
@@ -563,6 +574,7 @@ export function buildRecord(res, ctx = {}) {
     content: contentOf(ctx.content),
     version: ctx.version ?? null,
     players: r.players,
+    ...(Array.isArray(ctx.timeline) && ctx.timeline.length ? { timeline: ctx.timeline } : (Array.isArray(r.timeline) && r.timeline.length ? { timeline: r.timeline } : {})),
   });
 }
 
@@ -706,6 +718,7 @@ export function recordToResult(rec) {
     players: r.players,
   };
   if (Number.isFinite(r.lastRound)) res.lastRound = r.lastRound;
+  if (Array.isArray(r.timeline) && r.timeline.length) res.timeline = r.timeline;
   if (r.test === true) res.test = true;
   if (Number.isInteger(r.testActions)) res.testActions = r.testActions;
   return res;
