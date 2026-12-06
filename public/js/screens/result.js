@@ -26,8 +26,7 @@ import { audio } from '../audio.js';
 import { sentText } from '../ui/lang.js';
 import { UnofficialMark, VersionTag } from '../ui/pluginTag.js';
 import { TestMark } from '../ui/testConsole.js';
-import { MatchAnalyticsSection, exportResultReportPng } from '../ui/matchReportCharts.js';
-import { toast } from '../ui/toasts.js';
+import { MatchAnalyticsSection } from '../ui/matchReportCharts.js';
 import { t, tParts, N_ } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
@@ -115,7 +114,7 @@ function PlayerCard({ p, myId, titles, best, solo = false, skinOwnerId = null })
  * unofficial (DESIGN §32.6). `slot`: the 结算 tab plugin slot (result.tab) — false where the page under it has one.
  * @param {{ res: any, pub?: any, myId?: string|null, backLabel: string, onBack: () => void, quiet?: boolean, content?: any, slot?: boolean }} props
  */
-export function ResultView({ res, pub = null, myId = null, backLabel, onBack, quiet = false, content = null, slot = true, version = null, onSaveReplay = null, replaySaved = false, replaySaving = false, onWatchReplay = null }) {
+export function ResultView({ res, pub = null, myId = null, backLabel, onBack, quiet = false, content = null, slot = true, version = null, onWatchReplay = null }) {
   // [ASSUMED] Stored statistics have no outfit snapshot: without pub, do not borrow a live match's choices.
   const gd = useGameData();
   const r = normalizeResult(res, pub);
@@ -163,14 +162,8 @@ export function ResultView({ res, pub = null, myId = null, backLabel, onBack, qu
         ${mins ? html`<p class="result__time t-lo">${tParts('本局耗时 {n} 分钟', { n: html`<b class="num">${mins}</b>`, mins })}</p>` : null}
         </div>
         <footer class="result__foot">
-          ${onSaveReplay ? html`<${Button} variant="secondary" size="lg" icon=${replaySaved ? 'check' : 'copy'} disabled=${replaySaved || replaySaving} data-testid="result-save-replay" onClick=${onSaveReplay}>
-            ${replaySaved ? t('已保存作战记录') : replaySaving ? t('正在保存…') : t('保存作战记录')}<//>` : null}
           ${onWatchReplay ? html`<${Button} variant="secondary" size="lg" icon="play" data-testid="result-watch-replay" onClick=${onWatchReplay}>
             ${t('回放作战记录')}<//>` : null}
-          <${Button} variant="secondary" size="lg" icon="image" data-testid="result-export-png" onClick=${() => {
-            const ok = exportResultReportPng(r, { gd, timeline: res?.timeline || [], version });
-            toast(ok ? t('已导出战报长图（PNG）') : t('导出失败，当前浏览器不支持画布导出'), ok ? 'success' : 'error');
-          }}>${t('导出战报长图')}<//>
           <${Button} variant="primary" size="xl" icon="chevronLeft" onClick=${onBack}>${backLabel}<//>
         </footer>
       </section>
@@ -178,7 +171,7 @@ export function ResultView({ res, pub = null, myId = null, backLabel, onBack, qu
         <h2 class="brief-h"><span>${t('同盟成员')}</span><${MicroLabel}>ALLIANCE REPORT</${MicroLabel}></h2>
         ${r.players.length ? r.players.map((p) => html`<${PlayerCard} key=${p.playerId} p=${p} skinOwnerId=${pub ? p.playerId : null} myId=${myId} titles=${titles} best=${best} solo=${r.players.length < 2} />`)
           : html`<p class="t-dim">${t('暂无结算数据')}</p>`}
-        <${MatchAnalyticsSection} result=${r} timeline=${res?.timeline || []} />
+        <${MatchAnalyticsSection} result=${r} timeline=${res?.timeline || []} myId=${myId} />
       </section>
       ${slot ? html`<div class="ui-slot" data-ui-slot="result.tab" aria-label=${t('界面插件')} dangerouslySetInnerHTML=${{ __html: '' }}></div>` : null}
     </main>

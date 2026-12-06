@@ -1,6 +1,7 @@
 // C4 simulation hosts (DESIGN §32.11). The clock belongs to runner.js. Only the vanilla host has a Battle on the page.
 import { loadBrowserSim, checkOperatorTraitRuntime } from './simLoader.js';
 import { unitStatsEntry } from '../../../shared/protocol.js';
+import { inspectLiveUnit } from './unitInspect.js';
 
 /** [ASSUMED] 2 s per RPC, including construction and forceEnd (both can execute plugin hooks). */
 export const WORKER_TIMEOUT_MS = 2000;
@@ -54,6 +55,9 @@ export class InPageSimHost {
     const u = this.battle?.unitById?.(id);
     return u ? unitStatsEntry(u, u._s || null) : null;
   }
+  unitInspect(id) {
+    return this.battle ? inspectLiveUnit(this.battle, id, this.sim?.raw || null) : null;
+  }
   ownerOps(pid) {
     return (this.battle?.allyUnits || []).filter(u => u?.kind === 'op' && u.ownerId === pid && typeof u.defId === 'string').map(u => ({
       kind: 'op', ownerId: pid, defId: u.defId,
@@ -85,6 +89,8 @@ export class WorkerSimHost {
     this.events = [];
     this.statsCache = new Map();
     this.statsPending = new Set();
+    this.inspectCache = new Map();
+    this.inspectPending = new Set();
     this._meta = null;
     this._ops = null;
     this.battle = {
@@ -160,9 +166,11 @@ export class WorkerSimHost {
     // step that was already in flight cannot append onto the new battle, and ignore stat replies from the old one.
     this.statsGeneration = (this.statsGeneration || 0) + 1;
     this.statsPending.clear();
+    this.inspectPending.clear();
     const packet = await this.rpc('start', [spec, { metrics: !!opts?.metrics }]);
     this.events.length = 0;
     this.statsCache.clear();
+    this.inspectCache.clear();
     this.accept(packet);
     return this;
   }
@@ -187,6 +195,18 @@ export class WorkerSimHost {
       });
     }
     return this.statsCache.get(id) || null;
+  }
+  unitInspect(id) {
+    if (!this.stopped && !this.inspectPending.has(id)) {
+      this.inspectPending.add(id);
+      const generation = this.statsGeneration || 0;
+      this.rpc('unitInspect', [id]).then(v => {
+        if (generation === (this.statsGeneration || 0)) this.inspectCache.set(id, v);
+      }, () => {}).finally(() => {
+        if (generation === (this.statsGeneration || 0)) this.inspectPending.delete(id);
+      });
+    }
+    return this.inspectCache.get(id) || null;
   }
   ownerOps(pid) { return this._ops?.[pid] || this.packet?.ops?.[pid] || []; }
   syncPool(hp, acked) { return this.rpc('syncPool', [hp, acked]).catch(() => {}); }

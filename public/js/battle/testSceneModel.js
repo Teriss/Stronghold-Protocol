@@ -801,12 +801,27 @@ export function sceneSpec(sim, scene, goal, { config = null, bosses = null } = {
     rect: GEO.NORMAL_RECT,
     timeLimit: BATTLE_CAP,
     players: [playerInput],
-    flags: { layerGainsEnabled: true, ...dp },
-    spawns: scene.enemies.map(({ id, row, col, motion }) => {
-      const pos = stageCoordOf(scene, row, col);
+    ...(scene.enemyOverrides && typeof scene.enemyOverrides === 'object' ? { enemyOverrides: scene.enemyOverrides } : null),
+    flags: {
+      layerGainsEnabled: true,
+      ...(Number.isFinite(scene.enemyScale) ? { enemyScale: scene.enemyScale } : null),
+      ...dp,
+    },
+    spawns: scene.enemies.map((e) => {
+      const pos = Array.isArray(e.pos) && e.pos.length >= 2 ? e.pos : stageCoordOf(scene, e.row, e.col);
+      const route = e.route && typeof e.route === 'object'
+        ? e.route
+        : { motion: e.motion, start: pos, end: goal };
       return {
-        time: 0, enemyKey: id, pos, route: { motion, start: pos, end: goal },
-        sourcePlayerId: PLAYER_ID, countInTotal: true,
+        time: Number.isFinite(e.time) && e.time >= 0 ? e.time : 0,
+        ...(Number.isInteger(e.count) && e.count > 1 ? { count: e.count } : null),
+        ...(Number.isFinite(e.interval) && e.interval > 0 ? { interval: e.interval } : null),
+        ...(typeof e.tag === 'string' && e.tag ? { tag: e.tag } : null),
+        enemyKey: e.id,
+        pos,
+        route,
+        sourcePlayerId: PLAYER_ID,
+        countInTotal: e.countInTotal !== false,
       };
     }),
   });

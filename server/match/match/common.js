@@ -58,3 +58,24 @@ export function commitBattleLayerGains(gd, ps, layerGains, dispatch) {
     dispatch(ps, 'onLayers', { bondId, from: before, to: ps.layers[bondId], reason: 'battle' });
   }
 }
+
+/** Sum damage taken across a battle result's unitStats entries. */
+export function sumUnitTaken(res) {
+  let total = 0;
+  for (const u of res?.unitStats || []) total += Number(u?.taken) || 0;
+  return total;
+}
+
+/**
+ * Append a per-round multi-player analytics snapshot to `match.roundTimeline` (bounded to 32 entries).
+ * `players` maps `playerId -> { layers, leaks, econ, dmg, taken, heal }`.
+ */
+export function recordRoundTimeline(match, round, players) {
+  if (!match || !Number.isFinite(round) || round < 1 || !players || !Object.keys(players).length) return;
+  if (!Array.isArray(match.roundTimeline)) match.roundTimeline = [];
+  const entry = { round: Math.trunc(round), players };
+  const last = match.roundTimeline[match.roundTimeline.length - 1];
+  if (last && last.round === entry.round) match.roundTimeline[match.roundTimeline.length - 1] = entry;
+  else match.roundTimeline.push(entry);
+  if (match.roundTimeline.length > 32) match.roundTimeline.splice(0, match.roundTimeline.length - 32);
+}

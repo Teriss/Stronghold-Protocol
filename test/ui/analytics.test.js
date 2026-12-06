@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 
 import { trackCombat, combineCombat } from '../../public/js/battle/metrics.js';
 import { summarizeByPlayer } from '../../public/js/ui/combatMetrics.js';
-import {
-  captureTimelineSample, buildMatchTimeline, resetMatchTimeline, normalizeTimeline,
-} from '../../public/js/ui/matchReportCharts.js';
+import { normalizeTimeline, TIMELINE_METRICS } from '../../public/js/ui/matchReportCharts.js';
+import { recordRoundTimeline, sumUnitTaken } from '../../server/match/match/common.js';
 import { buildRecord, recordToResult } from '../../public/js/ui/stats.js';
 import { computePoolOdds } from '../../public/js/ui/poolTracker.js';
 
@@ -69,38 +68,44 @@ describe('combat metrics: non-DPS dimensions (damageTaken, blocks, kills, contro
   });
 });
 
-describe('match timeline capture and stats round-trip', () => {
-  it('captures per-round gold, layers, lp, derives leaked loss, and round-trips through stats records', () => {
-    resetMatchTimeline('m_test');
-    captureTimelineSample({
-      pub: { round: 1, players: [{ playerId: 'p1', lp: 10 }] },
-      priv: { gold: 8, shop: { level: 1 }, bonds: { yanShip: { layers: 5 } } },
-      myId: 'p1',
-      matchKey: 'm_test',
+describe('multi-player round timeline recording and stats round-trip', () => {
+  it('records all 6 metrics for all players across rounds and round-trips through stats records', () => {
+    const match = {};
+    assert.equal(TIMELINE_METRICS.map((m) => m.id).join(','), 'layers,leaks,econ,dmg,taken,heal');
+    assert.equal(sumUnitTaken({ unitStats: [{ taken: 1200 }, { taken: 800 }] }), 2000);
+
+    recordRoundTimeline(match, 1, {
+      p1: { layers: 5, leaks: 1, econ: 8, dmg: 12000, taken: 2000, heal: 500 },
+      p2: { layers: 3, leaks: 0, econ: 6, dmg: 9500, taken: 1800, heal: 1200 },
     });
-    captureTimelineSample({
-      pub: { round: 2, players: [{ playerId: 'p1', lp: 8 }] },
-      priv: { gold: 14, shop: { level: 2 }, bonds: { yanShip: { layers: 18 }, swift: { layers: 4 } } },
-      myId: 'p1',
-      matchKey: 'm_test',
+    recordRoundTimeline(match, 2, {
+      p1: { layers: 18, leaks: 0, econ: 15, dmg: 35000, taken: 4500, heal: 1100 },
+      p2: { layers: 12, leaks: 2, econ: 11, dmg: 28000, taken: 5200, heal: 2400 },
     });
-    const tl = buildMatchTimeline();
+
+    const tl = normalizeTimeline(match.roundTimeline);
     assert.equal(tl.length, 2);
-    assert.equal(tl[0].layers, 5);
-    assert.equal(tl[0].leaked, 0);
-    assert.equal(tl[1].layers, 22);
-    assert.equal(tl[1].leaked, 2);
-    assert.equal(tl[1].gold, 14);
-    assert.equal(normalizeTimeline(tl).length, 2);
+    assert.equal(tl[0].round, 1);
+    assert.equal(tl[0].players.p1.leaks, 1);
+    assert.equal(tl[0].players.p1.econ, 8);
+    assert.equal(tl[1].players.p2.leaks, 2);
+    assert.equal(tl[1].players.p2.taken, 5200);
+    assert.equal(tl[1].players.p2.heal, 2400);
 
     const rec = buildRecord({
       victory: true, roundsPassed: 2, modeId: 'mode_single_normal', difficulty: 'NORMAL', seed: 42, durationMs: 10000,
-      players: [{ playerId: 'p1', seat: 0, name: 'Dr.A', roundsPassed: 2, victory: true, lineup: [], bonds: [], stats: {} }],
+      players: [
+        { playerId: 'p1', seat: 0, name: 'Dr.A', roundsPassed: 2, victory: true, lineup: [], bonds: [], stats: {} },
+        { playerId: 'p2', seat: 1, name: 'Dr.B', roundsPassed: 2, victory: true, lineup: [], bonds: [], stats: {} },
+      ],
+      timeline: tl,
     }, { myId: 'p1', timeline: tl });
     assert.equal(rec.timeline.length, 2);
     const restored = recordToResult(rec);
     assert.equal(restored.timeline.length, 2);
-    assert.equal(restored.timeline[1].leaked, 2);
+    assert.equal(restored.timeline[1].players.p1.layers, 18);
+    assert.equal(restored.timeline[1].players.p2.leaks, 2);
+    assert.equal(restored.timeline[1].players.p2.heal, 2400);
   });
 });
 

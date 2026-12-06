@@ -68,7 +68,6 @@ import { ThemeScreenHost } from './screens/themeScreen.js';
 import { StatsHost, useStatsOpen } from './screens/stats.js';
 import { ReplayHost, useReplayOpen } from './screens/replay.js';
 import { captureBattleStart, finalizeMatchReplay, resetActiveReplayCapture, refreshReplayIndex } from './battle/replayStore.js';
-import { captureTimelineSample, buildMatchTimeline, resetMatchTimeline } from './ui/matchReportCharts.js';
 import { LobbyPluginHost } from './ui/pluginTag.js';
 import { CoveredVersionVote } from './ui/versionVote.js';
 import { installRehearsal } from './battle/rehearsal.js';
@@ -317,11 +316,7 @@ function wireNet() {
   });
   net.on('m.private', (msg) => {
     matchAt = Date.now();
-    const priv = payload(msg);
-    store.patch('match', { private: priv });
-    const s = store.get();
-    const matchKey = s.room?.code ? `${s.room.code}:${s.match.public?.seed ?? ''}` : `solo:${s.match.public?.seed ?? ''}`;
-    captureTimelineSample({ pub: s.match.public, priv, myId: s.me.playerId, matchKey });
+    store.patch('match', { private: payload(msg) });
   });
   net.on('m.layer', (msg) => {
     const s = store.get();
@@ -343,8 +338,7 @@ function wireNet() {
     captureBattleStart(msg, { pub: s.match.public, myId: s.me.playerId, matchKey });
   });
   net.on('m.result', (msg) => {
-    const timeline = buildMatchTimeline();
-    const res = timeline.length ? { ...payload(msg), timeline } : payload(msg);
+    const res = payload(msg);
     store.patch('match', { result: res });
     // 本机统计 (PR #323): every arrival, including the lobby's result replay after a reconnect / reload —
     // replays dedupe by content id inside recordResult (spectator seats' copies build no record at all)
@@ -354,10 +348,9 @@ function wireNet() {
     // it arrives after the room is gone, also to a freshly loaded page; only a non-default one is written)
     const s = store.get();
     const version = s.room ? roomVersion(s.room) : matchFrameVersion({ result: res, public: s.match.public });
-    if (s.room?.test !== true && s.match.public?.test !== true) recordResult(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, vs: s.room?.content?.vs ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, timeline, now: Date.now() });
+    if (s.room?.test !== true && s.match.public?.test !== true) recordResult(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, vs: s.room?.content?.vs ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, timeline: res.timeline, now: Date.now() });
     finalizeMatchReplay(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, now: Date.now() });
     resetActiveReplayCapture(null);
-    resetMatchTimeline(null);
   });
   net.on('m.toast', (msg) => {
     const kind = ['info', 'success', 'warn', 'error'].includes(msg.kind) ? msg.kind : 'info';

@@ -1389,6 +1389,12 @@ export function createBattleRunner(deps) {
       if (!e || !Number.isInteger(unitId) || (fieldId != null && e.fieldId !== fieldId)) return null;
       try { return e.host.unitStats(unitId); } catch { return null; }
     },
+    /** Live unit inspection snapshot (HP/SP/skill/flags/attributed Buffs) for the battle on screen. */
+    unitInspect(unitId, fieldId = null) {
+      const e = entryByField(fieldId);
+      if (!e || !Number.isInteger(unitId) || (fieldId != null && e.fieldId !== fieldId)) return null;
+      try { return e.host.unitInspect(unitId); } catch { return null; }
+    },
     /**
      * The unit id of the board piece `uid` owned by `ownerId` in the battle on screen (an own operator's card opened in
      * prep and left open into the battle turns live); null when that battle has no such unit.

@@ -675,8 +675,7 @@ export function SettleFlow({ res, pub = null, myId = null, content = null, backL
     ${page === 'team' ? html`<${TeamPage} r=${r} res=${res} gd=${gd} myId=${myId} at=${ctx.at} content=${content} version=${version} backLabel=${backLabel} onBack=${onBack} onDetail=${() => setDetail(true)}
       canSaveReplay=${canSaveReplay} replaySaved=${replaySaved} replaySaving=${savingReplay} onSaveReplay=${handleSaveReplay} />` : null}
     ${detail ? html`<div class="settle__detail" data-testid="settle-detail">
-      <${ResultView} res=${res} pub=${pub} myId=${myId} quiet=${true} slot=${false} content=${content} version=${version} backLabel=${t('返回')} onBack=${() => setDetail(false)}
-        onSaveReplay=${canSaveReplay ? handleSaveReplay : null} replaySaved=${replaySaved} replaySaving=${savingReplay} /></div>` : null}
+      <${ResultView} res=${res} pub=${pub} myId=${myId} quiet=${true} slot=${false} content=${content} version=${version} backLabel=${t('返回')} onBack=${() => setDetail(false)} /></div>` : null}
   </div>`;
 }
 

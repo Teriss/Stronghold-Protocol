@@ -27,7 +27,9 @@ import { chessAvatarUrl, enemyIconUrl, itemIconUrl } from '../ui/assetUrls.js';
 import { mountFieldView } from '../ui/fieldHost.js';
 import { FacingWheel, holdPiece, setPieceDir, showRange, syncPieceDirs, useTileScreen } from '../ui/facingWheel.js';
 import { Underframe, underframeRect, TempRowNotice } from '../ui/underframe.js';
-import { DetailPanel, resolveDetail } from '../ui/detailPanel.js';
+import { resolveDetail } from '../ui/detailPanel.js';
+import { UnitDetailHost } from '../ui/liveUnitInspector.js';
+import { inspectLiveUnit } from '../battle/unitInspect.js';
 import { BondStrip, BondPopup } from '../ui/bondStrip.js';
 import { EquipReplaceDialog, replaceRequest } from '../ui/equipReplace.js';
 import { previewGrid, previewRecord, pieceDir } from '../ui/facing.js';
@@ -698,6 +700,19 @@ function TestScene() {
     };
   }, [run, resolved]);
 
+  const getLiveInspect = useMemo(() => {
+    if (!run || !resolved) return null;
+    const id = resolved.unitId;
+    const pieceUid = id == null && Number.isInteger(resolved.piece?.uid) ? resolved.piece.uid : null;
+    if (id == null && pieceUid == null) return null;
+    return () => {
+      const battle = battleRef.current;
+      if (!battle) return null;
+      const uid = id ?? battle.units.find(x => x && x.uid === pieceUid)?.id ?? null;
+      return uid != null ? inspectLiveUnit(battle, uid, content?.sim?.raw || null) : null;
+    };
+  }, [run, resolved, content]);
+
   // Highlight legal tiles (during drag or armed enemy placement) or inspected unit attack range (via inspectRange).
   const cardRange = useMemo(() => {
     if (dragUid != null || facing || armed) return null;
@@ -767,8 +782,8 @@ function TestScene() {
       const L = live.current;
       if (L.configUid != null || L.layerEditor) return;
       if (L.bondOpen && !e.target?.closest?.('.bpop, .bslot, .dbond')) setBondOpen(null);
-      if (L.detail && !e.target?.closest?.('.dpanel, .uframe, .ts-field, .ts-pick, .bpop')) setDetail(null);
-      if (L.sel && !e.target?.closest?.('.uframe, .ts-field, .dpanel')) setSel(null);
+      if (L.detail && !e.target?.closest?.('.dpanel, .rp-inspector, .uframe, .ts-field, .ts-pick, .bpop')) setDetail(null);
+      if (L.sel && !e.target?.closest?.('.uframe, .ts-field, .dpanel, .rp-inspector')) setSel(null);
     };
     root.addEventListener('pointerdown', onDown, true);
     return () => root.removeEventListener('pointerdown', onDown, true);
@@ -1334,7 +1349,7 @@ function TestScene() {
               setDetail({ kind: 'chess', id: chessId, ...(items ? { items } : null), ...(diy ? { diy } : null) });
               setBondOpen(null);
             }} />` : null}
-          ${resolved ? html`<${DetailPanel} detail=${resolved} snapHp=${snapHp} onClose=${() => { setDetail(null); setSel(null); }}
+          ${resolved ? html`<${UnitDetailHost} detail=${resolved} getInspect=${getLiveInspect} raw=${content?.sim?.raw || null} snapHp=${snapHp} onClose=${() => { setDetail(null); setSel(null); }}
             side=${dSide} shopOpen=${false} live=${liveStats} voice=${true} unequipAllowed=${!run}
             loadout=${detailLoadout} ops=${detailOps} configured=${detailConfigured}
             onConfigure=${!run && inspectedPiece ? p => { setBondOpen(null); setConfigUid(p.uid); audio.sfx('click', { volume: 0.4 }); } : null}

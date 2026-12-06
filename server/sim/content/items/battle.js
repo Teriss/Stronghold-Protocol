@@ -218,7 +218,10 @@ class Scope {
   }
   /** Any buff on any unit, removed at dispose. */
   buff(target, b) {
-    const r = this.b.addBuff(target, b);
+    const tags = Array.isArray(b.tags)
+      ? (b.tags.includes(this.tag) ? b.tags : [...b.tags, this.tag])
+      : [this.tag];
+    const r = this.b.addBuff(target, { ...b, source: b.source ?? this.u, tags });
     if (r) this.track(target, b.key);
     return r;
   }

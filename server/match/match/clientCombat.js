@@ -42,6 +42,33 @@ export class MatchClientCombat {
     // protocol ids are ≤ 64 chars (shared/protocol.js isId): the field id is informational, the sequence is unique
     const battleId = seq.length + 1 + String(fieldId).length <= 64 ? `${seq}.${fieldId}` : seq;
     const spec = buildBattleSpec({ ...opts, ...morphBattleOpt(this.rules), battleId, fieldId, kind, content: this.battleContent, boss, cs: this.cs, vs: this.vs, version: this.data.config?.version?.id });
+    if (!Array.isArray(this.replayBattles)) this.replayBattles = [];
+    if (this.replayBattles.length < 128) {
+      const specPlayers = Array.isArray(spec.players) ? spec.players : [];
+      this.replayBattles.push({
+        battleId,
+        fieldId,
+        round: this.round,
+        kind,
+        stageId: spec.stageId || null,
+        bossId: spec.bossId || null,
+        members: players.slice(),
+        playerMeta: players.map((pid) => {
+          const ps = this.players.get(pid);
+          const sp = specPlayers.find((x) => x && x.playerId === pid);
+          return {
+            playerId: pid,
+            name: ps?.name || sp?.name || pid,
+            seat: Number.isInteger(ps?.seat) ? ps.seat : (Number.isInteger(sp?.seat) ? sp.seat : 0),
+            isBot: !!(ps?.isBot ?? sp?.isBot),
+            bandId: ps?.bandId ?? sp?.bandId ?? null,
+            side: sp?.side === 'R' || Number(sp?.colOffset) >= 8 ? 'R' : 'L',
+          };
+        }),
+        capturedAt: this.sched.now(),
+        spec,
+      });
+    }
     let total = 0;
     for (const x of spec.spawns) if (x && x.tag !== 'boss' && x.tag !== 'part' && x.countInTotal !== false) total += Math.max(1, Math.floor(Number(x.count) || 1));
     return {

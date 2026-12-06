@@ -45,7 +45,7 @@ import { ResultView } from './result.js';
 import { toast, toastError } from '../ui/toasts.js';
 import {
   loadStats, peekStatsRecords, saveStats, emptyStats, importStats, exportStats, aggregateStats, countsTowardStats, selfRowOf, roundsOf, isModdedRecord,
-  recordToResult, MAX_RECORDS, FULL_KEEP, IMPORT_MAX_CHARS,
+  recordToResult, hideHistoryRecords, MAX_RECORDS, FULL_KEEP, IMPORT_MAX_CHARS,
   trophyMedalOf, strategyBadgeIds, bondMemberChess, highestBondRecord, achievementRecords, recordVersion, recordsOfVersion, recordsOfSeason,
 } from '../ui/stats.js';
 import { t, N_ } from '../../../shared/i18n.js';
@@ -517,7 +517,7 @@ function VersionFilter({ records, value, shown }) {
 const versionOffered = (s, version) => version === DEFAULT_VERSION || !!welcomeVersion(s, version);
 
 /** One 对局记录 row: what it was, who won, whether it counted and whether the settlement can be re-viewed. */
-function HistoryRow({ rec, gd, onOpen, hasReplay = false, onWatchReplay = null, onShareReplay = null, onDeleteReplay = null }) {
+function HistoryRow({ rec, gd, onOpen, hasReplay = false, onWatchReplay = null, onShareReplay = null, onDeleteReplay = null, onDeleteRecord = null }) {
   const self = selfRowOf(rec);
   const quit = rec.end === 'quit';
   const counted = countsTowardStats(rec);
@@ -551,14 +551,17 @@ function HistoryRow({ rec, gd, onOpen, hasReplay = false, onWatchReplay = null, 
       <${VersionTag} version=${rec.version ?? null} compact=${true} class="st-chip" /></td>
     <td class=${progress ? '' : 'num'}>${progress ?? (known ? fmtNum(rounds) : '—')}</td>
     <td class="st-go">
-      ${hasReplay ? html`<span class="st-replay-acts">
-        <button type="button" class="st-replay-btn" data-testid=${`history-replay-${rec.id}`} title=${t('回放该局作战记录')}
-          onClick=${(e) => { e.stopPropagation(); onWatchReplay?.(rec.id); }}><${Icon} name="play" />${t('回放')}</button>
-        <button type="button" class="st-replay-btn st-replay-btn--ghost" data-testid=${`history-share-${rec.id}`} title=${t('分享/导出该局录像')}
-          onClick=${(e) => { e.stopPropagation(); onShareReplay?.(rec.id); }}><${Icon} name="link" /></button>
-        <button type="button" class="st-replay-btn st-replay-btn--ghost" data-testid=${`history-delete-replay-${rec.id}`} title=${t('删除该局录像')}
-          onClick=${(e) => { e.stopPropagation(); onDeleteReplay?.(rec.id); }}><${Icon} name="close" /></button>
-      </span>` : (view ? html`<${Icon} name="chevronRight" />` : null)}
+      <span class="st-replay-acts">
+        ${hasReplay ? html`<button type="button" class="st-replay-btn" data-testid=${`history-replay-${rec.id}`} title=${t('回放该局作战记录')}
+            onClick=${(e) => { e.stopPropagation(); onWatchReplay?.(rec.id); }}><${Icon} name="play" />${t('回放')}</button>
+          <button type="button" class="st-replay-btn st-replay-btn--ghost" data-testid=${`history-share-${rec.id}`} title=${t('分享/导出该局录像')}
+            onClick=${(e) => { e.stopPropagation(); onShareReplay?.(rec.id); }}><${Icon} name="link" /></button>
+          <button type="button" class="st-replay-btn st-replay-btn--ghost" data-testid=${`history-delete-replay-${rec.id}`} title=${t('删除该局录像')}
+            onClick=${(e) => { e.stopPropagation(); onDeleteReplay?.(rec.id); }}><${Icon} name="close" /></button>` : null}
+        <button type="button" class="st-replay-btn st-replay-btn--ghost" data-testid=${`history-delete-record-${rec.id}`} title=${t('删除该条历史记录（不影响成就统计）')}
+          onClick=${(e) => { e.stopPropagation(); onDeleteRecord?.(rec); }}><${Icon} name="trash" /></button>
+        ${!hasReplay && view ? html`<${Icon} name="chevronRight" />` : null}
+      </span>
     </td>
   </tr>`;
 }
@@ -623,11 +626,81 @@ function ReplayImportModal({ onClose, onLoaded }) {
   <//>`;
 }
 
-/** 对局记录: every stored match, newest first, HISTORY_PAGE rows at a time. */
-function History({ records, gd, onOpen, replayIds, replayMetas, onOpenImport }) {
+function ClearHistoryModal({ visibleRecords, onClose, onDone }) {
+  const total = visibleRecords.length;
+  const quitIds = useMemo(() => visibleRecords.filter((r) => r.end === 'quit').map((r) => r.id), [visibleRecords]);
+  const [oldestN, setOldestN] = useState(Math.min(20, Math.max(1, total)));
+
+  const clampedN = Math.max(1, Math.min(total, Math.trunc(Number(oldestN) || 0)));
+
+  const runHide = (ids, label) => {
+    if (!ids.length) return;
+    const res = hideHistoryRecords(ids);
+    if (res.ok) {
+      onDone?.();
+      onClose();
+      toast(t('已{action}（共 {n} 条，不影响成就统计）', { action: label, n: res.count }), 'success');
+    } else {
+      toast(t('清理失败，请稍后重试'), 'error');
+    }
+  };
+
+  return html`<${Modal} open=${true} onClose=${onClose} class="rp-modal" title=${t('清理历史记录')}>
+    <p class="rp-modal__desc">${t('清理后仅从历史记录列表移除并释放详细数据空间，不会影响成就、等级、奖杯与累计统计数据。')}</p>
+    <div class="st-clear-opts">
+      <div class="st-clear-opt">
+        <div class="st-clear-opt__info">
+          <strong>${t('删除最老的 N 条记录')}</strong>
+          <small>${t('当前列表共 {total} 条，按时间从旧到新清理', { total })}</small>
+          <div class="st-clear-n">
+            <input type="number" class="st-clear-input" min="1" max=${total} value=${oldestN}
+              data-testid="history-clear-oldest-input"
+              onInput=${(e) => setOldestN(e.currentTarget.value)} />
+            ${[10, 20, 50].map((v) => html`<button key=${v} type="button" class="st-replay-btn st-replay-btn--ghost"
+              onClick=${() => setOldestN(Math.min(v, total))}>${v}</button>`)}
+          </div>
+        </div>
+        <${Button} variant="secondary" size="sm" disabled=${!total || clampedN < 1} data-testid="history-clear-oldest-btn"
+          onClick=${() => runHide(visibleRecords.slice(-clampedN).map((r) => r.id), t('删除最老的记录'))}>
+          ${t('删除 {n} 条', { n: clampedN })}
+        <//>
+      </div>
+
+      <div class="st-clear-opt">
+        <div class="st-clear-opt__info">
+          <strong>${t('删除中途退出的记录')}</strong>
+          <small>${quitIds.length ? t('当前列表中共有 {n} 条中途退出记录', { n: quitIds.length }) : t('当前列表中没有中途退出记录')}</small>
+        </div>
+        <${Button} variant="secondary" size="sm" disabled=${!quitIds.length} data-testid="history-clear-quit-btn"
+          onClick=${() => runHide(quitIds, t('删除中途退出记录'))}>
+          ${t('删除 {n} 条', { n: quitIds.length })}
+        <//>
+      </div>
+
+      <div class="st-clear-opt st-clear-opt--danger">
+        <div class="st-clear-opt__info">
+          <strong>${t('全部删除')}</strong>
+          <small>${t('移除当前筛选列表中的全部 {n} 条历史记录', { n: total })}</small>
+        </div>
+        <${Button} variant="danger" size="sm" disabled=${!total} data-testid="history-clear-all-confirm"
+          onClick=${() => runHide(visibleRecords.map((r) => r.id), t('清空历史记录'))}>
+          ${t('全部删除')}
+        <//>
+      </div>
+    </div>
+    <footer class="rp-modal__foot">
+      <${Button} variant="ghost" onClick=${onClose}>${t('取消')}<//>
+    </footer>
+  <//>`;
+}
+
+/** 对局记录: every visible stored match, newest first, HISTORY_PAGE rows at a time. */
+function History({ records, gd, onOpen, replayIds, replayMetas, onOpenImport, onReload }) {
   const [shown, setShown] = useState(HISTORY_PAGE);
-  const rows = records.slice(0, shown);
-  const recordIdSet = useMemo(() => new Set(records.map((r) => r.id)), [records]);
+  const [clearOpen, setClearOpen] = useState(false);
+  const visibleRecords = useMemo(() => records.filter((r) => r.hidden !== true), [records]);
+  const rows = visibleRecords.slice(0, shown);
+  const recordIdSet = useMemo(() => new Set(visibleRecords.map((r) => r.id)), [visibleRecords]);
   const standaloneReplays = useMemo(
     () => (replayMetas || []).filter((m) => m && !recordIdSet.has(m.id)),
     [replayMetas, recordIdSet],
@@ -656,19 +729,39 @@ function History({ records, gd, onOpen, replayIds, replayMetas, onOpenImport }) 
     await deleteReplayRecord(id);
     toast(t('已删除作战录像'), 'success');
   };
-  return html`<${Section} title=${t('作战记录')} micro=${`HISTORY · ${records.length}`}>
+  const removeRecord = async (rec) => {
+    const ok = await confirmDialog({
+      title: t('删除历史记录'), micro: 'DELETE HISTORY', danger: true, okText: t('删除'),
+      text: t('将从历史记录列表中移除该局记录并释放详细数据空间，不会影响成就、等级与累计统计数据。'),
+    });
+    if (!ok) return;
+    const res = hideHistoryRecords([rec.id]);
+    if (res.ok) {
+      onReload?.();
+      toast(t('已删除历史记录（不影响成就统计）'), 'success');
+    } else {
+      toast(t('删除失败，请稍后重试'), 'error');
+    }
+  };
+  return html`<${Section} title=${t('作战记录')} micro=${`HISTORY · ${visibleRecords.length}`}>
     <div class="st-history-head">
-      <span class="t-dim">${t('在结算页点击「保存作战记录」后，对应作战记录会出现回放、分享与删除录像按钮。')}</span>
-      <${Button} variant="secondary" size="sm" icon="link" data-testid="history-import-replay" onClick=${onOpenImport}>${t('导入录像')}<//>
+      <span class="t-dim">${t('在结算页点击「保存作战记录」后，对应作战记录会出现回放、分享与删除录像按钮；删除历史记录不会影响成就与累计统计。')}</span>
+      <span class="st-replay-acts">
+        ${visibleRecords.length ? html`<${Button} variant="ghost" size="sm" icon="trash" data-testid="history-clear-all" onClick=${() => setClearOpen(true)}>${t('清理历史')}<//>` : null}
+        <${Button} variant="secondary" size="sm" icon="link" data-testid="history-import-replay" onClick=${onOpenImport}>${t('导入录像')}<//>
+      </span>
     </div>
     ${rows.length ? html`<div class="st-tablewrap"><table class="st-table st-table--history">
       <thead><tr><th>${t('时间')}</th><th>${t('难度')}</th><th>${t('模式')}</th><th>${t('策略')}</th><th>${t('结果')}</th><th class="num">${t('回合')}</th><th aria-hidden="true"></th></tr></thead>
       <tbody>${rows.map((r) => html`<${HistoryRow} key=${r.id} rec=${r} gd=${gd} onOpen=${onOpen}
-        hasReplay=${replayIds.has(r.id)} onWatchReplay=${(id) => openReplay(id)} onShareReplay=${shareById} onDeleteReplay=${(id) => removeReplay(id, false)} />`)}</tbody>
+        hasReplay=${replayIds.has(r.id)} onWatchReplay=${(id) => openReplay(id)} onShareReplay=${shareById}
+        onDeleteReplay=${(id) => removeReplay(id, false)} onDeleteRecord=${removeRecord} />`)}</tbody>
     </table></div>
-    ${records.length > shown ? html`<div class="st-more"><${Button} size="sm" variant="secondary" onClick=${() => setShown(shown + HISTORY_PAGE)}>${t('显示更多（还有 {n} 局）', { n: records.length - shown })}<//></div>` : null}
+    ${visibleRecords.length > shown ? html`<div class="st-more"><${Button} size="sm" variant="secondary" onClick=${() => setShown(shown + HISTORY_PAGE)}>${t('显示更多（还有 {n} 局）', { n: visibleRecords.length - shown })}<//></div>` : null}
     <p class="st-hint">${t('点击一行，回看该局结算；中途退出的对局只留记录。')} ${t('最多保留最近 {max} 局，最新的 {full} 局及盟约最高叠加战绩能回看结算。', { max: MAX_RECORDS, full: FULL_KEEP })}</p>`
       : html`<p class="st-empty">${t('还没有记录 —— 完成一局对局后，这里会开始积累。')}</p>`}
+
+    ${clearOpen ? html`<${ClearHistoryModal} visibleRecords=${visibleRecords} onClose=${() => setClearOpen(false)} onDone=${onReload} />` : null}
 
     ${standaloneReplays.length ? html`<div class="st-imported-box" data-testid="history-standalone-replays">
       <h3>${t('已保存的分享 / 独立录像（{n}）', { n: standaloneReplays.length })}</h3>
@@ -876,7 +969,7 @@ function StatsScreen({ tab }) {
     <main class="st-body" data-tab=${tab}>
       ${!ready ? html`<div class="st-loading"><${Spinner} size="md" /></div>`
         : stats.newer ? html`<p class="st-empty">${t('检测到更新版本的统计数据，请先升级客户端再查看，以免覆盖数据。')}</p>`
-          : tab === 'history' ? html`<${History} records=${recs} gd=${gd} onOpen=${openRecord} replayIds=${replayIds} replayMetas=${replayIndex.metas} onOpenImport=${() => setImportReplayOpen(true)} />`
+          : tab === 'history' ? html`<${History} records=${recs} gd=${gd} onOpen=${openRecord} replayIds=${replayIds} replayMetas=${replayIndex.metas} onOpenImport=${() => setImportReplayOpen(true)} onReload=${reload} />`
             : empty ? html`<p class="st-empty">${t('还没有记录 —— 完成一局对局后，这里会开始积累。')}</p>`
               : !recs.length ? html`<p class="st-empty" data-testid="stats-version-empty">${t('这个版本还没有记录。')}</p>`
               : tab === 'bands' ? html`<${Bands} agg=${agg} gd=${gd} records=${achRecords} />`

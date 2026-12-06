@@ -296,14 +296,45 @@ export function normalizeRecord(raw) {
     players,
   };
   if (Array.isArray(r.timeline) && r.timeline.length) {
-    const tl = r.timeline.slice(0, 32).filter(isObj).map((pt) => ({
-      round: int(pt.round, 0),
-      gold: Math.max(0, int(pt.gold, 0)),
-      layers: Math.max(0, int(pt.layers, 0)),
-      lp: Math.max(0, int(pt.lp, 0)),
-      level: Math.max(1, Math.min(6, int(pt.level, 1))),
-      leaked: Math.max(0, int(pt.leaked, 0)),
-    })).filter((pt) => pt.round >= 1);
+    const fallbackPid = rec.selfId || players[0]?.playerId || null;
+    const tl = [];
+    for (const pt of r.timeline.slice(0, 32)) {
+      if (!isObj(pt)) continue;
+      const round = int(pt.round, 0);
+      if (round < 1) continue;
+      if (isObj(pt.players)) {
+        const pm = {};
+        let n = 0;
+        for (const [pid, m] of Object.entries(pt.players)) {
+          if (n >= MAX_PLAYERS || !pid || !isObj(m)) continue;
+          pm[pid.slice(0, 64)] = {
+            layers: Math.max(0, int(m.layers, 0)),
+            leaks: Math.max(0, int(m.leaks, 0)),
+            econ: Math.max(0, int(m.econ, 0)),
+            dmg: Math.max(0, int(m.dmg, 0)),
+            taken: Math.max(0, int(m.taken, 0)),
+            heal: Math.max(0, int(m.heal, 0)),
+          };
+          n++;
+        }
+        if (n > 0) tl.push({ round, players: pm });
+      } else if (fallbackPid && (pt.layers != null || pt.gold != null || pt.lp != null)) {
+        // Legacy single-player timeline record compatibility
+        tl.push({
+          round,
+          players: {
+            [fallbackPid]: {
+              layers: Math.max(0, int(pt.layers, 0)),
+              leaks: Math.max(0, int(pt.leaked, 0)),
+              econ: Math.max(0, int(pt.gold, 0)),
+              dmg: 0,
+              taken: 0,
+              heal: 0,
+            },
+          },
+        });
+      }
+    }
     if (tl.length) rec.timeline = tl;
   }
   // Only the literal true. A hand-edited string cannot mark a real match as a test, and a missing key leaves
@@ -311,6 +342,7 @@ export function normalizeRecord(raw) {
   if (r.test === true) rec.test = true;
   if (rec.test === true && Number.isInteger(r.testActions) && r.testActions >= 0 && r.testActions <= 1e6) rec.testActions = r.testActions;
   if (r.compact === true) rec.compact = true;
+  if (r.hidden === true) rec.hidden = true;
   // an id-less (hand-made) record gets a content id, so both copies of it land on the same key (`vs` and `content` left
   // out: the id of a record from before 0.3.0 stays the same)
   if (!rec.id) rec.id = `c.${fnv1a(JSON.stringify({ ...rec, vs: undefined, content: undefined, version: undefined }))}`;
@@ -428,6 +460,7 @@ export function compactRecord(rec) {
   const out = {};
   for (const k of COMPACT_FRAME) if (rec[k] != null) out[k] = rec[k];
   out.compact = true;
+  if (rec.hidden === true) out.hidden = true;
   out.players = self ? [{
     playerId: self.playerId, seat: self.seat, alive: self.alive, victory: self.victory, roundsPassed: self.roundsPassed,
     ...(self.endless ? { endless: self.endless } : {}),
@@ -516,6 +549,29 @@ export function saveStats(stats) {
     if (recs.length <= 8) return false; // a small history that still does not fit is foreign quota pressure
     recs = recs.slice(0, Math.max(8, Math.ceil(recs.length / 2)));
   }
+}
+
+/**
+ * Hide one or more records from the History list while keeping their compacted summary for achievements,
+ * levels, trophies, and aggregate statistics.
+ * @param {string[]|Set<string>} ids
+ * @returns {{ ok: boolean, count: number, records: any[] }}
+ */
+export function hideHistoryRecords(ids) {
+  const target = ids instanceof Set ? ids : new Set(Array.isArray(ids) ? ids : []);
+  const cur = loadStats();
+  if (cur.newer || !target.size) return { ok: false, count: 0, records: cur.records };
+  const peakId = highestBondRecord(cur.records)?.record.id ?? null;
+  let count = 0;
+  const next = cur.records.map((r) => {
+    if (!target.has(r.id) || r.hidden === true) return r;
+    count++;
+    const base = r.id === peakId ? { ...r } : compactRecord(r);
+    return { ...base, hidden: true };
+  });
+  if (!count) return { ok: true, count: 0, records: cur.records };
+  const ok = saveStats({ v: STATS_VERSION, records: next });
+  return { ok, count, records: ok ? next : cur.records };
 }
 
 /**

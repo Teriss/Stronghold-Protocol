@@ -95,7 +95,8 @@ export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config
   }
 
   let nextUid = 1;
-  const allocUid = (prefix = 'ts') => `${prefix}_${nextUid++}`;
+  // Test Scene renderer (`render/app.js` setPrep) and model (`testSceneModel.js`) require integer UIDs.
+  const allocUid = () => nextUid++;
   const uidMap = new Map();
   let skippedUnits = 0;
 
@@ -119,15 +120,15 @@ export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config
       continue;
     }
     const rec = raw?.chess?.[chessId] || null;
-    const uid = allocUid('op');
-    if (typeof u.uid === 'string' && u.uid) uidMap.set(u.uid, uid);
+    const uid = allocUid();
+    if (u.uid != null) uidMap.set(u.uid, uid);
     const { row, col } = normalizeBoardCoord(u.row, u.col);
     const items = [];
     for (const itemId of Array.isArray(u.items) ? u.items : []) {
       const id = typeof itemId === 'string' ? itemId : itemId?.id;
       if (typeof id !== 'string' || !id) continue;
       if (raw?.items && !raw.items[id]) continue;
-      items.push({ uid: allocUid('it'), id, kind: 'item' });
+      items.push({ uid: allocUid(), id, kind: 'item' });
     }
     const piece = {
       uid,
@@ -154,14 +155,14 @@ export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config
       skippedUnits++;
       continue;
     }
-    const ownerUid = u.ownerUid ? (uidMap.get(u.ownerUid) || null) : null;
-    if (!ownerUid) {
+    const ownerUid = u.ownerUid != null ? (uidMap.get(u.ownerUid) ?? null) : null;
+    if (!Number.isInteger(ownerUid)) {
       skippedUnits++;
       continue;
     }
     const { row, col } = normalizeBoardCoord(u.row, u.col);
     scene.board.push({
-      uid: allocUid('tk'),
+      uid: allocUid(),
       id: tokenId,
       kind: 'token',
       row,
@@ -183,6 +184,14 @@ export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config
       ? allSpawns.filter((sp) => !sp.sourcePlayerId || sp.sourcePlayerId === targetPid)
       : allSpawns;
     const chosenSpawns = ownSpawns.length ? ownSpawns : allSpawns;
+    const specRoutes = Array.isArray(spec?.routes) ? spec.routes : [];
+
+    if (isObj(spec?.enemyOverrides) && Object.keys(spec.enemyOverrides).length) {
+      scene.enemyOverrides = JSON.parse(JSON.stringify(spec.enemyOverrides));
+    }
+    if (Number.isFinite(spec?.flags?.enemyScale)) {
+      scene.enemyScale = spec.flags.enemyScale;
+    }
 
     for (const sp of chosenSpawns) {
       const enemyKey = sp.enemyKey || sp.id;
@@ -190,12 +199,15 @@ export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config
         skippedEnemies++;
         continue;
       }
-      let pos = Array.isArray(sp.pos) && sp.pos.length >= 2 ? sp.pos : null;
-      if (!pos && isObj(sp.route) && Array.isArray(sp.route.start)) pos = sp.route.start;
-      if (!pos && Number.isInteger(sp.routeIndex) && Array.isArray(spec?.routes)) {
-        const rt = spec.routes[sp.routeIndex];
-        if (Array.isArray(rt?.start)) pos = rt.start;
-        else if (Array.isArray(rt?.waypoints) && Array.isArray(rt.waypoints[0])) pos = rt.waypoints[0];
+      const resolvedRoute = isObj(sp.route)
+        ? JSON.parse(JSON.stringify(sp.route))
+        : (Number.isInteger(sp.routeIndex) && isObj(specRoutes[sp.routeIndex])
+          ? JSON.parse(JSON.stringify(specRoutes[sp.routeIndex]))
+          : null);
+      let pos = Array.isArray(sp.pos) && sp.pos.length >= 2 ? sp.pos.slice(0, 2) : null;
+      if (!pos && Array.isArray(resolvedRoute?.start)) pos = resolvedRoute.start.slice(0, 2);
+      if (!pos && Array.isArray(resolvedRoute?.waypoints) && Array.isArray(resolvedRoute.waypoints[0])) {
+        pos = resolvedRoute.waypoints[0].slice(0, 2);
       }
       const rawR = Number.isInteger(pos?.[0]) ? pos[0] : 2;
       const rawC = Number.isInteger(pos?.[1]) ? pos[1] : Math.max(0, w - 1);
@@ -203,15 +215,23 @@ export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config
       const row = Math.max(0, Math.min(h - 1, br));
       const col = Math.max(0, Math.min(w - 1, bc));
       const rec = raw?.enemies?.[enemyKey] || null;
-      const motion = (isObj(sp.route) && sp.route.motion) || rec?.motion || 'WALK';
-      scene.enemies.push({
-        uid: allocUid('en'),
+      const motion = resolvedRoute?.motion || rec?.motion || 'WALK';
+      const entry = {
+        uid: allocUid(),
         id: enemyKey,
         kind: 'enemy',
         row,
         col,
         motion,
-      });
+        time: Number.isFinite(sp.time) && sp.time >= 0 ? sp.time : 0,
+      };
+      if (Number.isInteger(sp.count) && sp.count > 1) entry.count = sp.count;
+      if (Number.isFinite(sp.interval) && sp.interval > 0) entry.interval = sp.interval;
+      if (typeof sp.tag === 'string' && sp.tag) entry.tag = sp.tag;
+      if (sp.countInTotal === false) entry.countInTotal = false;
+      if (pos) entry.pos = pos;
+      if (resolvedRoute) entry.route = resolvedRoute;
+      scene.enemies.push(entry);
     }
   }
 

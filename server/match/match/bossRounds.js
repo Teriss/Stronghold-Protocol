@@ -12,7 +12,7 @@ import { buildBossWave, bountySpawns } from '../waves.js';
 import { pairPlayers, bossPairSalt, bossPoolHp, SharedBossPool, CreditPool, hiddenEligible, BOSS_HIT_STEPS, bossLayerGainsEnabled } from '../finalAssault.js';
 import { cleanLeaderOps, syncFieldLeaderOps, leaderTopRows } from '../leaderRank.js';
 import { FieldRunner, HeadlessPacer, syntheticResult, BOSS_SILENCE_MS, CATCHUP_TICKS_PER_INTERVAL } from '../fields.js';
-import { FLOW_TICKER_PRIORITY, BOSS_CLOCK_MS, DELAYS, applyTempLayers, commitBattleLayerGains } from './common.js';
+import { FLOW_TICKER_PRIORITY, BOSS_CLOCK_MS, DELAYS, applyTempLayers, commitBattleLayerGains, sumUnitTaken, recordRoundTimeline } from './common.js';
 
 /** b.pool broadcasts at most this often (ms). */
 const POOL_MIN_GAP_MS = 250;
@@ -575,6 +575,7 @@ export class MatchBoss {
     // the end condition the server registered first decides (client-side combat: _endFinal — pool 0 → victory, team LP 0
     // → defeat); a boss field's final result may never turn a defeat into a victory (user playtest #6 item 5)
     const victory = this._finalEnding ? this._finalEnding === 'cleared' : this.bossPool.hp <= 0;
+    const roundMetrics = {};
     for (const f of this.fields) {
       const res = resultOf(f);
       this._collectSimErrors(f, res);
@@ -607,8 +608,20 @@ export class MatchBoss {
           this.dispatch(ps, 'onBattleResult', { result: pp, lpLoss: 0, perfect: !!pp.perfect, boss: true });
           ps.recompute();
         }
+        if (ps) {
+          const counted = (pp?.leaked || []).filter((l) => l && l.counted !== false).length;
+          roundMetrics[pid] = {
+            layers: Math.max(0, Math.round(ps.activatedLayers())),
+            leaks: counted,
+            econ: Math.max(0, Math.round((Number(ps.round?.spent) || 0) + (Number(ps.round?.freeRefreshes) || 0))),
+            dmg: Math.max(0, Math.round(Number(pp?.damageDealt) || 0)),
+            taken: Math.max(0, Math.round(sumUnitTaken(pp))),
+            heal: Math.max(0, Math.round(Number(pp?.healingDone) || 0)),
+          };
+        }
       }
     }
+    recordRoundTimeline(this, this.round, roundMetrics);
     this._syncTeamLp();
     this.deadline = 0;
     this.overtimeAt = 0;

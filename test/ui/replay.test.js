@@ -10,7 +10,7 @@ import {
 import {
   battlePerspectives, battleSpecToTestScene,
 } from '../../public/js/battle/replayToTestScene.js';
-import { inspectLiveUnit } from '../../public/js/screens/replay.js';
+import { inspectLiveUnit, formatBuffTitle } from '../../public/js/screens/replay.js';
 import { getData } from '../../server/data.js';
 
 function makeSpec({ round = 1, kind = 'normal', players = null, spawns = null, stageId = 'act1autochess_m01', bossId = null } = {}) {
@@ -149,8 +149,8 @@ describe('replayToTestScene: multi-player perspective selection and conversion',
         },
       ],
       spawns: [
-        { time: 0, enemyKey: enemyIds[0], pos: [2, 6], sourcePlayerId: 'p1', route: { motion: 'WALK', start: [2, 6], end: [2, 0] } },
-        { time: 0, enemyKey: enemyIds[1], pos: [1, 6], sourcePlayerId: 'p2', route: { motion: 'WALK', start: [1, 6], end: [1, 0] } },
+        { time: 3.5, count: 4, interval: 2, enemyKey: enemyIds[0], pos: [2, 6], sourcePlayerId: 'p1', route: { motion: 'WALK', start: [2, 6], end: [2, 0] } },
+        { time: 8.0, enemyKey: enemyIds[1], pos: [1, 6], sourcePlayerId: 'p2', route: { motion: 'WALK', start: [1, 6], end: [1, 0] } },
       ],
     });
 
@@ -160,14 +160,24 @@ describe('replayToTestScene: multi-player perspective selection and conversion',
     assert.equal(persp[1].playerId, 'p2');
     assert.equal(persp[1].side, 'R');
 
+    const res1 = battleSpecToTestScene(raw, spec, 'p1', { config: raw.config, bosses: raw.bosses });
+    assert.ok(Number.isInteger(res1.scene.board[0].uid));
+    assert.ok(Number.isInteger(res1.scene.board[0].items[0].uid));
+    assert.ok(Number.isInteger(res1.scene.enemies[0].uid));
+    assert.equal(res1.scene.enemies[0].time, 3.5);
+    assert.equal(res1.scene.enemies[0].count, 4);
+    assert.equal(res1.scene.enemies[0].interval, 2);
+
     const res2 = battleSpecToTestScene(raw, spec, 'p2', { config: raw.config, bosses: raw.bosses });
     assert.equal(res2.playerId, 'p2');
     assert.equal(res2.scene.board.length, 1);
+    assert.ok(Number.isInteger(res2.scene.board[0].uid));
     assert.equal(res2.scene.board[0].id, chessIds[1]);
     assert.equal(res2.scene.board[0].dir, 'LEFT');
     assert.equal(res2.scene.bondLayers[bondIds[1]], 88);
     assert.equal(res2.scene.enemies.length, 1);
     assert.equal(res2.scene.enemies[0].id, enemyIds[1]);
+    assert.equal(res2.scene.enemies[0].time, 8.0);
   });
 });
 
@@ -211,5 +221,74 @@ describe('inspectLiveUnit: live stats and Buff extraction', () => {
     assert.equal(info.buffs[1].timeLeft, null);
     assert.equal(info.activeFlags.length, 1);
     assert.equal(info.activeFlags[0].key, 'stealth');
+  });
+
+  it('translates internal buff keys into readable Chinese titles with skill, talent, and item attribution', () => {
+    const raw = {
+      bonds: { siracusa: { name: '叙拉古' } },
+      chess: {
+        c_aglina: {
+          name: '安洁莉娜',
+          charId: 'char_291_aglina',
+          skill: { name: '秘杖·反重力模式' },
+          talents: [{ name: '加速力场' }, { name: '兼职工作' }],
+        },
+        c_lisa: {
+          name: '铃兰',
+          charId: 'char_358_lisa',
+          skill: { name: '狐火渺然' },
+          talents: [{ name: '技力光环·辅助' }, { name: '画地为牢' }],
+        },
+        c_demetr: {
+          name: '贝洛内',
+          charId: 'char_4037_demetr',
+          skill: { name: '家族惩戒' },
+          talents: [{ name: '家族手段' }, { name: '街头直觉' }],
+        },
+      },
+      items: {
+        chess_item_1_01_e_a: { name: '维式重锤' },
+        chess_item_4_04_e_a: { name: '隐秘斗篷' },
+      },
+    };
+    const demetrUnit = { id: 10, name: '贝洛内', def: raw.chess.c_demetr };
+    const lisaUnit = { id: 11, name: '铃兰', skillActive: true, skill: { name: '狐火渺然' }, def: raw.chess.c_lisa };
+    const bossUnit = { id: 99, name: '假想敌：铳' };
+
+    assert.equal(formatBuffTitle({ key: 'bond:siracusa' }, raw), '叙拉古盟约');
+    assert.equal(formatBuffTitle({ key: 'bond:siracusa:stealth', status: 'stealth' }, raw), '叙拉古盟约 · 隐匿');
+    assert.equal(formatBuffTitle({ key: 'aura:spRecovery' }, raw), '光环 · 技力回复');
+    assert.equal(formatBuffTitle({ key: 'aglina:field' }, raw), '安洁莉娜 · 天赋「加速力场」');
+    assert.equal(formatBuffTitle({ key: 'aglina:weightless', status: 'weightless' }, raw), '安洁莉娜 · 技能「秘杖·反重力模式」 · 失重');
+    assert.equal(formatBuffTitle({ key: 'lisa:fox:12' }, raw), '铃兰 · 技能「狐火渺然」');
+    assert.equal(formatBuffTitle({ key: 'talent:demetr:means', source: demetrUnit, tags: ['talent'] }, raw), '贝洛内 · 天赋「家族手段」');
+    assert.equal(formatBuffTitle({ key: 'fragile', status: 'fragile', source: lisaUnit }, raw), '脆弱 · 铃兰 技能「狐火渺然」');
+    assert.equal(formatBuffTitle({ key: 'item:chess_item_4_04_e#0:camou', source: demetrUnit }, raw, 0, null, demetrUnit), '装备「隐秘斗篷」');
+    assert.equal(formatBuffTitle({ key: 'stun', status: 'stun', source: demetrUnit, tags: ['item:chess_item_1_01_e#0'] }, raw, 0, null, bossUnit), '晕眩 · 装备「维式重锤」（贝洛内）');
+  });
+
+  it('prefers server-recorded replayBattles in finalizeMatchReplay (survives reload)', () => {
+    resetActiveReplayCapture(null);
+    const pkg = finalizeMatchReplay({
+      victory: true,
+      roundsPassed: 14,
+      modeId: 'mode_multi_hard',
+      difficulty: 'HARD',
+      seed: 99,
+      durationMs: 60000,
+      players: [
+        { playerId: 'p1', seat: 0, name: 'Teriss' },
+        { playerId: 'p2', seat: 1, name: 'AI·华法琳', isBot: true },
+      ],
+      replayBattles: [
+        { battleId: 'b.1.1', fieldId: 'f1', round: 1, kind: 'normal', members: ['p1'], playerMeta: [{ playerId: 'p1', name: 'Teriss', seat: 0 }], spec: makeSpec({ round: 1 }) },
+        { battleId: 'b.1.2', fieldId: 'f2', round: 1, kind: 'normal', members: ['p2'], playerMeta: [{ playerId: 'p2', name: 'AI·华法琳', seat: 1 }], spec: makeSpec({ round: 1 }) },
+        { battleId: 'b.14.1', fieldId: 'boss', round: 14, kind: 'boss', members: ['p1', 'p2'], playerMeta: [{ playerId: 'p1', name: 'Teriss', seat: 0 }, { playerId: 'p2', name: 'AI·华法琳', seat: 1 }], spec: makeSpec({ round: 14, kind: 'boss' }) },
+      ],
+    }, { myId: 'p1', roomMode: 'coop' });
+    assert.ok(pkg);
+    assert.equal(pkg.battles.length, 3);
+    assert.equal(pkg.battles[0].round, 1);
+    assert.equal(pkg.battles[2].round, 14);
   });
 });

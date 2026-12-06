@@ -169,6 +169,8 @@ export function buildResult(m, outcome) {
     seed: m.seed,
     durationMs: Math.max(0, m.sched.now() - m.startedAt),
     players: rows,
+    ...(Array.isArray(m.roundTimeline) && m.roundTimeline.length ? { timeline: m.roundTimeline } : {}),
+    ...(Array.isArray(m.replayBattles) && m.replayBattles.length ? { replayBattles: m.replayBattles } : {}),
   };
   // A test match is marked on the settlement the replay stores. The keys are absent otherwise, so a normal
   // result stays byte-identical. Test results award nothing and are never persisted by the client.

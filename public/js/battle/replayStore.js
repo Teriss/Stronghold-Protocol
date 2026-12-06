@@ -10,7 +10,7 @@ export const REPLAY_VERSION = 1;
 export const SHARE_PREFIX_GZIP = 'SPREP1:';
 export const SHARE_PREFIX_RAW = 'SPREP0:';
 export const MAX_REPLAY_BYTES = 16 * 1024 * 1024;
-export const MAX_BATTLES_PER_MATCH = 64;
+export const MAX_BATTLES_PER_MATCH = 128;
 
 const DB_NAME = 'stronghold_replays_v1';
 const STORE_NAME = 'replays';
@@ -134,18 +134,47 @@ function kindOrder(kind) {
 }
 
 /**
- * Freeze the in-memory captured battles into a pending replay package when `m.result` arrives.
+ * Freeze the captured battles into a pending replay package when `m.result` arrives.
+ * Prefers server-recorded `res.replayBattles` (full match, all rounds & all player fields, survives mid-match reloads),
+ * falling back to client-captured `activeBattles` when absent.
  * Still in memory only — user must click "保存作战记录" to persist.
  */
 export function finalizeMatchReplay(res, ctx = {}) {
-  if (!isObj(res) || activeBattles.size === 0) {
+  const serverBattles = isObj(res) && Array.isArray(res.replayBattles) && res.replayBattles.length
+    ? res.replayBattles
+    : null;
+  if (!isObj(res) || (!serverBattles && activeBattles.size === 0)) {
     pendingReplay = null;
     syncPendingStore();
     return null;
   }
   const myId = ctx.myId ?? null;
   const id = recordId(res, myId);
-  const battles = [...activeBattles.values()].sort((a, b) => (
+  const rawList = serverBattles
+    ? serverBattles.slice(0, MAX_BATTLES_PER_MATCH).filter((b) => isObj(b) && isObj(b.spec) && typeof b.battleId === 'string').map((b) => {
+      const members = Array.isArray(b.members) ? b.members.filter((m) => typeof m === 'string' && m) : [];
+      const own = myId ? members.includes(myId) : false;
+      return {
+        battleId: b.battleId,
+        fieldId: str(b.fieldId || b.spec.fieldId, 64),
+        round: Number.isInteger(b.round) ? b.round : int(b.spec.round, 0),
+        kind: str(b.kind || b.spec.kind, 24) || 'normal',
+        stageId: str(b.stageId || b.spec.stageId, 64),
+        bossId: str(b.bossId || b.spec.bossId, 64),
+        own,
+        members,
+        playerMeta: Array.isArray(b.playerMeta) ? deepClone(b.playerMeta) : [],
+        capturedAt: int(b.capturedAt, 0),
+        spec: deepClone(b.spec),
+      };
+    })
+    : [...activeBattles.values()];
+  if (!rawList.length) {
+    pendingReplay = null;
+    syncPendingStore();
+    return null;
+  }
+  const battles = rawList.sort((a, b) => (
     (a.round - b.round)
     || (kindOrder(a.kind) - kindOrder(b.kind))
     || ((b.own ? 1 : 0) - (a.own ? 1 : 0))

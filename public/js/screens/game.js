@@ -102,7 +102,8 @@ import { failShopCanvasFonts, preloadShopRuntime, prepareShopRuntimePreload } fr
 import { uninstallThemeFontFaces } from '../ui/prefab/shopDocs.js';
 import { useLang } from '../ui/lang.js';
 import { selectedBondTimers } from '../ui/bondTimers.js';
-import { DetailPanel, resolveDetail } from '../ui/detailPanel.js';
+import { resolveDetail } from '../ui/detailPanel.js';
+import { UnitDetailHost } from '../ui/liveUnitInspector.js';
 import { OperatorLoadoutDialog, isOperatorConfigured } from '../ui/operatorLoadoutDialog.js';
 import { loadoutStore, flushLoadoutSyncs } from '../ui/loadoutSync.js';
 import { skinsStore, SKINS_KEY } from '../ui/skins.js';
@@ -2137,7 +2138,7 @@ function MatchScreen({ communication = null } = {}) {
     const screen = hudElRef.current?.parentElement;
     if (!screen) return undefined;
     const onDown = (e) => {
-      if (!live.current.detail || e.target?.closest?.('.dpanel, .bpop, .bslot, .dbond, .team-ov__unit')) return;
+      if (!live.current.detail || e.target?.closest?.('.dpanel, .rp-inspector, .bpop, .bslot, .dbond, .team-ov__unit')) return;
       if (e.target?.closest?.('.gm__field, .split-pane__field') && !closesOnFieldPress(live.current.detail)) return;
       setDetail(null);
     };
@@ -2152,7 +2153,7 @@ function MatchScreen({ communication = null } = {}) {
     const screen = hudElRef.current?.parentElement;
     if (!screen) return undefined;
     const onDown = (e) => {
-      if (!live.current.sel || e.target?.closest?.('.uframe, .gm__field, .split-pane__field, .dpanel, .bpop')) return;
+      if (!live.current.sel || e.target?.closest?.('.uframe, .gm__field, .split-pane__field, .dpanel, .rp-inspector, .bpop')) return;
       setSel(null);
     };
     screen.addEventListener('pointerdown', onDown, true);
@@ -2315,6 +2316,19 @@ function MatchScreen({ communication = null } = {}) {
       return e ? { ...e, src: 'battle' } : null;
     };
   })();
+
+  // Live combat Buff/stats getter for UnitDetailHost (null in prep so prep always uses classic DetailPanel).
+  const getLiveInspect = useMemo(() => {
+    const id = resolved?.unitId;
+    const pieceUid = id == null && Number.isInteger(resolved?.piece?.uid) ? resolved.piece.uid : null;
+    const df = (detailTarget?.fieldId && feedBus.getField(detailTarget.fieldId)) || detailTarget?.fieldMeta || activeField;
+    if ((id == null && pieceUid == null) || !cc || !battleRunner || !df?.local || (showPrep && !detailTarget?.fieldId)) return null;
+    const fid = detailTarget?.fieldId || df.fieldId;
+    return () => {
+      const uid = id ?? battleRunner.unitIdOf(pieceUid, myId, fid);
+      return uid != null ? battleRunner.unitInspect(uid, fid) : null;
+    };
+  }, [resolved?.unitId, resolved?.piece?.uid, detailTarget?.fieldId, detailTarget?.fieldMeta, activeField, cc, battleRunner, showPrep, myId]);
 
   // One snapshot path for local/Worker/server fields, spectators and reconnects; no wall-clock countdown.
   const bondTimers = playerSettings.bondTimers && ((!showPrep && !activeField?.prep && activeField?.fieldId) || detailTarget?.fieldId) ? () => {
@@ -2937,7 +2951,7 @@ function MatchScreen({ communication = null } = {}) {
           setDetail({ kind: 'chess', id, owner: bondPop.ownerId, items: items || null, standInFor: standInFor || null, diy: diy || null });
         }} />` : null}
 
-      ${resolved ? html`<${DetailPanel} detail=${resolved} snapHp=${snapHp} onClose=${() => { setDetail(null); setSel(null); }}
+      ${resolved ? html`<${UnitDetailHost} detail=${resolved} getInspect=${getLiveInspect} snapHp=${snapHp} onClose=${() => { setDetail(null); setSel(null); }}
         bonds=${detailBonds} loadout=${detailLoadout} ops=${priv?.ops ?? null} side=${dSide} shopOpen=${!splitMode && shopOpen} live=${liveStats} bondTimers=${bondTimers} voice=${true}
         morphMode=${morphMode} unequipAllowed=${unequipAllow}
         configured=${detailConfigured}

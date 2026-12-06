@@ -70,6 +70,7 @@ export function createSimWorker({ loadSim, prepareScripts = browserScripts } = {
         return packet(host.step(args[0], args[1] || {}));
       }
       case 'unitStats': return host.unitStats(args[0]);
+      case 'unitInspect': return host.unitInspect(args[0]);
       case 'ownerOps': return host.ownerOps(args[0]);
       case 'fieldMeta': return host.battle?.fieldMeta() || { units: [] };
       case 'syncPool': host.syncPool(...args); return true;

@@ -6,7 +6,7 @@
 import { PHASE } from '../../../shared/constants.js';
 import { uniteSurvivors } from '../unite.js';
 import { buildResult } from '../results.js';
-import { FLOW_TICKER_PRIORITY, DELAYS, applyTempLayers, commitBattleLayerGains } from './common.js';
+import { FLOW_TICKER_PRIORITY, DELAYS, applyTempLayers, commitBattleLayerGains, sumUnitTaken, recordRoundTimeline } from './common.js';
 import { msg } from '../../../shared/i18n.js';
 import { onSettle, resetRoundCounters } from '../botEmotes.js';
 import { creditedKillsOf } from '../../sim/spec.js';
@@ -35,6 +35,7 @@ export class MatchSettle {
       losses: {},
     } : null;
     const alive = this.alivePlayers();
+    const roundMetrics = {};
     for (const ps of alive) {
       const r = this.lastResults.get(ps.playerId) || { leaked: [], perfect: true, coins: 0, layerGains: {}, killed: 0, damageDealt: 0 };
       const counted = (r.leaked || []).filter((l) => l && l.counted !== false).length;
@@ -74,7 +75,16 @@ export class MatchSettle {
       applyTempLayers(this.gd, ps, r);
       this.dispatch(ps, 'onBattleResult', { result: r, lpLoss: loss, perfect: counted === 0 && r.perfect !== false, unite: uniteResult || null });
       ps.recompute();
+      roundMetrics[ps.playerId] = {
+        layers: Math.max(0, Math.round(ps.activatedLayers())),
+        leaks: counted,
+        econ: Math.max(0, Math.round((Number(ps.round?.spent) || 0) + (Number(ps.round?.freeRefreshes) || 0))),
+        dmg: Math.max(0, Math.round((Number(r.damageDealt) || 0) + (Number(up?.damageDealt) || 0))),
+        taken: Math.max(0, Math.round(sumUnitTaken(r) + sumUnitTaken(up))),
+        heal: Math.max(0, Math.round((Number(r.healingDone) || 0) + (Number(up?.healingDone) || 0))),
+      };
     }
+    recordRoundTimeline(this, this.round, roundMetrics);
     this.eliminateBroken();
     this.fields = [];
     this._clearWatchers();
