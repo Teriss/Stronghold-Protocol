@@ -18,6 +18,7 @@ import {
   pieceLoadoutMap, pieceOpsMap, prepViewState, sceneEquipment, sceneOperators, sceneSpec, sceneStages, sceneTerrain,
   stageBosses, stageCoordOf,
 } from '../battle/testSceneModel.js';
+import { consumeTestSceneImportPayload } from '../battle/replayToTestScene.js';
 import { Button, html, Icon } from '../ui/components.js';
 import { BossRouteToggle } from '../ui/bossRouteToggle.js';
 import { BondGlyph, Img } from '../ui/gameComponents.js';
@@ -328,6 +329,7 @@ function TestScene() {
   }), [loadoutState.entries, loadoutState.byChar, loadoutState.ops, loadoutState.diy, localSkins]);
 
   const stageAppliedRef = useRef(null);
+  const importedFromReplayRef = useRef(false);
   const modeRef = useRef('init');
   const ptrRef = useRef({ tile: null, released: false });
   const pressSel = useRef(null);
@@ -373,9 +375,30 @@ function TestScene() {
       const stages = sceneStages(sim.raw.stages);
       if (!stages.length) throw new Error('default test-scene stage unavailable');
       const startStage = defaultStageOf(stages);
+      let nextScene = emptyScene(startStage, 'normal');
+      let importedMeta = null;
+      if (!importedFromReplayRef.current) {
+        try {
+          const qs = new URLSearchParams(window.location.search);
+          if (qs.get('import') === '1') {
+            const payload = consumeTestSceneImportPayload();
+            if (payload?.scene && typeof payload.scene.stageId === 'string') {
+              nextScene = payload.scene;
+              importedMeta = payload;
+              importedFromReplayRef.current = true;
+              qs.delete('import');
+              const cleanUrl = window.location.pathname + (qs.toString() ? `?${qs.toString()}` : '') + window.location.hash;
+              window.history.replaceState(window.history.state, '', cleanUrl);
+            }
+          }
+        } catch { /* ignore */ }
+      }
       if (active) {
         refreshViews({ version: entry?.id || DEFAULT_VERSION });
-        setScene(emptyScene(startStage, 'normal'));
+        setScene(nextScene);
+        if (importedMeta) {
+          toast(t('已从作战回放导入第 {r} 回合场面', { r: importedMeta.sourceRound || 1 }), 'success');
+        }
         setArmed(null);
         setSel(null);
         setDetail(null);
@@ -392,7 +415,7 @@ function TestScene() {
   }, [attempt, versionId]);
 
   useEffect(() => {
-    if (!content || run) return;
+    if (!content || run || importedFromReplayRef.current) return;
     setScene(cur => applySavedLoadout(content.sim.raw, cur, savedLoadout));
   }, [content, run, savedLoadout]);
 

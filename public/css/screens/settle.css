@@ -373,6 +373,10 @@ span.settle__nexticon .icon { width: .34rem; height: .34rem; }
 .tcard__rounds b.endless-progress { font-family: inherit; font-size: calc(.19 * var(--t)); line-height: 1.15; text-align: center; }
 .steam.is-lose .steam__rounds b { color: #ff574a; text-shadow: 0 0 .16rem rgba(255, 60, 50, .4); }
 .steam__when { position: absolute; left: 6.5rem; top: 9.36rem; width: 4.9rem; display: flex; flex-direction: column; gap: .16rem; }
+.steam__when.has-save { left: 6.2rem; width: 3.15rem; }
+.sbtn--save { left: 9.52rem; width: 2.5rem; font-size: calc(.25 * var(--t)); }
+.sbtn--save.is-saved { opacity: .72; cursor: default; color: #7af0c2; }
+.sbtn--save.is-saved .icon { background: #7af0c2; color: #062a20; }
 .steam__row { position: relative; isolation: isolate; height: .48rem; display: flex; align-items: center; gap: .14rem; padding: 0 .16rem; border-radius: .24rem;
   background: linear-gradient(90deg, rgba(220, 230, 226, .1), rgba(220, 230, 226, .02)); font-size: calc(.25 * var(--t)); color: #dfe6e3; white-space: nowrap; }
 .steam__rowbg { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: fill; }

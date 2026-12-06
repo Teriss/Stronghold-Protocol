@@ -34,6 +34,8 @@ import { ladderName } from '../ui/hud.js';
 import { ResultView, resultBonds } from './result.js';
 import { DIFFICULTY_NAMES, DIFFICULTY_COLORS } from '../../../shared/constants.js';
 import { t } from '../../../shared/i18n.js';
+import { pendingReplayStore, savePendingReplay, clearPendingReplay } from '../battle/replayStore.js';
+import { toast } from '../ui/toasts.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const pad2 = (n) => String(Math.max(0, Math.trunc(n) || 0)).padStart(2, '0');
@@ -556,7 +558,7 @@ function TeamCard({ p, i, gd, self, victory, raw }) {
   </article>`;
 }
 
-function TeamPage({ r, res, gd, myId, at: when, content, backLabel, onBack, onDetail, version = null }) {
+function TeamPage({ r, res, gd, myId, at: when, content, backLabel, onBack, onDetail, version = null, canSaveReplay = false, replaySaved = false, replaySaving = false, onSaveReplay = null }) {
   const rounds = useCountUp(r.roundsPassed, { ms: 900, delay: 450 });
   const progress = endlessProgressText(r.endless);
   const backRef = useRef(null);
@@ -604,10 +606,12 @@ function TeamPage({ r, res, gd, myId, at: when, content, backLabel, onBack, onDe
         <${SettleTitle} as="b" class="steam__title">${r.victory ? t('模拟完成') : t('模拟中断')}</${SettleTitle}>
       </div>
       <div class="steam__rounds"><span>${progress ? t('到达') : t('同盟通过回合')}</span><b class=${progress ? 'endless-progress' : 'num'}>${progress ?? rounds}</b></div>
-      <div class="steam__when">
+      <div class=${cx('steam__when', canSaveReplay && 'has-save')}>
         <span class="steam__row"><${Sprite} k="settle/date_time_bg" class="steam__rowbg" /><${Sprite} k="settle/time_icon" class="steam__ico" />${fmtDuration(r.durationMs)}</span>
         <span class="steam__row"><${Sprite} k="settle/date_time_bg" class="steam__rowbg" /><${Sprite} k="settle/date_icon" class="steam__ico" />${fmtDate(when)}</span>
       </div>
+      ${canSaveReplay ? html`<button type="button" class=${cx('sbtn sbtn--ghost sbtn--save steam__save', replaySaved && 'is-saved')} data-testid="settle-save-replay" disabled=${replaySaved || replaySaving} onClick=${onSaveReplay}>
+        <${SettleButtonArt} ghost=${true} /><${Icon} name=${replaySaved ? 'check' : 'copy'} /><span>${replaySaved ? t('已保存记录') : replaySaving ? t('正在保存…') : t('保存作战记录')}</span></button>` : null}
       <button type="button" class="sbtn sbtn--ghost steam__detail" onClick=${onDetail}>
         <${SettleButtonArt} ghost=${true} /><${Icon} name="chart" /><span>${t('数据详情')}</span></button>
       <button type="button" ref=${backRef} class="sbtn sbtn--primary settle__back" onClick=${onBack}>
@@ -632,6 +636,23 @@ export function SettleFlow({ res, pub = null, myId = null, content = null, backL
   const rawSelf = self && Array.isArray(res?.players) ? res.players.find((x) => x && x.playerId === myId) || null : null;
   const [page, setPage] = useState(() => (!self ? 'team' : reducedMotion() ? 'self' : 'intro'));
   const [detail, setDetail] = useState(false);
+  const [savingReplay, setSavingReplay] = useState(false);
+  const pendingReplay = useStore((s) => s, Object.is, pendingReplayStore);
+  const canSaveReplay = pendingReplay.battleCount > 0;
+  const replaySaved = pendingReplay.saved;
+  const handleSaveReplay = async () => {
+    if (!canSaveReplay || replaySaved || savingReplay) return;
+    setSavingReplay(true);
+    try {
+      const saved = await savePendingReplay();
+      if (saved) toast(t('已保存作战记录（共 {n} 场战斗），可在作战记录中回放', { n: saved.battles.length }), 'success');
+      else toast(t('当前没有可保存的作战记录'), 'warn');
+    } catch {
+      toast(t('保存作战记录失败，请检查浏览器存储空间'), 'error');
+    } finally {
+      setSavingReplay(false);
+    }
+  };
   // this device's records as the match ended (m.result is recorded as it arrives: the match's own record is left out)
   const ctx = useMemo(() => {
     const { records } = loadStats();
@@ -651,9 +672,11 @@ export function SettleFlow({ res, pub = null, myId = null, content = null, backL
   return html`<div ref=${rootRef} class=${cx('screen', 'result', 'settle', `settle--${page}`)} data-testid="settle">
     ${page === 'intro' ? html`<${SettleIntro} players=${r.players} myId=${myId} lose=${lose} onDone=${() => setPage('self')} />` : null}
     ${page === 'self' ? html`<${SelfPage} r=${r} res=${res} raw=${rawSelf} self=${self} gd=${gd} prog=${prog} content=${content} version=${version} onNext=${() => setPage('team')} />` : null}
-    ${page === 'team' ? html`<${TeamPage} r=${r} res=${res} gd=${gd} myId=${myId} at=${ctx.at} content=${content} version=${version} backLabel=${backLabel} onBack=${onBack} onDetail=${() => setDetail(true)} />` : null}
+    ${page === 'team' ? html`<${TeamPage} r=${r} res=${res} gd=${gd} myId=${myId} at=${ctx.at} content=${content} version=${version} backLabel=${backLabel} onBack=${onBack} onDetail=${() => setDetail(true)}
+      canSaveReplay=${canSaveReplay} replaySaved=${replaySaved} replaySaving=${savingReplay} onSaveReplay=${handleSaveReplay} />` : null}
     ${detail ? html`<div class="settle__detail" data-testid="settle-detail">
-      <${ResultView} res=${res} pub=${pub} myId=${myId} quiet=${true} slot=${false} content=${content} version=${version} backLabel=${t('返回')} onBack=${() => setDetail(false)} /></div>` : null}
+      <${ResultView} res=${res} pub=${pub} myId=${myId} quiet=${true} slot=${false} content=${content} version=${version} backLabel=${t('返回')} onBack=${() => setDetail(false)}
+        onSaveReplay=${canSaveReplay ? handleSaveReplay : null} replaySaved=${replaySaved} replaySaving=${savingReplay} /></div>` : null}
   </div>`;
 }
 
@@ -670,7 +693,7 @@ export function ResultScreen() {
   const content = useStore((s) => s.room?.content ?? null);
   // the official version the match played (DESIGN §35.23): the room's, or the last room's once it is gone
   const version = useStore(shownVersion);
-  const back = () => store.set({ match: emptyMatch() });
+  const back = () => { clearPendingReplay(); store.set({ match: emptyMatch() }); };
   if (!res) return html`<div class="screen result settle" data-testid="settle-wait"><${Spinner} size="lg" /></div>`;
   return html`<${SettleFlow} res=${res} pub=${pub} myId=${myId} content=${content} version=${version} backLabel=${hasRoom ? t('返回同盟') : t('返回大厅')} onBack=${back} />`;
 }

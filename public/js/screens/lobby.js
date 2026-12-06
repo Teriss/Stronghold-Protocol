@@ -62,7 +62,7 @@ import { toast, toastError } from '../ui/toasts.js';
 import { GuideButton, openGuide } from '../ui/guide.js';
 import { RadarScene, CreateArt, JoinArt } from '../ui/allyArt.js';
 import { ProtocolScene } from '../ui/protocolScene.js';
-import { AchievementDialog, useStatsOpen } from './stats.js';
+import { AchievementDialog, openStats, useStatsOpen } from './stats.js';
 import { SweepReport } from './sweep.js';
 import { ProtocolDbPlate, ProtocolDatabase } from './protocolDb.js';
 import { Emblem } from './title.js';
@@ -1230,7 +1230,7 @@ export function LobbyScreen() {
         <${AchievementCard} onOpen=${() => setAchOpen(true)} />
         ${official ? html`<${ProtocolDbPlate} onOpen=${() => setDbOpen(true)} />` : extras ? html`<${HubTile} icon="book" label=${t('协议数据库')}
           en="PROTOCOL DATABASE" class="hub-tile--db" testId="db-tile" onClick=${() => setDbOpen(true)} />` : null}
-        <${HubTile} icon="key" label=${t('密钥加入')} en="JOIN WITH KEY" class="hub-tile--key" onClick=${() => setAllyOpen(true)} />
+        <${HubTile} icon="chart" label=${t('作战记录')} en="COMBAT RECORDS" class="hub-tile--history" testId="history-tile" onClick=${() => openStats('history')} />
         <${TipsPanel} />
       </aside>
       <aside class="hub-right">

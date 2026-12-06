@@ -55,6 +55,12 @@ import { contentSet, lobbyPreview, retryContentSet } from '../content.js';
 import { DEFAULT_VERSION, REGULATION_SEASON, inPeriodOrder, roomPluginCs, shownVersion, seasonOf, versionContentStatus, versionLabel, welcomeVersion } from '../versions.js';
 import { REGULATION_ART } from '../ui/regulationBackdrop.js';
 import { VERSIONS } from '../../../shared/versions.js';
+import { openReplay } from './replay.js';
+import {
+  replayIndexStore, refreshReplayIndex, loadReplayRecord, saveReplayRecord, deleteReplayRecord,
+  decodeReplayShareCode, encodeReplayShareCode, replayExportFilename, MAX_REPLAY_BYTES,
+} from '../battle/replayStore.js';
+import { copyText } from '../ui/clipboard.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -65,12 +71,14 @@ export const HISTORY_PAGE = 50;
 const statsStore = createStore({ open: false, tab: 'overview', withModded: false, version: null });
 
 /** Open the stats viewer (title screen / lobby / room entry points). */
-export function openStats() {
+export function openStats(initialTab = 'overview') {
   data.load('config');
   data.load('bands');
   data.load('bonds');
   data.load('assets');
-  statsStore.set({ open: true, tab: 'overview' });
+  refreshReplayIndex().catch(() => {});
+  const validTab = TABS.some((x) => x.id === initialTab) ? initialTab : 'overview';
+  statsStore.set({ open: true, tab: validTab });
 }
 export const closeStats = () => statsStore.set({ open: false });
 /**
@@ -83,7 +91,7 @@ const TABS = [
   { id: 'overview', name: N_('总览'), micro: 'OVERVIEW' },
   { id: 'bands', name: N_('盟约&策略'), micro: 'ALLIANCES / STRATEGIES' },
   { id: 'totals', name: N_('战斗累计'), micro: 'COMBAT TOTALS' },
-  { id: 'history', name: N_('对局记录'), micro: 'HISTORY' },
+  { id: 'history', name: N_('作战记录'), micro: 'COMBAT RECORDS' },
 ];
 
 const pct = (n, d) => (d > 0 ? `${Math.round((n / d) * 100)}%` : '—');
@@ -509,7 +517,7 @@ function VersionFilter({ records, value, shown }) {
 const versionOffered = (s, version) => version === DEFAULT_VERSION || !!welcomeVersion(s, version);
 
 /** One 对局记录 row: what it was, who won, whether it counted and whether the settlement can be re-viewed. */
-function HistoryRow({ rec, gd, onOpen }) {
+function HistoryRow({ rec, gd, onOpen, hasReplay = false, onWatchReplay = null, onShareReplay = null, onDeleteReplay = null }) {
   const self = selfRowOf(rec);
   const quit = rec.end === 'quit';
   const counted = countsTowardStats(rec);
@@ -542,22 +550,146 @@ function HistoryRow({ rec, gd, onOpen }) {
       ${isModdedRecord(rec) ? html`<em class="st-chip is-modded" title=${(rec.content.plugins || []).join(', ')}>${t('非官方')}</em>` : null}
       <${VersionTag} version=${rec.version ?? null} compact=${true} class="st-chip" /></td>
     <td class=${progress ? '' : 'num'}>${progress ?? (known ? fmtNum(rounds) : '—')}</td>
-    <td class="st-go" aria-hidden="true">${view ? html`<${Icon} name="chevronRight" />` : null}</td>
+    <td class="st-go">
+      ${hasReplay ? html`<span class="st-replay-acts">
+        <button type="button" class="st-replay-btn" data-testid=${`history-replay-${rec.id}`} title=${t('回放该局作战记录')}
+          onClick=${(e) => { e.stopPropagation(); onWatchReplay?.(rec.id); }}><${Icon} name="play" />${t('回放')}</button>
+        <button type="button" class="st-replay-btn st-replay-btn--ghost" data-testid=${`history-share-${rec.id}`} title=${t('分享/导出该局录像')}
+          onClick=${(e) => { e.stopPropagation(); onShareReplay?.(rec.id); }}><${Icon} name="link" /></button>
+        <button type="button" class="st-replay-btn st-replay-btn--ghost" data-testid=${`history-delete-replay-${rec.id}`} title=${t('删除该局录像')}
+          onClick=${(e) => { e.stopPropagation(); onDeleteReplay?.(rec.id); }}><${Icon} name="close" /></button>
+      </span>` : (view ? html`<${Icon} name="chevronRight" />` : null)}
+    </td>
   </tr>`;
 }
 
+function ReplayImportModal({ onClose, onLoaded }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+
+  const handleParsed = async (pkg, saveFirst) => {
+    if (saveFirst) await saveReplayRecord(pkg);
+    onClose();
+    onLoaded(pkg);
+  };
+
+  const fromCode = async (saveFirst) => {
+    if (!code.trim() || busy) return;
+    setBusy(true);
+    try {
+      const pkg = await decodeReplayShareCode(code, { markImported: true });
+      await handleParsed(pkg, saveFirst);
+      toast(saveFirst ? t('已导入并保存录像（{n} 场战斗）', { n: pkg.battles.length }) : t('已载入分享录像'), 'success');
+    } catch (err) {
+      toast(err?.code === 'replay-newer-version' ? t('该录像由更新版本导出，请先升级客户端') : t('导入失败：分享码或录像格式无效'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fromFile = async (e) => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    if (file.size > MAX_REPLAY_BYTES) { toast(t('录像文件过大，无法导入'), 'error'); return; }
+    setBusy(true);
+    try {
+      const text = await readFileText(file);
+      const pkg = await decodeReplayShareCode(text, { markImported: true });
+      await handleParsed(pkg, true);
+      toast(t('已导入录像文件（{n} 场战斗）', { n: pkg.battles.length }), 'success');
+    } catch (err) {
+      toast(err?.code === 'replay-newer-version' ? t('该录像由更新版本导出，请先升级客户端') : t('导入失败：不是有效的作战录像文件'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return html`<${Modal} open=${true} onClose=${onClose} class="rp-modal" title=${t('导入作战录像')}>
+    <p class="rp-modal__desc">${t('选择好友分享的 .spreplay.json 录像文件，或在下方粘贴以 SPREP1: 开头的分享码：')}</p>
+    <div style="margin-bottom:.12rem">
+      <${Button} variant="secondary" icon="link" disabled=${busy} data-testid="replay-import-file-btn" onClick=${() => fileRef.current?.click()}>${t('选择录像文件')}<//>
+      <input ref=${fileRef} type="file" accept=".json,.spreplay.json,application/json" hidden onChange=${fromFile} />
+    </div>
+    <textarea class="st-import-textarea" data-testid="replay-import-code-input" value=${code}
+      placeholder=${t('在此粘贴分享码（SPREP1:...）或录像 JSON 内容')}
+      onInput=${(e) => setCode(e.currentTarget.value)}></textarea>
+    <footer class="rp-modal__foot">
+      <${Button} variant="ghost" onClick=${onClose}>${t('取消')}<//>
+      <${Button} variant="secondary" disabled=${busy || !code.trim()} data-testid="replay-import-play-only" onClick=${() => fromCode(false)}>${t('仅回放')}<//>
+      <${Button} variant="primary" disabled=${busy || !code.trim()} data-testid="replay-import-save-play" onClick=${() => fromCode(true)}>${t('保存并回放')}<//>
+    </footer>
+  <//>`;
+}
+
 /** 对局记录: every stored match, newest first, HISTORY_PAGE rows at a time. */
-function History({ records, gd, onOpen }) {
+function History({ records, gd, onOpen, replayIds, replayMetas, onOpenImport }) {
   const [shown, setShown] = useState(HISTORY_PAGE);
   const rows = records.slice(0, shown);
-  return html`<${Section} title=${t('对局记录')} micro=${`HISTORY · ${records.length}`}>
+  const recordIdSet = useMemo(() => new Set(records.map((r) => r.id)), [records]);
+  const standaloneReplays = useMemo(
+    () => (replayMetas || []).filter((m) => m && !recordIdSet.has(m.id)),
+    [replayMetas, recordIdSet],
+  );
+  const shareById = async (id) => {
+    try {
+      const pkg = await loadReplayRecord(id);
+      if (!pkg) { toast(t('未找到该局作战记录'), 'warn'); return; }
+      if (pkg.battles.length === 1) {
+        const code = await encodeReplayShareCode(pkg);
+        const ok = await copyText(code);
+        if (ok) { toast(t('已复制录像分享码'), 'success'); return; }
+      }
+      downloadText(replayExportFilename(pkg), JSON.stringify(pkg));
+      toast(t('已导出作战录像文件'), 'success');
+    } catch (err) {
+      toastError(err);
+    }
+  };
+  const removeReplay = async (id, standalone = false) => {
+    const ok = await confirmDialog({
+      title: standalone ? t('删除导入的录像') : t('删除作战录像'), micro: 'DELETE REPLAY', danger: true, okText: t('删除'),
+      text: standalone ? t('将从本机删除这份作战录像，无法恢复。') : t('将从本机删除该局保存的作战录像（不影响统计战绩），无法恢复。'),
+    });
+    if (!ok) return;
+    await deleteReplayRecord(id);
+    toast(t('已删除作战录像'), 'success');
+  };
+  return html`<${Section} title=${t('作战记录')} micro=${`HISTORY · ${records.length}`}>
+    <div class="st-history-head">
+      <span class="t-dim">${t('在结算页点击「保存作战记录」后，对应作战记录会出现回放、分享与删除录像按钮。')}</span>
+      <${Button} variant="secondary" size="sm" icon="link" data-testid="history-import-replay" onClick=${onOpenImport}>${t('导入录像')}<//>
+    </div>
     ${rows.length ? html`<div class="st-tablewrap"><table class="st-table st-table--history">
       <thead><tr><th>${t('时间')}</th><th>${t('难度')}</th><th>${t('模式')}</th><th>${t('策略')}</th><th>${t('结果')}</th><th class="num">${t('回合')}</th><th aria-hidden="true"></th></tr></thead>
-      <tbody>${rows.map((r) => html`<${HistoryRow} key=${r.id} rec=${r} gd=${gd} onOpen=${onOpen} />`)}</tbody>
+      <tbody>${rows.map((r) => html`<${HistoryRow} key=${r.id} rec=${r} gd=${gd} onOpen=${onOpen}
+        hasReplay=${replayIds.has(r.id)} onWatchReplay=${(id) => openReplay(id)} onShareReplay=${shareById} onDeleteReplay=${(id) => removeReplay(id, false)} />`)}</tbody>
     </table></div>
     ${records.length > shown ? html`<div class="st-more"><${Button} size="sm" variant="secondary" onClick=${() => setShown(shown + HISTORY_PAGE)}>${t('显示更多（还有 {n} 局）', { n: records.length - shown })}<//></div>` : null}
     <p class="st-hint">${t('点击一行，回看该局结算；中途退出的对局只留记录。')} ${t('最多保留最近 {max} 局，最新的 {full} 局及盟约最高叠加战绩能回看结算。', { max: MAX_RECORDS, full: FULL_KEEP })}</p>`
       : html`<p class="st-empty">${t('还没有记录 —— 完成一局对局后，这里会开始积累。')}</p>`}
+
+    ${standaloneReplays.length ? html`<div class="st-imported-box" data-testid="history-standalone-replays">
+      <h3>${t('已保存的分享 / 独立录像（{n}）', { n: standaloneReplays.length })}</h3>
+      <div class="st-tablewrap"><table class="st-table st-table--history">
+        <thead><tr><th>${t('保存时间')}</th><th>${t('难度')}</th><th>${t('模式')}</th><th>${t('场次')}</th><th>${t('结果')}</th><th class="num">${t('回合')}</th><th aria-hidden="true"></th></tr></thead>
+        <tbody>${standaloneReplays.map((m) => html`<tr key=${m.id} class=${m.victory ? 'is-win' : 'is-lose'}>
+          <td class="st-t">${dateTime(m.savedAt)}</td>
+          <td>${difficultyName(m.difficulty)}</td>
+          <td>${m.roomMode === 'solo' ? t('单人') : m.roomMode === 'coop' ? t('同盟') : '—'}</td>
+          <td class="num">${t('{n} 场', { n: m.battleCount })}</td>
+          <td class="st-res"><span class=${m.victory ? 't-win' : 't-lose'}>${m.victory ? t('胜') : t('负')}</span>
+            <${VersionTag} version=${m.version ?? null} compact=${true} class="st-chip" /></td>
+          <td class="num">${fmtNum(m.roundsPassed)}</td>
+          <td class="st-go"><span class="st-replay-acts">
+            <button type="button" class="st-replay-btn" onClick=${() => openReplay(m.id)}><${Icon} name="play" />${t('回放')}</button>
+            <button type="button" class="st-replay-btn st-replay-btn--ghost" title=${t('导出录像')} onClick=${() => shareById(m.id)}><${Icon} name="link" /></button>
+            <button type="button" class="st-replay-btn st-replay-btn--ghost" title=${t('删除录像')} onClick=${() => removeReplay(m.id, true)}><${Icon} name="close" /></button>
+          </span></td>
+        </tr>`)}</tbody>
+      </table></div>
+    </div>` : null}
   <//>`;
 }
 
@@ -590,7 +722,7 @@ export function ReplayWait({ version, otherInRoom, offered, failed, inRoom, onBa
  * opened, also in a room (where the room's version comes first, versions.js shownVersion): a room left while the replay is
  * open (kick, room closed) never moves the page to the lobby's version, so the settlement stays drawn.
  */
-function Replay({ rec, onBack }) {
+function Replay({ rec, onBack, hasReplay = false }) {
   const gd = useGameData();
   const res = useMemo(() => recordToResult(rec), [rec]);
   const version = recordVersion(rec);
@@ -608,6 +740,7 @@ function Replay({ rec, onBack }) {
     return html`<${ReplayWait} version=${version} otherInRoom=${inRoom && shown !== version} offered=${offered} failed=${failed} inRoom=${inRoom} onBack=${onBack} />`;
   }
   return html`<${ResultView} res=${res} pub=${null} myId=${rec.selfId} backLabel=${t('返回统计')} onBack=${onBack} quiet=${true}
+    onWatchReplay=${hasReplay ? () => openReplay(rec.id) : null}
     content=${rec.content ? { cs: rec.content.cs, vanilla: false, plugins: rec.content.plugins } : null} version=${rec.version ?? null} />`;
 }
 
@@ -622,6 +755,9 @@ function StatsScreen({ tab }) {
   const gd = useMemo(() => makeLookups(ready), [ready, data.locale(), data.contentId()]);
   const [stats, setStats] = useState(() => loadStats());
   const [replay, setReplay] = useState(null);
+  const [importReplayOpen, setImportReplayOpen] = useState(false);
+  const replayIndex = useStore((s) => s, Object.is, replayIndexStore);
+  const replayIds = useMemo(() => new Set(replayIndex.ids || []), [replayIndex.ids]);
   const boxRef = useRef(null);
   const fileRef = useRef(null);
   const replayRef = useRef(null);
@@ -707,7 +843,7 @@ function StatsScreen({ tab }) {
   };
 
   if (replay) return html`<div class="st st--replay" ref=${boxRef} tabindex="-1" role="dialog" aria-modal="true" aria-label=${t('统计数据')}>
-    <${Replay} rec=${replay} onBack=${closeReplay} />
+    <${Replay} rec=${replay} hasReplay=${replayIds.has(replay.id)} onBack=${closeReplay} />
   </div>`;
 
   const tabInfo = TABS.find((x) => x.id === tab) || TABS[0];
@@ -740,13 +876,14 @@ function StatsScreen({ tab }) {
     <main class="st-body" data-tab=${tab}>
       ${!ready ? html`<div class="st-loading"><${Spinner} size="md" /></div>`
         : stats.newer ? html`<p class="st-empty">${t('检测到更新版本的统计数据，请先升级客户端再查看，以免覆盖数据。')}</p>`
-          : empty ? html`<p class="st-empty">${t('还没有记录 —— 完成一局对局后，这里会开始积累。')}</p>`
-            : !recs.length ? html`<p class="st-empty" data-testid="stats-version-empty">${t('这个版本还没有记录。')}</p>`
-            : tab === 'bands' ? html`<${Bands} agg=${agg} gd=${gd} records=${achRecords} />`
-              : tab === 'totals' ? html`<${CombatSums} agg=${agg} />`
-                : tab === 'history' ? html`<${History} records=${recs} gd=${gd} onOpen=${openRecord} />`
+          : tab === 'history' ? html`<${History} records=${recs} gd=${gd} onOpen=${openRecord} replayIds=${replayIds} replayMetas=${replayIndex.metas} onOpenImport=${() => setImportReplayOpen(true)} />`
+            : empty ? html`<p class="st-empty">${t('还没有记录 —— 完成一局对局后，这里会开始积累。')}</p>`
+              : !recs.length ? html`<p class="st-empty" data-testid="stats-version-empty">${t('这个版本还没有记录。')}</p>`
+              : tab === 'bands' ? html`<${Bands} agg=${agg} gd=${gd} records=${achRecords} />`
+                : tab === 'totals' ? html`<${CombatSums} agg=${agg} />`
                   : html`<${Overview} agg=${agg} gd=${gd} nickname=${nickname} records=${achRecords} />`}
     </main>
+    ${importReplayOpen ? html`<${ReplayImportModal} onClose=${() => setImportReplayOpen(false)} onLoaded=${(pkg) => openReplay(pkg)} />` : null}
   </div>`;
 }
 

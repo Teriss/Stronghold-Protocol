@@ -66,6 +66,8 @@ import { bootClientResources } from './ui/matchTheme.js';
 import { LoadoutHost } from './screens/loadout.js';
 import { ThemeScreenHost } from './screens/themeScreen.js';
 import { StatsHost, useStatsOpen } from './screens/stats.js';
+import { ReplayHost, useReplayOpen } from './screens/replay.js';
+import { captureBattleStart, finalizeMatchReplay, resetActiveReplayCapture, refreshReplayIndex } from './battle/replayStore.js';
 import { LobbyPluginHost } from './ui/pluginTag.js';
 import { CoveredVersionVote } from './ui/versionVote.js';
 import { installRehearsal } from './battle/rehearsal.js';
@@ -327,6 +329,11 @@ function wireNet() {
     }
     store.patch('match', { peek: { ...prev, [msg.seat]: Array.isArray(msg.ops) ? msg.ops : [] } });
   });
+  net.on('b.start', (msg) => {
+    const s = store.get();
+    const matchKey = s.room?.code ? `${s.room.code}:${s.match.public?.seed ?? ''}` : `solo:${s.match.public?.seed ?? ''}`;
+    captureBattleStart(msg, { pub: s.match.public, myId: s.me.playerId, matchKey });
+  });
   net.on('m.result', (msg) => {
     const res = payload(msg);
     store.patch('match', { result: res });
@@ -339,6 +346,8 @@ function wireNet() {
     const s = store.get();
     const version = s.room ? roomVersion(s.room) : matchFrameVersion({ result: res, public: s.match.public });
     if (s.room?.test !== true && s.match.public?.test !== true) recordResult(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, vs: s.room?.content?.vs ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, now: Date.now() });
+    finalizeMatchReplay(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, now: Date.now() });
+    resetActiveReplayCapture(null);
   });
   net.on('m.toast', (msg) => {
     const kind = ['info', 'success', 'warn', 'error'].includes(msg.kind) ? msg.kind : 'info';
@@ -439,6 +448,7 @@ function App() {
     <${LoadoutHost} />
     <${LobbyPluginHost} />
     <${StatsHost} />
+    <${ReplayHost} />
     <${ThemeScreenHost} />
     <${VoteOverOverlays} />
   </div>`;
@@ -448,7 +458,8 @@ function App() {
 function VoteOverOverlays() {
   const lo = useStore((s) => !!s.open, Object.is, loadoutStore);
   const st = useStatsOpen();
-  return html`<${CoveredVersionVote} covered=${lo || st} />`;
+  const rp = useReplayOpen();
+  return html`<${CoveredVersionVote} covered=${lo || st || rp} />`;
 }
 
 // ---- boot -----------------------------------------------------------------------------------------
@@ -598,6 +609,7 @@ async function boot() {
   } catch (err) {
     console.warn('[app] repo update watch failed to start', err);
   }
+  refreshReplayIndex().catch(() => {});
 }
 
 boot().catch((err) => {
