@@ -34,7 +34,7 @@ import { Sprite, LpTower, GIcon, LocalSprite } from './gameComponents.js';
 import { data, getMode, localAsset } from '../data.js';
 import { uiUrl } from './assetUrls.js';
 import { reducedMotion } from './device.js';
-import { serverNow } from '../store.js';
+import { serverNow, useStore, shallowEqual } from '../store.js';
 import { isCombatPhase, isBossPhase, prepCapsuleLabel, bossFrac, bossPctText, fmtNum, shopBlockReason } from './gameLogic.js';
 import { overtimeState, overtimeDrainPerSec, remainAt } from './matchStatus.js';
 import { hotkeyLabelOf, useSettings, settingsStore } from './settings.js';
@@ -562,7 +562,13 @@ export function TopRightControls({
   </div>`;
 }
 
-export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onReady, readyBusy, readyCount, playerCount, pen = false, penAvail = false, onPen = () => {},
+function LivePingPill({ conn }) {
+  const live = useStore((s) => s.connection, shallowEqual);
+  const c = conn || live;
+  return html`<${PingPill} ms=${c?.ping} online=${c?.status === 'online'} />`;
+}
+
+export function TopBar({ pub, priv, conn = null, hud, total, drawer, onExit, onDrawer, onReady, readyBusy, readyCount, playerCount, pen = false, penAvail = false, onPen = () => {},
   config = null, frozenAt = null, pause = null, surrender = null, live = null, spectator = false,
   spectators = null, myId = null, isHost = false, onRemoveSpectator = null, room = null, held = false, split = null }) {
   const phase = pub?.phase;
@@ -593,7 +599,7 @@ export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, 
       <${Button} variant="danger" size="lg" square=${true} icon="exit" onClick=${onExit} aria-label=${t('离开')} title=${t('离开 / 暂离')} class="gtop__exit tapx" />
       <div class="gtop__meta">
         <div class="gtop__net">
-          <${PingPill} ms=${conn?.ping} online=${conn?.status === 'online'} />
+          <${LivePingPill} conn=${conn} />
           <${SpectatorPill} spectators=${spectators} myId=${myId} isHost=${isHost} onRemove=${onRemoveSpectator} />
           ${split?.available ? html`<div class=${cx('splitctrl', split.active && 'is-active', split.suspended && 'is-suspended')} data-testid="split-controls">
             ${split.active ? html`

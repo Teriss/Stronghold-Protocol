@@ -458,38 +458,70 @@ export function createBattleRunner(deps) {
   function noteLayers(e) {
     const b = e.battle;
     if (!b || typeof b.getPlayer !== 'function') return;
+    const specPlayers = Array.isArray(e.spec.players) ? e.spec.players : [];
+    const tempGains = e.host?.tempLayersSnapshot?.() || null;
+    const prevTemp = e.tempLive || null;
     let sum = 0;
-    let live = null;
-    const temporary = {};
-    const tempGains = e.host?.tempLayersSnapshot?.() || {};
-    for (const sp of Array.isArray(e.spec.players) ? e.spec.players : []) {
-      const ps = sp?.playerId != null ? b.getPlayer(sp.playerId) : null;
+    let tempChanged = false;
+    let tempCount = 0;
+    for (let i = 0; i < specPlayers.length; i += 1) {
+      const sp = specPlayers[i];
+      const pid = sp?.playerId;
+      const ps = pid != null ? b.getPlayer(pid) : null;
       if (!ps?.bonds) continue;
-      const start = sp.bonds || {};
-
-      const ids = new Set([...Object.keys(ps.bonds), ...Object.keys(tempGains[sp.playerId] || {})]);
-      for (const id of ids) {
-        const from = Number(start[id]?.layers) || 0;
+      const start = sp.bonds || null;
+      for (const id in ps.bonds) {
+        const from = start ? (Number(start[id]?.layers) || 0) : 0;
         const permanent = Number(ps.bonds[id]?.layers) || 0;
-        const amount = Number(tempGains[sp.playerId]?.[id]);
-        const temp = Number.isFinite(amount) ? Math.max(0, amount) : 0;
-        if (temp > 0) {
-          if (!temporary[sp.playerId]) temporary[sp.playerId] = {};
-          temporary[sp.playerId][id] = temp;
+        if (permanent > from) sum += permanent - from;
+      }
+      const ownTemp = tempGains ? tempGains[pid] : null;
+      const prevOwn = prevTemp ? prevTemp[pid] : null;
+      if (ownTemp) {
+        for (const id in ownTemp) {
+          const amount = Number(ownTemp[id]);
+          const temp = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+          if (temp > 0) {
+            tempCount += 1;
+            if (!prevOwn || prevOwn[id] !== temp) tempChanged = true;
+          }
         }
-        if (!(permanent > from)) continue;
-        sum += permanent - from;
-        if (!live) live = {};
-        if (!live[sp.playerId]) live[sp.playerId] = {};
-        live[sp.playerId][id] = permanent;
       }
     }
-    const mark = JSON.stringify(temporary);
-    if (sum === e.layerSum && mark === e.tempLayerMark) return;
+    if (!tempChanged && tempCount !== (e.tempLayerCount || 0)) tempChanged = true;
+    if (sum === e.layerSum && !tempChanged) return;
+    let live = null;
+    const temporary = {};
+    for (let i = 0; i < specPlayers.length; i += 1) {
+      const sp = specPlayers[i];
+      const pid = sp?.playerId;
+      const ps = pid != null ? b.getPlayer(pid) : null;
+      if (!ps?.bonds) continue;
+      const start = sp.bonds || null;
+      for (const id in ps.bonds) {
+        const from = start ? (Number(start[id]?.layers) || 0) : 0;
+        const permanent = Number(ps.bonds[id]?.layers) || 0;
+        if (!(permanent > from)) continue;
+        if (!live) live = {};
+        if (!live[pid]) live[pid] = {};
+        live[pid][id] = permanent;
+      }
+      const ownTemp = tempGains ? tempGains[pid] : null;
+      if (ownTemp) {
+        for (const id in ownTemp) {
+          const amount = Number(ownTemp[id]);
+          const temp = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+          if (temp > 0) {
+            if (!temporary[pid]) temporary[pid] = {};
+            temporary[pid][id] = temp;
+          }
+        }
+      }
+    }
     e.layerSum = sum;
     e.live = live;
     e.tempLive = temporary;
-    e.tempLayerMark = mark;
+    e.tempLayerCount = tempCount;
     leaksDirty = true;
   }
 

@@ -9,6 +9,21 @@ import { palsyBuff } from '../attack.js';
 import { evadesGround } from '../targeting.js';
 import { stampFear } from '../fear.js';
 
+function sameShallow(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  let countA = 0;
+  for (const k in a) {
+    countA += 1;
+    if (a[k] !== b[k]) return false;
+  }
+  let countB = 0;
+  for (const k in b) {
+    if (Object.prototype.hasOwnProperty.call(b, k)) countB += 1;
+  }
+  return countA === countB;
+}
+
 export class BattleStatus {
   addBuff(unit, b) {
     if (!unit || (!unit.alive && !b.allowDead)) return null;
@@ -30,15 +45,23 @@ export class BattleStatus {
           if (buff.flags) old.flags = buff.flags;
           unit.markDirty();
           return old;
-        case 'extend':
+        case 'extend': {
           old.timeLeft = Math.max(old.timeLeft, buff.duration);
           old.duration = Math.max(old.duration, buff.duration);
-          if (buff.mods) old.mods = buff.mods;
-          if (buff.flags) old.flags = buff.flags;
-          if (buff.shield > old.shield) old.shield = buff.shield;
-          if (buff.shieldHits > old.shieldHits) old.shieldHits = buff.shieldHits;
-          unit.markDirty();
+          let dirty = false;
+          if (buff.mods) {
+            if (!sameShallow(old.mods, buff.mods)) dirty = true;
+            old.mods = buff.mods;
+          }
+          if (buff.flags) {
+            if (!sameShallow(old.flags, buff.flags)) dirty = true;
+            old.flags = buff.flags;
+          }
+          if (buff.shield > old.shield) { old.shield = buff.shield; dirty = true; }
+          if (buff.shieldHits > old.shieldHits) { old.shieldHits = buff.shieldHits; dirty = true; }
+          if (dirty) unit.markDirty();
           return old;
+        }
         default:
           list[idx] = buff;
           unit.markDirty();

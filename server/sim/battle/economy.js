@@ -58,7 +58,8 @@ export class BattleEconomy {
 
   /** Detached display snapshot, including boss gains and the frozen unite carry. */
   tempLayersSnapshot() {
-    return Object.fromEntries([...(this._temporaryLayers || [])].map(([pid, layers]) => [pid, Object.fromEntries(layers)]));
+    if (!this._temporaryLayers || this._temporaryLayers.size === 0) return {};
+    return Object.fromEntries([...this._temporaryLayers].map(([pid, layers]) => [pid, Object.fromEntries(layers)]));
   }
 
   /** Effective layers for gameplay; temporary layers never consume permanent cap room. */

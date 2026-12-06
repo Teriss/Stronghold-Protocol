@@ -300,7 +300,7 @@ function MatchScreen({ communication = null } = {}) {
   // 「同盟盟约速查」的干员名单：战场不在屏上的队友从 g.peek / m.peek 取
   const peek = useStore((s) => s.match.peek);
   const myId = useStore((s) => s.me.playerId);
-  const conn = useStore((s) => s.connection, shallowEqual);
+  const online = useStore((s) => s.connection.status === 'online');
   const emotes = useStore((s) => s.emotes);
   const roomSolo = useStore((s) => s.room?.mode === 'solo');
   const roomSeats = useStore((s) => s.room?.seats ?? null);
@@ -849,7 +849,7 @@ function MatchScreen({ communication = null } = {}) {
     }
     battleRunner?.setExtraFields?.(extraRunner);
     actions.watchSplit(serverSplit);
-  }, [splitMode, splitTargetsKey, splitPhaseKey, conn.status === 'online', alive, spectator, ownPane?.id, pub?.fields]);
+  }, [splitMode, splitTargetsKey, splitPhaseKey, online, alive, spectator, ownPane?.id, pub?.fields]);
 
   useEffect(() => () => {
     battleRunner?.setExtraFields?.([]);
@@ -2645,7 +2645,7 @@ function MatchScreen({ communication = null } = {}) {
     ${showPrep && view && viewKind !== 'loading' && priv && !pen ? html`<${StandInTags} view=${view} priv=${priv} getChess=${gd.chess} backups=${gd.backups} diyData=${{ chess: data.get('chess'), backups: data.get('backups') }} />` : null}
 
     <div class=${cx('gm__hud', hudIn && `is-${hudIn}`)} ref=${hudElRef} style=${cdFootStyle}>
-      <${TopBar} pub=${pub} priv=${priv} conn=${conn} hud=${hud} total=${total} drawer=${drawer}
+      <${TopBar} pub=${pub} priv=${priv} hud=${hud} total=${total} drawer=${drawer}
         onExit=${() => setExitOpen(true)} onDrawer=${(t) => setDrawer((d) => (d ? null : t))} onReady=${toggleReady}
         readyBusy=${readyBusy} readyCount=${readyCount} playerCount=${solo ? 1 : aliveCount}
         pen=${pen} penAvail=${penAvail} onPen=${togglePen} config=${gd.config} frozenAt=${frozenAt}
@@ -2693,7 +2693,7 @@ function MatchScreen({ communication = null } = {}) {
         spMarks=${sp ? spMarks(sp, { solo }) : null}
         self=${Number.isFinite(priv?.lp) ? { lp: priv.lp, pending: liveLpNow.pending, unite: liveLpNow.unite, left: liveLpNow.left } : null}
         flyOps=${flyOps} seatBonds=${flyBonds} onBond=${(id, ownerId) => openBond(id, ownerId, 'fly')} layersDisabled=${layersDisabled}
-        onFlyToggle=${spectator ? null : actions.peek} online=${conn.status === 'online'}
+        onFlyToggle=${spectator ? null : actions.peek} online=${online}
         onOp=${(u, p) => {
           const id = flyOpChessId(u);
           if (id) setDetail({ kind: 'chess', id, foreign: p?.playerId !== myId, owner: p?.playerId ?? null, tap: ++cardTap.current });
@@ -2732,7 +2732,7 @@ function MatchScreen({ communication = null } = {}) {
           onToggle=${() => setBossRouteVisible(visible => !visible)} />` : null}
         <${AiTakeoverPanel} />
         ${showMetrics && metricsOpen ? html`<${CombatMetricsPanel} myId=${myId} onClose=${() => setMetricsOpen(false)} />` : null}
-        ${communication || (spectator ? null : html`<${EmoteWheel} open=${emoteOpen} onToggle=${setEmoteOpen} onSend=${(id) => actions.emote(id)} disabled=${conn.status !== 'online'} />`)}
+        ${communication || (spectator ? null : html`<${EmoteWheel} open=${emoteOpen} onToggle=${setEmoteOpen} onSend=${(id) => actions.emote(id)} disabled=${!online} />`)}
         ${showMetrics ? html`<button type="button" class="gm__gear gm__metrics" aria-label=${t('作战统计')} title=${t('作战统计')} aria-expanded=${metricsOpen}
           aria-controls="combat-metrics-panel" onKeyDown=${(e) => { if (e.key === ' ') e.stopPropagation(); }} onClick=${() => {
             setMetricsOpen(!metricsOpen);

@@ -750,24 +750,41 @@ export class TileField {
     const cam = this.cam;
     if (!cam) return;
     const t = this.time;
-    for (const { r, c, gate, g } of this.boxes) {
-      g.clear();
-      // just in front of its row's blocks, behind the units standing in the gate
-      g.zIndex = boxDepthKey(cam, r);
+    const ver = cam.version;
+    for (const box of this.boxes) {
+      const { r, c, gate, g } = box;
       let flash = 0;
       if (!gate) for (const f of this.flashes) if (f.r === r && f.c === c) flash = Math.max(flash, 1 - f.t / 1.2);
       const pulse = gate ? 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(t * 3.4 + c)) : 0.75 + 0.25 * (0.5 + 0.5 * Math.sin(t * 2.1));
-      const color = gate ? COLORS.gateRed : flash > 0 ? mixColor(COLORS.objBlue, COLORS.gateRed, flash) : COLORS.objBlue;
-      drawWireBox(g, cam, c, r, 0.02, 0.96, 0.92, color, Math.min(1.25, pulse + flash * 0.6), gate);
+      if (flash > 0) {
+        g.clear();
+        g.alpha = 1;
+        g.zIndex = boxDepthKey(cam, r);
+        const color = mixColor(COLORS.objBlue, COLORS.gateRed, flash);
+        drawWireBox(g, cam, c, r, 0.02, 0.96, 0.92, color, Math.min(1.25, pulse + flash * 0.6), false);
+        box._camVer = -1;
+        continue;
+      }
+      if (box._camVer !== ver) {
+        g.clear();
+        g.zIndex = boxDepthKey(cam, r);
+        drawWireBox(g, cam, c, r, 0.02, 0.96, 0.92, gate ? COLORS.gateRed : COLORS.objBlue, 1, gate);
+        box._camVer = ver;
+      }
+      g.alpha = pulse;
     }
   }
 
   /** Airflow streaks along the blowers' rangeTiles (the machines themselves are textured boxes). */
   _drawFlow() {
     const g = this.flowGfx;
-    g.clear();
     const cam = this.cam;
-    if (!cam || !this.blowers.length) return;
+    if (!cam || !this.blowers.length) {
+      if (this._flowDrawn) { g.clear(); this._flowDrawn = false; }
+      return;
+    }
+    g.clear();
+    this._flowDrawn = true;
     const p = this._p, q = { x: 0, y: 0, s: 0, depth: 0 };
     for (const d of this.blowers) {
       const tiles = Array.isArray(d.dev.rangeTiles) ? d.dev.rangeTiles : [];

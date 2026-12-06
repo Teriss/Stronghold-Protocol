@@ -164,8 +164,12 @@ export class FxZones {
 
   _updateTileFlashes(dt) {
     const g = this.tileGfx;
+    if (!this.tileFlashes.length) {
+      if (this._tileGfxDrawn) { g.clear(); this._tileGfxDrawn = false; }
+      return;
+    }
     g.clear();
-    if (!this.tileFlashes.length) return;
+    this._tileGfxDrawn = true;
     const cam = this.ctx.cam();
     const p = this._p;
     let w = 0;
@@ -212,8 +216,12 @@ export class FxZones {
 
   _updateDomains(dt) {
     const g = this.domainGfx;
+    if (!this.domains.size) {
+      if (this._domainGfxDrawn) { g.clear(); this._domainGfxDrawn = false; }
+      return;
+    }
     g.clear();
-    if (!this.domains.size) return;
+    this._domainGfxDrawn = true;
     const cam = this.ctx.cam();
     const p = this._p;
     for (const [k, d] of this.domains) {

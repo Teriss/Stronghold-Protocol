@@ -131,28 +131,41 @@ export function createBossRouteLayer(P, layer, heightAt) {
   let source = null, geometry = null, projected = null;
   let camera = null, cameraVersion = -1;
   let elapsed = 0;
+  let reducedDrawn = false;
 
   function clearLabels() {
     for (const child of labels.removeChildren()) child.destroy?.();
   }
 
-  function buildLabels(proj) {
-    clearLabels();
+  function syncLabels(proj) {
+    let idx = 0;
     for (const mark of proj.marks) {
       if (mark.order == null) continue;
       const fontSize = Math.max(10, Math.round(mark.radius * 1.28));
-      const text = new P.Text(String(mark.order), {
-        fontFamily: 'Bender, Oxanium, sans-serif',
-        fontSize,
-        fontWeight: '700',
-        fill: '#ffece8',
-        stroke: '#22090d',
-        strokeThickness: 3,
-      });
-      text.anchor?.set?.(0.5);
+      const str = String(mark.order);
+      let text = labels.children[idx];
+      if (!text) {
+        text = new P.Text(str, {
+          fontFamily: 'Bender, Oxanium, sans-serif',
+          fontSize,
+          fontWeight: '700',
+          fill: '#ffece8',
+          stroke: '#22090d',
+          strokeThickness: 3,
+        });
+        text.anchor?.set?.(0.5);
+        labels.addChild(text);
+      } else {
+        if (text.text !== str) text.text = str;
+        if (text.style && text.style.fontSize !== fontSize) text.style.fontSize = fontSize;
+      }
       text.x = mark.x;
       text.y = mark.y + 0.5;
-      labels.addChild(text);
+      idx += 1;
+    }
+    while (labels.children.length > idx) {
+      const extra = labels.removeChildAt(labels.children.length - 1);
+      extra?.destroy?.();
     }
   }
 
@@ -163,6 +176,7 @@ export function createBossRouteLayer(P, layer, heightAt) {
       geometry = buildBossRoute(route);
       projected = null;
       elapsed = 0;
+      reducedDrawn = false;
       if (!geometry) {
         staticSurface.clear();
         ribbon.clear();
@@ -171,7 +185,7 @@ export function createBossRouteLayer(P, layer, heightAt) {
       }
     },
     show(visible) { layer.visible = !!geometry && visible; },
-    invalidate() { projected = null; },
+    invalidate() { projected = null; reducedDrawn = false; },
     update(cam, dt) {
       if (!layer.visible || !geometry) return;
       if (!projected || camera !== cam || cameraVersion !== cam.version) {
@@ -179,15 +193,20 @@ export function createBossRouteLayer(P, layer, heightAt) {
         cameraVersion = cam.version;
         projected = projectBossRoute(geometry, ([r, c]) => cam.project(c, r, heightAt(Math.round(r), Math.round(c)) + 0.014));
         drawStaticFallback(staticSurface, projected);
-        buildLabels(projected);
+        syncLabels(projected);
+        reducedDrawn = false;
       }
       const reduced = motion?.matches === true;
       staticSurface.visible = reduced;
       ribbon.visible = !reduced;
       if (reduced) {
-        drawMarks(markRing, projected, null);
+        if (!reducedDrawn) {
+          drawMarks(markRing, projected, null);
+          reducedDrawn = true;
+        }
         return;
       }
+      reducedDrawn = false;
       elapsed += Math.max(0, Math.min(0.1, dt || 0));
       const frame = sampleBossRouteFrame(projected, elapsed);
       drawRibbon(ribbon, projected, frame);
