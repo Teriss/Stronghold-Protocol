@@ -652,6 +652,19 @@ export const C2S = {
   'g.ready': { ready: isBool },
   'g.endlessVote': { cycle: (v) => Number.isSafeInteger(v) && v >= 1, agree: isBool },
   'g.chat': { matchId: isId, text: (v) => chatText(v) !== null },
+  'g.ping': {
+    kind: (v) => v === 'bench_op' || v === 'bench_item' || v === 'board_op' || v === 'tile' || v === 'enemy',
+    ownerId: (v) => v === '' || isId(v),
+    targetName: (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 48,
+    area: (v) => v === 'board' || v === 'hand' || v === 'temp' || v === 'equip' || v === 'battle' || v === 'pen',
+    row: (v) => isInt(v, -4, 32),
+    col: (v) => isInt(v, -4, 32),
+    idx: (v) => isInt(v, 0, 32),
+    uid: (v) => isInt(v, 0, 1e9),
+    unitId: (v) => isInt(v, 0, 1e9),
+    fieldId: (v) => isStr(v, 64),
+    $optional: ['ownerId', 'row', 'col', 'idx', 'uid', 'unitId', 'fieldId'],
+  },
   'g.emote': { id: (v) => EMOTES.includes(v) || isCustomEmoteId(v) },
   // playerId: the player tapped in the team panel (a 联防 / boss pair field shows two) — what an eliminated viewer or a
   // spectator seat follows from then on (Match.watchPref; community report of 2026-10-06, item 56)
@@ -723,7 +736,7 @@ export const S2C = [
   'welcome', 'ok', 'error', 'pong',
   'p2p.config', 'p2p.signal', 'p2p.frame',
   'room.state', 'room.closed', 'room.list',
-  'm.public', 'm.private', 'm.field', 'm.toast', 'm.ticker', 'm.emote', 'm.chat', 'm.chat.history', 'm.result',
+  'm.public', 'm.private', 'm.field', 'm.toast', 'm.ticker', 'm.emote', 'm.chat', 'm.chat.history', 'm.ping', 'm.result',
   'server.emotes',
   // m.layer { playerId, bondId, add } — own live prep layer gain; ephemeral, never replayed on resync.
   'm.layer',

@@ -354,3 +354,152 @@
   }
   .cdanmaku__text { overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* ---- Tactical board ping (ui/boardPing.js) & 3-color ping danmaku -------------------------------- */
+
+.ping-msg {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .03rem;
+}
+.ping-msg__actor { color: #5ef2be; font-weight: 700; }
+.ping-msg__owner { color: #fbbf24; font-weight: 700; }
+.ping-msg__target { color: #60d5ff; font-weight: 700; }
+.ping-msg__verb { color: #dce6e2; font-weight: 500; }
+
+.cdanmaku__item.is-ping {
+  border-color: rgba(96, 213, 255, .62);
+  background: rgba(10, 22, 28, .92);
+  box-shadow: 0 0 .14rem rgba(96, 213, 255, .28);
+}
+
+.bping-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.bping {
+  --bp-color: #5ef2be;
+  --bp-ttl: 3600ms;
+  --bp-age: 0ms;
+  position: fixed;
+  transform: translate(-50%, -50%);
+  width: 0;
+  height: 0;
+  animation: bping-fade var(--bp-ttl) linear calc(0ms - var(--bp-age)) both;
+}
+.bping.is-enemy { --bp-color: #ff6e5a; }
+.bping.is-item { --bp-color: #fbbf24; }
+
+.bping__ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: .92rem;
+  height: .92rem;
+  border-radius: 50%;
+  border: 2px solid var(--bp-color);
+  box-shadow: 0 0 .16rem var(--bp-color), inset 0 0 .12rem rgba(255, 255, 255, .25);
+  transform: translate(-50%, -50%) scale(.2);
+  opacity: 0;
+  animation: bping-ring 1.15s cubic-bezier(.15, .75, .25, 1) calc(0ms - var(--bp-age)) infinite;
+}
+.bping__ring--2 {
+  animation-delay: calc(360ms - var(--bp-age));
+}
+
+.bping__beam {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 2px;
+  height: 1.05rem;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, transparent 0%, var(--bp-color) 100%);
+  box-shadow: 0 0 .1rem var(--bp-color);
+  opacity: .85;
+}
+
+.bping__reticle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: .42rem;
+  height: .42rem;
+  transform: translate(-50%, -50%);
+  animation: bping-spin 2.4s linear infinite;
+}
+.bping__reticle i {
+  position: absolute;
+  width: .1rem;
+  height: .1rem;
+  border: 2px solid var(--bp-color);
+}
+.bping__reticle i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; }
+.bping__reticle i:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; }
+.bping__reticle i:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; }
+.bping__reticle i:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; }
+
+.bping__label {
+  position: absolute;
+  left: 0;
+  bottom: .56rem;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: .05rem;
+  padding: .04rem .11rem;
+  border-radius: .04rem;
+  background: rgba(8, 15, 18, .92);
+  border: 1px solid var(--bp-color);
+  box-shadow: 0 .04rem .16rem rgba(0, 0, 0, .55);
+  font-size: max(12px, .15rem);
+  white-space: nowrap;
+}
+.bping__sep { color: rgba(255, 255, 255, .5); }
+
+.gm__ping-btn.is-active {
+  background: rgba(47, 207, 164, .28);
+  border-color: #2fcfa4;
+  color: #7ef0cb;
+  box-shadow: 0 0 .14rem rgba(47, 207, 164, .45);
+}
+
+.gm__ping-banner {
+  position: absolute;
+  top: 1.05rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: .1rem;
+  padding: .07rem .16rem;
+  border-radius: .05rem;
+  background: rgba(8, 20, 24, .92);
+  border: 1px solid rgba(94, 242, 190, .65);
+  color: #dff8ef;
+  font-size: max(12px, .15rem);
+  box-shadow: 0 .04rem .2rem rgba(0, 0, 0, .5);
+}
+
+.gm.is-ping-mode .gm__stage { cursor: crosshair; }
+
+@keyframes bping-ring {
+  0% { transform: translate(-50%, -50%) scale(.18); opacity: .95; }
+  75% { opacity: .45; }
+  100% { transform: translate(-50%, -50%) scale(1.25); opacity: 0; }
+}
+@keyframes bping-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+@keyframes bping-fade {
+  0% { opacity: 0; }
+  6% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}

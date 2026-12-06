@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
 import { PlayerAvatar } from './gameComponents.js';
 import { ensureEmoteCss } from './emotes.js';
+import { PingMessageText } from './boardPing.js';
 import { t } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
@@ -87,6 +88,7 @@ export function scheduleDanmaku(lanesFreeAt, message, opts) {
     playerId: message.playerId,
     name: message.name,
     text: message.text,
+    ...(message.ping ? { ping: message.ping } : {}),
     ...(message.spectator ? { spectator: true } : {}),
     lane,
     startAt,
@@ -134,13 +136,13 @@ function DanmakuItem({ item, player, isSelf, onDone }) {
   const [age] = useState(() => Math.round(Date.now() - item.startAt));
   const isSpectator = !!item.spectator;
   const style = `--dm-lane:${item.lane};--dm-dur:${item.durationMs}ms;--dm-age:${age}ms`;
-  return html`<div class=${cx('cdanmaku__item', isSelf && 'is-self', isSpectator && 'is-spectator')} style=${style}
+  return html`<div class=${cx('cdanmaku__item', isSelf && 'is-self', isSpectator && 'is-spectator', item.ping && 'is-ping')} style=${style}
     onAnimationEnd=${(e) => {
       if (e.target === e.currentTarget) onDone(item.seq);
     }}>
     <${PlayerAvatar} player=${player} self=${isSelf} size="sm" class="cdanmaku__avatar" />
     ${isSpectator ? html`<span class="cdanmaku__badge">${t('观众')}</span>` : null}
-    <span class="cdanmaku__text" dir="auto">${item.text}</span>
+    <span class="cdanmaku__text" dir="auto">${item.ping ? html`<${PingMessageText} ping=${item.ping} fallbackText=${item.text} />` : item.text}</span>
   </div>`;
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { CHAT_MAX_CHARS, chatText } from '../../../shared/chat.js';
 import { html, Icon } from './components.js';
 import { EmoteWheel } from './emotes.js';
+import { PingMessageText } from './boardPing.js';
 import { actions } from './gameActions.js';
 import { t } from '../../../shared/i18n.js';
 import { net } from '../net.js';
@@ -96,7 +97,7 @@ export function MatchCommunication({ ended, spectator: spectatorProp = undefined
           ${messages.length === 0 ? html`<li class="match-chat__empty">${t('暂无消息')}</li>` : null}
           ${messages.map((line) => html`<li key=${line.seq} class=${cx('match-chat__line', line.spectator && 'is-spectator')}>
             <div class="match-chat__meta"><b>${line.name}</b>${line.spectator ? html`<span class="match-chat__badge">${t('观众')}</span>` : null}<time>${timeFormat.format(line.at)}</time></div>
-            <div dir="auto">${line.text}</div>
+            <div dir="auto">${line.ping ? html`<${PingMessageText} ping=${line.ping} fallbackText=${line.text} />` : line.text}</div>
           </li>`)}
         </ol>
         ${error ? html`<div class="match-chat__error" role="status">${error}</div>` : null}

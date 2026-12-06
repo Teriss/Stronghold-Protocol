@@ -119,6 +119,7 @@ import { Ticker } from '../ui/ticker.js';
 import { EmoteWheel, emoteBubbleMs, onEmoteDuration } from '../ui/emotes.js';
 import { MatchCommunication } from '../ui/matchCommunication.js';
 import { ChatDanmaku } from '../ui/chatDanmaku.js';
+import { BoardPingOverlay, formatTileTargetName } from '../ui/boardPing.js';
 import { EndlessVote } from '../ui/endlessVote.js';
 import { BandCommand, CommandDraft } from '../ui/bandCommand.js';
 import { EffectsList } from '../ui/effectsList.js';
@@ -1575,6 +1576,36 @@ function MatchScreen({ communication = null } = {}) {
 
   // emote bubbles (and a sound for teammates' emotes); live chat messages render as danmaku
   const chat = useStore((s) => s.chat);
+  const pings = useStore((s) => s.pings);
+  const soloPingChat = useStore((s) => s.soloPingChat);
+  const [pingMode, setPingMode] = useState(false);
+  const pingModeRef = useRef(false);
+  pingModeRef.current = pingMode;
+  const altDownRef = useRef(false);
+  useEffect(() => {
+    const onDown = (ev) => {
+      if (ev.key === 'Alt') altDownRef.current = true;
+      if (ev.target instanceof Element && ev.target.closest('input, textarea, select')) return;
+      if (ev.key === 'Escape' && pingModeRef.current) {
+        setPingMode(false);
+        ev.preventDefault();
+        return;
+      }
+      if ((ev.key === 'g' || ev.key === 'G') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        setPingMode((v) => !v);
+      }
+    };
+    const onUp = (ev) => { if (ev.key === 'Alt') altDownRef.current = false; };
+    const onBlur = () => { altDownRef.current = false; };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
   const [, bumpEmoteDur] = useState(0);
   useEffect(() => onEmoteDuration(() => bumpEmoteDur((n) => n + 1)), []);
   const bubbleMs = (gd.config?.timers?.chatBubble ?? 3) * 1000;
@@ -1867,8 +1898,76 @@ function MatchScreen({ communication = null } = {}) {
       }),
       view.on('pieceClick', (e) => {
         if (!e) return;
-        audio.sfx('click', { volume: 0.4 });
         const L = live.current;
+        if (altDownRef.current || pingModeRef.current) {
+          const viewedOwner = L.watchingOther ? (L.watchWho || L.field?.players?.[0] || '') : (L.myId || '');
+          const penKey = previewEnemyKey(e);
+          if (penKey) {
+            const enName = gd.enemy(penKey)?.name || penKey;
+            actions.ping({
+              kind: 'enemy', ownerId: viewedOwner, targetName: enName, area: 'pen',
+              ...(Number.isInteger(e.row) ? { row: e.row } : {}),
+              ...(Number.isInteger(e.col) ? { col: e.col } : {}),
+              ...(Number.isInteger(e.uid) ? { uid: e.uid } : {}),
+            });
+            if (pingModeRef.current) setPingMode(false);
+            return;
+          }
+          if (e.unitId != null || e.unit) {
+            const snapUnit = e.unitId != null ? getSnapUnitsMap().get(e.unitId) : null;
+            const u = snapUnit || e.unit || {};
+            const isEnemy = u.side === 'enemy' || u.kind === 'enemy';
+            const defId = u.defId || u.id || '';
+            const targetName = isEnemy
+              ? (gd.enemy(defId)?.name || u.name || defId || t('敌人'))
+              : ((u.kind === 'token' || u.isToken ? gd.token(defId)?.name : gd.chess(defId)?.name) || u.name || defId || t('干员'));
+            const ownerId = isEnemy
+              ? (u.ownerId || viewedOwner)
+              : (u.ownerId || viewedOwner);
+            actions.ping({
+              kind: isEnemy ? 'enemy' : 'board_op',
+              ownerId,
+              targetName,
+              area: 'battle',
+              ...(Number.isInteger(e.unitId ?? u.id) ? { unitId: e.unitId ?? u.id } : {}),
+              ...(Number.isFinite(u.row) ? { row: Math.round(u.row) } : {}),
+              ...(Number.isFinite(u.col) ? { col: Math.round(u.col) } : {}),
+              ...(L.field?.fieldId ? { fieldId: L.field.fieldId } : {}),
+            });
+            if (pingModeRef.current) setPingMode(false);
+            return;
+          }
+          if (Number.isInteger(e.uid)) {
+            const ownPc = L.placeCtx?.pieces.get(e.uid) || null;
+            const scoutPc = !ownPc && Array.isArray(L.field?.units)
+              ? L.field.units.find((x) => x && x.uid === e.uid) || null
+              : null;
+            const pc = ownPc || scoutPc;
+            const ownerId = pc?.ownerId || viewedOwner;
+            const rawArea = pc?.area || (pc?.row != null && pc?.col != null ? 'board' : 'hand');
+            const isItem = pc?.kind === 'item';
+            const isBench = rawArea === 'hand' || rawArea === 'temp' || rawArea === 'equip';
+            const kind = isItem ? 'bench_item' : (isBench ? 'bench_op' : 'board_op');
+            const area = isItem ? (rawArea === 'equip' || rawArea === 'temp' ? rawArea : 'hand') : (isBench ? (rawArea === 'temp' ? 'temp' : 'hand') : 'board');
+            const id = pc?.id || pc?.defId || '';
+            const targetName = isItem
+              ? (gd.item(id)?.name || id || t('装备'))
+              : ((pc?.kind === 'token' ? gd.token(id)?.name : gd.chess(id)?.name) || id || t('干员'));
+            actions.ping({
+              kind,
+              ownerId,
+              targetName,
+              area,
+              uid: e.uid,
+              ...(Number.isInteger(pc?.row) ? { row: pc.row } : {}),
+              ...(Number.isInteger(pc?.col) ? { col: pc.col } : {}),
+              ...(Number.isInteger(pc?.idx) ? { idx: pc.idx } : {}),
+            });
+            if (pingModeRef.current) setPingMode(false);
+            return;
+          }
+        }
+        audio.sfx('click', { volume: 0.4 });
         const paneId = L.splitMode ? (L.ownPaneId || L.pane0Id || null) : null;
         // an enemy of the preview pen (research 09 §2.2 "Intel": tap it for its detail card)
         const penKey = previewEnemyKey(e);
@@ -1895,13 +1994,28 @@ function MatchScreen({ communication = null } = {}) {
         const device = L.deviceBattle
           ? deviceTipAt(L.terrainStage, row, col, { units: [...deviceUnitsRef.current.values()], snap: getSnapUnitsMap() })
           : deviceInfo(L.terrainStage, row, col);
+        const info = !device ? terrainInfo(L.terrainStage, row, col) : null;
+        if (altDownRef.current || pingModeRef.current) {
+          const viewedOwner = L.watchingOther ? (L.watchWho || L.field?.players?.[0] || '') : (L.myId || '');
+          const extraName = device?.name || info?.name || null;
+          actions.ping({
+            kind: 'tile',
+            ownerId: viewedOwner,
+            targetName: formatTileTargetName(row, col, extraName),
+            area: isCombatPhase(L.pub?.phase) ? 'battle' : 'board',
+            row,
+            col,
+            ...(L.field?.fieldId ? { fieldId: L.field.fieldId } : {}),
+          });
+          if (pingModeRef.current) setPingMode(false);
+          return;
+        }
         if (device) {
           audio.sfx('click', { volume: 0.4 });
           setSel(null);
           setDetail({ kind: 'device', device, paneId });
           return;
         }
-        const info = terrainInfo(L.terrainStage, row, col);
         if (!info) return;
         audio.sfx('click', { volume: 0.4 });
         setSel(null);
@@ -2593,7 +2707,7 @@ function MatchScreen({ communication = null } = {}) {
   </div>` : null;
   const pane0HasTopRight = !!(splitMode && pane0 && pane0.id === ownTopRightPaneId);
 
-  return html`<div class=${cx('screen', 'gm', `gm--${mode}`, splitMode && 'is-split', pfBondRings && 'gm--pf-bond', communication && 'gm--room-chat', players.length > 4 && 'gm--large-team', regView && 'gm--reg', teamOverviewOpen && 'has-team-overview', isBossPhase(phase) && 'is-boss', drag && 'is-dragging', barCollapsed && 'is-collapsed', deployPartial && 'is-deploy-partial', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', pen && 'is-pen', readyWhy && 'has-readywhy')}
+  return html`<div class=${cx('screen', 'gm', `gm--${mode}`, splitMode && 'is-split', pfBondRings && 'gm--pf-bond', communication && 'gm--room-chat', players.length > 4 && 'gm--large-team', regView && 'gm--reg', teamOverviewOpen && 'has-team-overview', isBossPhase(phase) && 'is-boss', drag && 'is-dragging', pingMode && 'is-ping-mode', barCollapsed && 'is-collapsed', deployPartial && 'is-deploy-partial', (sp || hasPersonalChoice || offerBlocksPrep(pub?.offers)) && 'has-sp', sp && 'has-spdraft', pen && 'is-pen', readyWhy && 'has-readywhy')}
       style=${pfBondRings || null} data-camera=${pen ? 'pen' : camKind}>
     <div class=${cx('gm__split-grid', splitMode && 'is-active', splitMode && `split-grid--n${activePanes.length}`, splitGrid?.primarySpanRows && 'is-primary-span')}
         style=${splitGrid ? `--split-cols:${splitGrid.cols};--split-rows:${splitGrid.rows}` : null}>
@@ -2719,7 +2833,19 @@ function MatchScreen({ communication = null } = {}) {
         : html`<div class="gm__dead" role="status"><${Icon} name="close" />${t('你已被淘汰 · 可继续观战队友')}</div>`) : null}
 
       <${Ticker} />
-      ${communication && chat?.id ? html`<${ChatDanmaku} chatId=${chat.id} messages=${chat.messages} players=${players} myId=${myId} />` : null}
+      ${(communication && chat?.id)
+        ? html`<${ChatDanmaku} chatId=${chat.id} messages=${chat.messages} players=${players} myId=${myId} />`
+        : (soloPingChat?.id ? html`<${ChatDanmaku} chatId=${soloPingChat.id} messages=${soloPingChat.messages} players=${players} myId=${myId} />` : null)}
+      <${BoardPingOverlay} pings=${pings} view=${view} viewCtx=${{
+        combat,
+        viewedPlayerId: watchingOther ? (watchWho || field?.players?.[0] || null) : myId,
+        fieldId: field?.fieldId || null,
+        fieldPlayers: Array.isArray(field?.players) ? field.players : [],
+        snapUnits: getSnapUnitsMap(),
+      }} />
+      ${pingMode ? html`<div class="gm__ping-banner" role="status" data-testid="ping-mode-banner">
+        <span>${t('战术标记模式：点击任意备战区干员/装备、已部署干员、地板或敌人进行标记（Esc 取消）')}</span>
+      </div>` : null}
 
       ${isBossPhase(phase) && Array.isArray(pub?.leaderTop) ? html`<${LeaderRank} rows=${pub.leaderTop} players=${pub.players}
         maxHp=${pub.bossHp && pub.bossHp.max} hidden=${leaderHidden} onToggle=${toggleLeaderRank} spot=${leaderSpot}
@@ -2741,6 +2867,9 @@ function MatchScreen({ communication = null } = {}) {
             setSel(null);
             setBondOpen(null);
           }}><${Icon} name="signal" /></button>` : null}
+        <button type="button" class=${cx('gm__gear gm__ping-btn', pingMode && 'is-active')} aria-pressed=${pingMode ? 'true' : 'false'}
+          aria-label=${t('战术标记')} title=${t('战术标记（Alt+左键 或按 G 切换）')} data-testid="ping-mode-toggle"
+          onClick=${() => setPingMode((v) => !v)}><${Icon} name="search" /></button>
         <button type="button" class="gm__gear" aria-label=${t('设置')} title=${t('设置')} onClick=${() => setSettingsOpen(true)}><${GIcon} name="gear" /></button>
         <${FullscreenButton} class="gm__gear gm__fs" />
       </div>

@@ -2726,6 +2726,7 @@ export class Lobby {
       return OK;
     }
     if (msg.t === 'g.chat') return this.sendChat(room, session, msg);
+    if (msg.t === 'g.ping') return this.sendPing(room, session, msg);
     // a spectator only watches (header): nothing else of it ever reaches the match
     if (msg.t !== 'g.watch' && msg.t !== 'g.watchSplit' && !(room.test && msg.t === 'g.test') && room.spectatorOf(session.playerId)) return fail(ERR.SPECTATOR);
     let res;
@@ -2781,6 +2782,84 @@ export class Lobby {
     const encoded = encode(frame);
     for (const peer of this.memberSessions(room)) {
       sendSession(peer, frame, encoded);
+    }
+    return OK;
+  }
+
+  /** Tactical board ping: broadcasts `m.ping` visual marker and a structured colored `m.chat` danmaku line. */
+  sendPing(room, session, msg) {
+    const ctx = room.matchCtx;
+    if (!ctx || !ctx.live || ctx.ended) return fail(ERR.WRONG_PHASE);
+    const seat = room.seatOf(session.playerId);
+    const spectator = !seat ? room.spectatorOf(session.playerId) : null;
+    const sender = seat || spectator;
+    if (!sender || sender.isBot || sender.left || !session.connected) return fail(ERR.NOT_IN_ROOM);
+    const targetName = String(msg.targetName || '').trim().slice(0, 48);
+    if (!targetName) return fail(ERR.BAD_MSG);
+
+    const now = this.now();
+    if (!ctx.pingState) ctx.pingState = { seq: 0, last: new Map() };
+    const prev = ctx.pingState.last.get(sender.playerId);
+    if (prev !== undefined && now - prev < 600) return fail(ERR.RATE);
+    ctx.pingState.last.set(sender.playerId, now);
+
+    const ownerId = typeof msg.ownerId === 'string' && msg.ownerId ? msg.ownerId : null;
+    const ownerSeat = ownerId ? room.seatOf(ownerId) : null;
+    const isSelfTarget = !!ownerId && ownerId === sender.playerId;
+    const ownerName = isSelfTarget ? null : (ownerSeat?.name || null);
+
+    const ping = {
+      seq: ++ctx.pingState.seq,
+      at: now,
+      actorId: sender.playerId,
+      actorName: sender.name,
+      ownerId,
+      ownerName,
+      isSelfTarget,
+      kind: msg.kind,
+      targetName,
+      area: msg.area,
+      ...(Number.isInteger(msg.row) ? { row: msg.row } : {}),
+      ...(Number.isInteger(msg.col) ? { col: msg.col } : {}),
+      ...(Number.isInteger(msg.idx) ? { idx: msg.idx } : {}),
+      ...(Number.isInteger(msg.uid) ? { uid: msg.uid } : {}),
+      ...(Number.isInteger(msg.unitId) ? { unitId: msg.unitId } : {}),
+      ...(typeof msg.fieldId === 'string' && msg.fieldId ? { fieldId: msg.fieldId } : {}),
+      ...(spectator ? { spectator: true } : {}),
+    };
+    const pingFrame = { t: 'm.ping', ping };
+    const pingEncoded = encode(pingFrame);
+    for (const peer of this.memberSessions(room)) {
+      sendSession(peer, pingFrame, pingEncoded);
+    }
+
+    // Also broadcast as a structured chat danmaku message when room chat exists (co-op matches).
+    const chat = ctx.chat;
+    if (chat) {
+      const ownerLabel = isSelfTarget ? '自己' : (ownerName || '战场');
+      const text = `${sender.name}标记了${ownerLabel}的${targetName}`;
+      const message = {
+        seq: ++chat.seq,
+        playerId: sender.playerId,
+        name: sender.name,
+        at: now,
+        text,
+        ping: {
+          actorName: sender.name,
+          ownerName,
+          isSelfTarget,
+          targetName,
+          kind: msg.kind,
+        },
+        ...(spectator ? { spectator: true } : {}),
+      };
+      chat.messages.push(message);
+      if (chat.messages.length > CHAT_HISTORY_LIMIT) chat.messages.shift();
+      const chatFrame = { t: 'm.chat', matchId: chat.id, message };
+      const chatEncoded = encode(chatFrame);
+      for (const peer of this.memberSessions(room)) {
+        sendSession(peer, chatFrame, chatEncoded);
+      }
     }
     return OK;
   }
