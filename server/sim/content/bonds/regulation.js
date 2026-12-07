@@ -727,7 +727,9 @@ function installVictoria2(battle, pid, effectId, members) {
     if (!(duration > 0) || typeof lendItemEffects !== 'function') return;
     for (const a of S.alliesAround(battle, unit, S.N8)) {
       if (!S.isOp(a)) continue;
-      lendItemEffects(battle, unit, a, { duration });
+      // act3autochess_bond_eff_victoria_power[share_equip] has _filterItemLevelBb: null (unlike 盟约 娜仁图亚's 5),
+      // so tier-6 battle equipment (e.g. 终极维式重锤) is shared too.
+      lendItemEffects(battle, unit, a, { maxTier: Infinity, duration });
     }
   });
 }

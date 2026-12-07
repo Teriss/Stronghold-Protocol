@@ -1147,7 +1147,7 @@ describe('规程·序列Ⅰ bonds', { concurrency: 1 }, () => {
       bondId: 'victoriaShip', effectId: 'bondeffect_victoria_2',
       bonds: { victoriaShip: bond(6, 0) },
       pieces: [
-        piece('reg_vic2', ['victoriaShip'], { items: [item.id] }),
+        piece('reg_vic2', ['victoriaShip'], { items: [item.id, 'chess_item_6_11_e_a', 'chess_item_6_03_e_a'] }),
         piece('reg_vic_n', [], { col: 5, skill: null }),
       ],
     });
@@ -1159,7 +1159,10 @@ describe('规程·序列Ⅰ bonds', { concurrency: 1 }, () => {
     h2.b.dealDamage({ source: a, target: e2, amount: 100, type: 'phys' });
     close(hp2 - e2.hp, 125, 'victoria_2 dealt');
     assert.ok(a.skill.activate('test', { free: true }));
-    assert.ok(itemGrants(h2.b, h2.unit('reg_vic_n')).some((g) => g.lent), 'shared equip');
+    const lentIds = itemGrants(h2.b, h2.unit('reg_vic_n')).filter((g) => g.lent).map((g) => g.id);
+    assert.ok(lentIds.includes(item.id), 'shared normal equip');
+    assert.ok(lentIds.includes('chess_item_6_11_e_a'), 'shared tier-6 battle equip (终极维式重锤)');
+    assert.ok(!lentIds.includes('chess_item_6_03_e_a'), 'meta-only tier-6 equip (变形同构体) is not lent');
   });
 
   test('阿戈尔 redeploys at 6 and stays down at 5; 阿戈尔_2 switches from the bench instead', (t) => {
