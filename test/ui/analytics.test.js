@@ -181,4 +181,42 @@ describe('poolTracker: copy-weighted shop odds and remaining copies', () => {
     assert.equal(c2.used, 8);
     assert.equal(model.totalEligibleLeft, 35);
   });
+
+  it('includes active 自选 stock (diyPool/diyPoolCaps) in tier totals and roll odds once unlocked', () => {
+    const chessMap = {
+      c4_a: { name: 'Choubai', tier: 4, bonds: ['b1'], baseId: 'c4_a' },
+      c5_a: { name: 'Blaze', tier: 5, bonds: ['b1'], baseId: 'c5_a' },
+      diy5_a: { name: '甄选干员', tier: 5, shopLevel: 5, isDiy: true, bonds: [], baseId: 'diy5_a' },
+      diy6_a: { name: '甄选干员', tier: 6, shopLevel: 6, isDiy: true, bonds: [], baseId: 'diy6_a' },
+    };
+    const model = computePoolOdds({
+      chessMap,
+      shopLevel: 5,
+      shopSlots: 5,
+      isCoop: true,
+      priv: { board: [], hand: [], temp: [] },
+      pool: { c4_a: 20, c5_a: 10 },
+      poolCaps: { c4_a: 32, c5_a: 16 },
+      diyPool: { diy5_a: 10, diy6_a: 10 },
+      diyPoolCaps: { diy5_a: 16, diy6_a: 10 },
+    });
+
+    // At Lv.5: c4_a (20) + c5_a (10) + diy5_a (10) = 40; diy6_a is still locked
+    assert.equal(model.totalEligibleLeft, 40);
+    assert.equal(model.hasDiy, true);
+    const t5 = model.tiers.find((x) => x.tier === 5);
+    assert.equal(t5.left, 20);
+    assert.ok(Math.abs(t5.prob - 0.5) < 1e-9);
+    const d5 = model.rows.find((r) => r.id === 'diy5_a');
+    const d6 = model.rows.find((r) => r.id === 'diy6_a');
+    assert.equal(d5.diy, true);
+    assert.equal(d5.eligible, true);
+    assert.equal(d5.left, 10);
+    assert.equal(d5.cap, 16);
+    assert.ok(Math.abs(d5.singleProb - 10 / 40) < 1e-9);
+    assert.ok(Math.abs(d5.rollProb - (1 - Math.pow(1 - 10 / 40, 5))) < 1e-9);
+    assert.equal(d6.diy, true);
+    assert.equal(d6.eligible, false);
+    assert.equal(d6.rollProb, 0);
+  });
 });

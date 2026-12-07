@@ -892,7 +892,12 @@
 .pool-row.is-locked { opacity: .48; }
 .pool-row.is-empty { opacity: .4; }
 .pool-row__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .02rem; }
-.pool-row__info strong { font-size: .14rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pool-row__info strong { display: flex; align-items: center; gap: .05rem; font-size: .14rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pool-row__diy {
+  flex-shrink: 0; padding: .01rem .04rem; border-radius: .03rem;
+  background: rgba(251, 191, 36, .18); border: 1px solid rgba(251, 191, 36, .45);
+  color: #fbbf24; font-size: .1rem; font-weight: 700; line-height: 1.2;
+}
 .pool-row__info small { font-size: .11rem; color: #9eb3ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pool-row__nums { display: flex; flex-direction: column; align-items: flex-end; gap: .01rem; flex-shrink: 0; }
 .pool-row__nums b { font-size: .14rem; color: #5ef2be; }

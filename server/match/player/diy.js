@@ -95,10 +95,17 @@ export class DiyStock {
     return k;
   }
 
-  /** { baseId: left } (tests / diagnostics). */
+  /** { baseId: left } (tests / diagnostics / private view). */
   snapshot() {
     const o = {};
     for (const [id, e] of this.entries) o[id] = Math.max(0, e.left);
+    return o;
+  }
+
+  /** { baseId: cap } (private view). */
+  caps() {
+    const o = {};
+    for (const [id, e] of this.entries) o[id] = Math.max(0, e.cap);
     return o;
   }
 }

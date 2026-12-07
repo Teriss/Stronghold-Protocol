@@ -5,6 +5,7 @@
 import { useMemo, useState } from '../../vendor/hooks.module.js';
 import { html, Icon } from './components.js';
 import { UnitThumb } from './gameComponents.js';
+import { diyPicks, ownDiyRecord } from './gameLogic/diy.js';
 import { data } from '../data.js';
 import { useStore } from '../store.js';
 import { t } from '../../../shared/i18n.js';
@@ -20,12 +21,14 @@ function baseChessIdOf(id, chessMap) {
 }
 
 /**
- * Compute per-tier shop roll odds and per-operator remaining copies in the shared pool.
- * When `pool` (server m.public.pool) is provided, uses authoritative server remaining counts directly.
- * @param {{ chessMap: Record<string, any>, config?: any, banned?: string[], shopLevel?: number, shopSlots?: number, isCoop?: boolean, priv?: any, peekOps?: Record<string, any[]>, pool?: Record<string, number> | null, poolCaps?: Record<string, number> | null }} params
+ * Compute per-tier shop roll odds and per-operator remaining copies in the shared pool + this player's active 自选 stock.
+ * When `pool` (server m.public.pool) and `diyPool` (server m.private.diyPool) are provided, uses authoritative server
+ * remaining counts directly.
+ * @param {{ chessMap: Record<string, any>, backups?: any, config?: any, banned?: string[], shopLevel?: number, shopSlots?: number, isCoop?: boolean, priv?: any, peekOps?: Record<string, any[]>, pool?: Record<string, number> | null, poolCaps?: Record<string, number> | null, diyPool?: Record<string, number> | null, diyPoolCaps?: Record<string, number> | null }} params
  */
 export function computePoolOdds({
   chessMap = {},
+  backups = null,
   config = null,
   banned = [],
   shopLevel = 1,
@@ -35,8 +38,11 @@ export function computePoolOdds({
   peekOps = null,
   pool = null,
   poolCaps = null,
+  diyPool = null,
+  diyPoolCaps = null,
 } = {}) {
   const hasServerPool = !!(pool && typeof pool === 'object' && !Array.isArray(pool));
+  const hasServerDiyPool = !!(diyPool && typeof diyPool === 'object' && !Array.isArray(diyPool));
   const banSet = new Set(Array.isArray(banned) ? banned : []);
   const copiesTable = config?.economy?.poolCopies || DEFAULT_POOL_COPIES;
   const mult = isCoop ? 2 : 1;
@@ -45,27 +51,30 @@ export function computePoolOdds({
 
   // Fallback estimation when server pool snapshot is unavailable.
   const taken = new Map();
-  if (!hasServerPool) {
-    const addTaken = (id, golden) => {
+  const ownTaken = new Map();
+  if (!hasServerPool || !hasServerDiyPool) {
+    const addTaken = (map, id, golden) => {
       const baseId = baseChessIdOf(id, chessMap);
       if (!baseId) return;
       const cost = golden ? 3 : 1;
-      taken.set(baseId, (taken.get(baseId) || 0) + cost);
+      map.set(baseId, (map.get(baseId) || 0) + cost);
     };
     const scanOwn = (list) => {
       for (const p of Array.isArray(list) ? list : []) {
         if (!p || p.kind === 'item' || p.kind === 'token') continue;
-        addTaken(p.id, Boolean(p.golden || chessMap?.[p.id]?.isGolden));
+        const golden = Boolean(p.golden || chessMap?.[p.id]?.isGolden);
+        if (!hasServerPool) addTaken(taken, p.id, golden);
+        if (!hasServerDiyPool) addTaken(ownTaken, p.id, golden);
       }
     };
     scanOwn(priv?.board);
     scanOwn(priv?.hand);
     scanOwn(priv?.temp);
-    if (peekOps && typeof peekOps === 'object') {
+    if (!hasServerPool && peekOps && typeof peekOps === 'object') {
       for (const ops of Object.values(peekOps)) {
         for (const u of Array.isArray(ops) ? ops : []) {
           if (!u || typeof u.id !== 'string') continue;
-          addTaken(u.id, Boolean(u.golden || chessMap?.[u.id]?.isGolden));
+          addTaken(taken, u.id, Boolean(u.golden || chessMap?.[u.id]?.isGolden));
         }
       }
     }
@@ -100,6 +109,53 @@ export function computePoolOdds({
       used,
       left,
       eligible: tier <= level,
+      diy: false,
+      rec: null,
+    });
+  }
+
+  // Player's own active 自选 stock (drawn alongside the shared pool once shop level >= slot.shopLevel).
+  const diyData = backups ? { chess: chessMap, backups } : null;
+  const picks = diyPicks(priv);
+  const diyBanned = new Set(Array.isArray(priv?.diyBanned) ? priv.diyBanned : []);
+  const hasBringLimits = !!(config?.diyBringLimits && typeof config.diyBringLimits === 'object');
+  const diyBring = Array.isArray(priv?.diyBring) ? new Set(priv.diyBring) : null;
+  const diySlotIds = hasServerDiyPool
+    ? Object.keys(diyPool)
+    : Object.keys(picks).filter((slotId) => {
+      if (diyBanned.has(slotId)) return false;
+      if (hasBringLimits) return !!(diyBring && diyBring.has(slotId));
+      return true;
+    });
+  for (const slotId of diySlotIds) {
+    const slotRec = chessMap?.[slotId];
+    if (!slotRec || slotRec.isGolden) continue;
+    const composed = diyData ? ownDiyRecord(slotRec, priv, diyData) : null;
+    const rec = composed || slotRec;
+    const tier = Math.max(1, Math.min(6, Math.trunc(Number(rec.tier ?? slotRec.tier) || 5)));
+    const shopGate = Math.max(1, Math.min(6, Math.trunc(Number(slotRec.shopLevel ?? tier) || tier)));
+    const baseCap = Number(copiesTable[tier] ?? copiesTable[String(tier)] ?? DEFAULT_POOL_COPIES[tier] ?? 0);
+    const fallbackCap = Math.max(0, Math.round(baseCap * mult));
+    const rawCap = hasServerDiyPool && diyPoolCaps && Object.hasOwn(diyPoolCaps, slotId) ? Number(diyPoolCaps[slotId]) : fallbackCap;
+    const cap = Math.max(0, Math.round(Number.isFinite(rawCap) ? rawCap : fallbackCap));
+    if (cap <= 0) continue;
+    const left = hasServerDiyPool
+      ? Math.max(0, Math.trunc(Number(diyPool[slotId]) || 0))
+      : Math.max(0, cap - (ownTaken.get(slotId) || 0));
+    const used = Math.max(0, cap - left);
+    const eligible = level >= shopGate;
+    if (eligible) tierTotals[tier] += left;
+    operators.push({
+      id: slotId,
+      name: rec.name || slotId,
+      tier,
+      bonds: Array.isArray(rec.bonds) ? rec.bonds : [],
+      cap,
+      used,
+      left,
+      eligible,
+      diy: true,
+      rec: composed || null,
     });
   }
 
@@ -116,7 +172,20 @@ export function computePoolOdds({
     return { ...op, singleProb, rollProb };
   }).sort((a, b) => b.tier - a.tier || b.left - a.left || a.name.localeCompare(b.name, 'zh-CN'));
 
-  return { level, slots, totalEligibleLeft, tiers, rows };
+  return { level, slots, totalEligibleLeft, tiers, rows, hasDiy: diySlotIds.length > 0 };
+}
+
+/** Number of chess slots rolled per shop refresh (excluding item slots). */
+function chessShopSlotsOf(priv, config, shopLevel) {
+  const layoutChess = Number(priv?.shop?.layout?.chess);
+  if (Number.isInteger(layoutChess) && layoutChess > 0) return layoutChess;
+  if (Array.isArray(priv?.shop?.slots) && priv.shop.slots.length) {
+    const n = priv.shop.slots.filter((s) => s && s.kind !== 'item').length;
+    if (n > 0) return n;
+  }
+  const cfgChess = Number(config?.shopSlots?.[shopLevel]?.chess ?? config?.shopSlots?.[String(shopLevel)]?.chess);
+  if (Number.isInteger(cfgChess) && cfgChess > 0) return cfgChess;
+  return 5;
 }
 
 /** Floating modeless helper panel showing shop tier odds and estimated pool remaining copies. */
@@ -126,17 +195,21 @@ export function PoolTrackerPanel({ pub, priv, onClose }) {
   const [query, setQuery] = useState('');
 
   const chessMap = data.get('chess') || {};
+  const backups = data.get('backups') || null;
   const bondsMap = data.get('bonds') || {};
   const config = data.get('config');
 
   const isCoop = Array.isArray(pub?.players) && pub.players.length > 1;
   const shopLevel = priv?.shop?.level ?? 1;
-  const shopSlots = Array.isArray(priv?.shop?.slots) && priv.shop.slots.length ? priv.shop.slots.length : 5;
+  const shopSlots = chessShopSlotsOf(priv, config, shopLevel);
   const serverPool = pub?.pool || null;
   const serverPoolCaps = pub?.poolCaps || null;
+  const serverDiyPool = priv?.diyPool || null;
+  const serverDiyPoolCaps = priv?.diyPoolCaps || null;
 
   const model = useMemo(() => computePoolOdds({
     chessMap,
+    backups,
     config,
     banned: pub?.bannedChess || pub?.banned || [],
     shopLevel,
@@ -146,7 +219,9 @@ export function PoolTrackerPanel({ pub, priv, onClose }) {
     peekOps,
     pool: serverPool,
     poolCaps: serverPoolCaps,
-  }), [chessMap, config, pub?.bannedChess, pub?.banned, shopLevel, shopSlots, isCoop, priv, peekOps, serverPool, serverPoolCaps]);
+    diyPool: serverDiyPool,
+    diyPoolCaps: serverDiyPoolCaps,
+  }), [chessMap, backups, config, pub?.bannedChess, pub?.banned, shopLevel, shopSlots, isCoop, priv, peekOps, serverPool, serverPoolCaps, serverDiyPool, serverDiyPoolCaps]);
 
   const q = query.trim().toLowerCase();
   const filtered = useMemo(() => model.rows.filter((r) => {
@@ -184,20 +259,20 @@ export function PoolTrackerPanel({ pub, priv, onClose }) {
 
     <ul class="pool-tracker__list">
       ${filtered.slice(0, 60).map((op) => html`<li key=${op.id} class=${`pool-row ${!op.eligible ? 'is-locked' : ''} ${op.left === 0 ? 'is-empty' : ''}`}>
-        <${UnitThumb} kind="chess" id=${op.id} tier=${op.tier} size="xs" />
+        <${UnitThumb} kind="chess" id=${op.id} tier=${op.tier} size="xs" rec=${op.rec || null} />
         <div class="pool-row__info">
-          <strong>${op.name}</strong>
+          <strong>${op.name}${op.diy ? html`<span class="pool-row__diy">${t('自选')}</span>` : null}</strong>
           <small>${op.bonds.map((bid) => bondsMap[bid]?.name || bid).join(' · ')}</small>
         </div>
         <div class="pool-row__nums">
           <b class="num">${op.left}<small>/${op.cap}</small></b>
-          <span class="num" title=${t('单次刷新至少出现 1 张的概率')}>${op.eligible ? `${(op.rollProb * 100).toFixed(1)}%` : t('未解锁')}</span>
+          <span class="num" title=${t('单次刷新 {slots} 个干员栏位至少出现 1 张的概率', { slots: model.slots })}>${op.eligible ? `${(op.rollProb * 100).toFixed(1)}%` : t('未解锁')}</span>
         </div>
       </li>`)}
       ${filtered.length === 0 ? html`<li class="pool-tracker__empty">${t('没有匹配的干员')}</li>` : null}
     </ul>
     <p class="pool-tracker__note">${serverPool
-      ? t('实时同步服务端共享卡池余量（含全体玩家持有张数）；按当前 Lv.{lv} 共享卡池份数加权计算。', { lv: model.level })
-      : t('已扣除己方与已侦察队友持有张数（精锐计 3 张）；按当前 Lv.{lv} 共享卡池份数加权估算。', { lv: model.level })}</p>
+      ? t('实时同步服务端共享卡池余量与己方自选余量；按当前 Lv.{lv} 实际 {slots} 个干员栏位加权计算。', { lv: model.level, slots: model.slots })
+      : t('已扣除己方与已侦察队友持有张数（精锐计 3 张），含己方自选干员；按当前 Lv.{lv} 实际 {slots} 个干员栏位加权估算。', { lv: model.level, slots: model.slots })}</p>
   </section>`;
 }
