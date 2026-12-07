@@ -432,6 +432,29 @@ function TestScene() {
     setScene(cur => applySavedLoadout(content.sim.raw, cur, savedLoadout));
   }, [content, run, savedLoadout]);
 
+  // On replay-imported scenes, keep all other imported operators' original replay loadout intact,
+  // but still sync skin/loadout edits made to the currently open OperatorLoadoutDialog piece.
+  const applyConfigPieceLoadout = useCallback((uid) => {
+    if (!content || run || uid == null) return;
+    const ls = loadoutStore.get();
+    const nextSaved = {
+      entries: ls.entries,
+      byChar: ls.byChar,
+      ops: ls.ops,
+      diy: ls.diy,
+      skins: skinsStore.get()[SKINS_KEY] || {},
+    };
+    setScene(cur => applySavedLoadout(content.sim.raw, cur, nextSaved, { onlyUid: uid }));
+  }, [content, run]);
+
+  const prevSkinsRef = useRef(localSkins);
+  useEffect(() => {
+    const changed = prevSkinsRef.current !== localSkins;
+    prevSkinsRef.current = localSkins;
+    if (!changed || !importedFromReplayRef.current || !content || run || configUid == null) return;
+    applyConfigPieceLoadout(configUid);
+  }, [localSkins, content, run, configUid, applyConfigPieceLoadout]);
+
   const stage = content?.sim.raw.stages[scene.stageId];
   const bossSide = bossSideOf(scene);
   const terrain = useMemo(() => (content && content.sim.raw.stages[scene.stageId]
@@ -1425,6 +1448,7 @@ function TestScene() {
     ${!run && content && configPiece ? html`<${OperatorLoadoutDialog}
       chessId=${configPiece.id} diy=${configPiece.diy} golden=${Boolean(configPiece.golden)}
       ownerId="test-scene" raw=${content.sim.raw}
+      onChange=${() => applyConfigPieceLoadout(configPiece.uid)}
       onClose=${() => setConfigUid(null)} />` : null}
     ${replace ? html`<${EquipReplaceDialog} request=${replace.request} getItem=${id => data.lookup('items', id)}
       onConfirm=${uid => closeReplace(uid)} onCancel=${() => closeReplace(null)} />` : null}

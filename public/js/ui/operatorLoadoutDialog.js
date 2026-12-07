@@ -133,7 +133,7 @@ export function isOperatorConfigured(raw, { chessId, diy = null }, saved = null)
  * Writes directly to `loadoutStore` and `skinsStore` so formal matches, Test Scene, and 干员调配 share one save.
  * @param {{ chessId: string, diy?: any, golden?: boolean, ownerId?: string, raw?: any, onClose: () => void }} props
  */
-export function OperatorLoadoutDialog({ chessId, diy = null, golden = null, ownerId = null, raw = null, onClose }) {
+export function OperatorLoadoutDialog({ chessId, diy = null, golden = null, ownerId = null, raw = null, onChange = null, onClose }) {
   const st = useStore(s => s, Object.is, loadoutStore);
   const skins = useStore(s => s[SKINS_KEY] || {}, Object.is, skinsStore);
   const rawData = rawDataFrom(raw);
@@ -250,23 +250,26 @@ export function OperatorLoadoutDialog({ chessId, diy = null, golden = null, owne
   };
 
   const handleSkill = (skillIndex) => {
-    if (isDiy) { persistDiyChoice(skillIndex, curModule); return; }
+    if (isDiy) { persistDiyChoice(skillIndex, curModule); onChange?.(); return; }
     const cur = loadoutStore.get().entries;
     setEntries(setChoice(cur, baseRec, goldenRec, { skill: skillIndex }), { base: cur, lookup: id => rawData.chess[id] });
     audio.sfx('click', { volume: 0.4 });
+    onChange?.();
   };
 
   const handleModule = (moduleId) => {
-    if (isDiy) { persistDiyChoice(curSkill, moduleId); return; }
+    if (isDiy) { persistDiyChoice(curSkill, moduleId); onChange?.(); return; }
     const cur = loadoutStore.get().entries;
     setEntries(setChoice(cur, baseRec, goldenRec, { module: moduleId }), { base: cur, lookup: id => rawData.chess[id] });
     audio.sfx('click', { volume: 0.4 });
+    onChange?.();
   };
 
   const handleOps = (_cid, patch) => {
     if (isProto) return;
     setOpsMap(setOps(loadoutStore.get().ops, charId, patch));
     audio.sfx('click', { volume: 0.4 });
+    onChange?.();
   };
 
   const handleReset = () => {
@@ -289,6 +292,7 @@ export function OperatorLoadoutDialog({ chessId, diy = null, golden = null, owne
     }
     if (skins[charId]) clearSkin(charId);
     audio.sfx('click', { volume: 0.4 });
+    onChange?.();
   };
 
   const getChess = isDiy

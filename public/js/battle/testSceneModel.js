@@ -1242,18 +1242,18 @@ function savedPiecePatch(raw, piece, saved) {
  * Project the unified browser loadout stores (`entries`, `byChar`, `ops`, `diy`, `skins`) onto every chess piece in
  * a Test Scene, reconciling summons and token skins for any deployed owners whose configuration changed.
  */
-export function applySavedLoadout(raw, scene, saved) {
+export function applySavedLoadout(raw, scene, saved, { onlyUid = null } = {}) {
   if (!raw?.chess || !scene || !saved) return scene;
   const changedBoard = [];
   let anyChanged = false;
   const nextHand = (scene.hand || []).map(p => {
-    if (!p || p.kind !== 'chess') return p;
+    if (!p || p.kind !== 'chess' || (onlyUid != null && p.uid !== onlyUid)) return p;
     const np = savedPiecePatch(raw, p, saved);
     if (np !== p) anyChanged = true;
     return np;
   });
   const nextBoard = (scene.board || []).map(p => {
-    if (!p || p.kind !== 'chess') return p;
+    if (!p || p.kind !== 'chess' || (onlyUid != null && p.uid !== onlyUid)) return p;
     const np = savedPiecePatch(raw, p, saved);
     if (np !== p) { anyChanged = true; changedBoard.push(np); }
     return np;
