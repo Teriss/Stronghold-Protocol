@@ -31,6 +31,7 @@ import { resolveDetail } from '../ui/detailPanel.js';
 import { UnitDetailHost } from '../ui/liveUnitInspector.js';
 import { inspectLiveUnit } from '../battle/unitInspect.js';
 import { BondStrip, BondPopup } from '../ui/bondStrip.js';
+import { ReplayTicker, checkBossHitBroadcasts } from '../ui/ticker.js';
 import { EquipReplaceDialog, replaceRequest } from '../ui/equipReplace.js';
 import { previewGrid, previewRecord, pieceDir } from '../ui/facing.js';
 import { isHealingRange, rangeStyle } from '../ui/rangeStyle.js';
@@ -317,6 +318,9 @@ function TestScene() {
   const [bossRouteVisible, setBossRouteVisible] = useState(true);
   const [finished, setFinished] = useState(false);
   const [battleStatus, setBattleStatus] = useState(null);
+  const [tickerItems, setTickerItems] = useState([]);
+  const [tickerResetKey, setTickerResetKey] = useState(0);
+  const tickerSeqRef = useRef(0);
   const [battleMeta, setBattleMeta] = useState(null);
   const playerSettings = useSettings();
   const { rootClass: themeRootClass, bondsClass: themeBondsClass, style: themeStyle } = useMatchTheme(playerSettings.uiTheme);
@@ -1041,9 +1045,12 @@ function TestScene() {
       snapUnitsRef.current = new Map();
       setBattleMeta(null);
       setBattleStatus(null);
+      setTickerResetKey((k) => k + 1);
       return undefined;
     }
     let active = true, runner = null, raf = 0;
+    const bossHitSteps = new Map();
+    setTickerResetKey((k) => k + 1);
     const stopLoop = () => {
       active = false;
       cancelAnimationFrame(raf);
@@ -1074,6 +1081,10 @@ function TestScene() {
       view.enterBattle(meta);
       view.setCamera(isBossRun ? 'boss' : 'normal', isBossRun ? { rect: run.rect, side: runSide, half: true, instant: true } : { rect: run.rect, instant: true });
       view.raw.setLocalFeed?.({ on: true, speed: 1 });
+      const bossPlayers = (Array.isArray(run.players) ? run.players : []).map((p, idx) => ({
+        playerId: p?.playerId || 'test-scene',
+        name: (p?.name && p.name !== 'test-scene') ? p.name : (store.get()?.me?.name || (idx === 0 ? t('测试') : `P${idx + 1}`)),
+      }));
       runner = makeRunner(battle, { cap: BATTLE_CAP, onFrame: (snap, events) => {
         if (Array.isArray(snap.units)) {
           const mp = new Map();
@@ -1083,6 +1094,21 @@ function TestScene() {
         if (Array.isArray(events) && events.length) audio.handleBattleEvents(events);
         view.pushEvents({ t: 'b.ev', fieldId: snap.fieldId, gt: snap.t, ev: events });
         view.pushSnapshot({ ...snap, t: 'b.snap', gt: snap.t });
+        if (isBossRun && battle.sharedBoss?.byPlayer) {
+          const maxHp = Number(battle.sharedBoss.maxHp) || Number(snap?.boss?.max) || 0;
+          if (maxHp > 0) {
+            const lines = checkBossHitBroadcasts({
+              byPlayer: battle.sharedBoss.byPlayer,
+              maxHp,
+              hitSteps: bossHitSteps,
+              players: bossPlayers,
+              broadcasts: content?.config?.broadcasts || data.get('config')?.broadcasts || null,
+              round: run.round ?? 14,
+              nextId: () => ++tickerSeqRef.current,
+            });
+            if (lines.length) setTickerItems((prev) => [...prev.slice(-16), ...lines]);
+          }
+        }
       } });
       const publish = () => {
         if (!active) return;
@@ -1342,6 +1368,7 @@ function TestScene() {
               <span role="status">${t('请在左侧「Boss」栏选择本场 Boss')}</span>
             </div>` : null}
           </div>
+          <${ReplayTicker} items=${tickerItems} round=${run?.round ?? 14} resetKey=${tickerResetKey} />
           ${bondOpen ? html`<${BondPopup} bondId=${bondOpen.id} entry=${bondEntry} priv=${displayPriv}
             place=${bondPlace} over=${bondOpen.source === 'detail'}
             onClose=${() => setBondOpen(null)}

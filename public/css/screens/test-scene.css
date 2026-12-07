@@ -370,6 +370,11 @@
   z-index: 4;
 }
 
+.ts-hud > .rp-ticker {
+  top: 96px;
+  z-index: 7;
+}
+
 .ts-boss-pill {
   border-color: rgba(242, 166, 90, 0.45);
 }
