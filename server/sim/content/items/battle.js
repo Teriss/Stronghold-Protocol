@@ -483,6 +483,7 @@ function hardControl(t) {
   return false;
 }
 const RIOT = new Set(['stun', 'freeze', 'fear']);
+const RIOT_SPREAD = new Set(['stun', 'fear', 'attract', 'cold', 'freeze', 'palsy', 'bind', 'groundbind']);
 
 /** Generic buff-key behaviours (shared by several items). */
 const BY_BUFF = {
@@ -878,24 +879,26 @@ const BY_BUFF = {
     const thr = num(p.hp_ratio, 1);
     S.on('beforeStatus', (c) => { if (c.target === u && CC.has(c.status) && u.hpRatio > thr) c.cancel = true; });
   },
-  // 驱逐者防暴装备: while the skill is on, a stun / freeze / fear just applied to an enemy in range has `prob` to be
-  // passed to another enemy within 1.5 tiles. [ASSUMED] 1.5 — this buff has no radius; the passed status lasts
-  // ab_buff_duration, not the original duration. The guard stops the copy from copying itself.
+  // 驱逐者防暴装备: while the skill is on, an abnormal status applied by the carrier to an enemy in range has `prob` to
+  // spread to another enemy within 1.0 tile (freeze spreads as cold; lasts ab_buff_duration, palsy adds 1 stack).
   act3autochess_equip_acarm145_ability(battle, u, p, S) {
     const pr = num(p.prob);
     const dur = num(p.ab_buff_duration, 3);
     if (!(pr > 0) || !(dur > 0)) return;
     const store = battleStore(battle, 'items:riot', () => ({ busy: false }));
     S.on('statusApplied', (c) => {
-      if (store.busy || !c.entered || !RIOT.has(c.status) || !c.target || c.target.side !== 'enemy') return;
+      if (store.busy || !c.entered || c.source !== u || !RIOT_SPREAD.has(c.status) || !c.target || c.target.side !== 'enemy') return;
       if (!onField(u) || !u.skill || !u.skill.active || !inAttackRange(u, c.target)) return;
       if (!chance(battle, pr)) return;
-      const near = battle.enemiesInRadius(c.target.x, c.target.y, 1.5).filter((e) => e !== c.target && e.alive);
+      const near = battle.enemiesInRadius(c.target.x, c.target.y, 1).filter((e) => e !== c.target && e.alive);
       const t = battle.rng.pick(near);
       if (!t) return;
+      const out = c.status === 'freeze' ? 'cold' : c.status;
       store.busy = true;
-      try { battle.applyStatus(t, c.status, { duration: dur, source: u }); }
-      finally { store.busy = false; }
+      try {
+        if (out === 'palsy') battle.applyStatus(t, 'palsy', { value: 1, source: u });
+        else battle.applyStatus(t, out, { duration: dur, source: u });
+      } finally { store.busy = false; }
     });
   },
   // 不退者卫护系统: skill start attracts enemies within range_radius for attract_duration.

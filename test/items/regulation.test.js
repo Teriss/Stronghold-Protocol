@@ -602,7 +602,7 @@ for (const item of [A('4_14'), A('6_10')]) {
   });
 }
 
-test('防暴装备 spreads control while the skill is on; 卫护系统 attracts on skill start', () => {
+test('防暴装备 spreads carrier-applied control within 1 tile (freeze -> cold); 卫护系统 attracts on skill start', () => {
   const riot = bb(A('6_05'), 'act3autochess_equip_acarm145_ability');
   const h = fight({
     items: [A('6_05')], foes: [[10, 5], [10, 6]],
@@ -613,9 +613,14 @@ test('防暴装备 spreads control while the skill is on; 卫护系统 attracts 
   assert.equal(u.skill.activate('test', { free: true }), true);
   const [near, far] = h.enemies();
   h.b.applyStatus(near, 'stun', { duration: 2 });
-  const spread = far.findBuff('stun');
-  assert.ok(spread, 'spread');
+  assert.equal(far.findBuff('stun'), null, 'non-carrier source does not spread');
+  h.b.applyStatus(near, 'fear', { duration: 2, source: u });
+  const spread = far.findBuff('fear');
+  assert.ok(spread, 'spread within 1 tile');
   assert.ok(spread.timeLeft >= riot.ab_buff_duration - 0.05);
+  h.b.applyStatus(near, 'freeze', { duration: 2, source: u });
+  assert.ok(far.findBuff('cold'), 'freeze spreads as cold');
+  assert.equal(far.findBuff('freeze'), null, 'freeze does not spread directly as freeze');
   const pull = bb(A('6_06'), 'act3autochess_equip_acarm148_global_buff');
   const h2 = fight({ items: [A('6_06')], foes: [[10, 5], [10, 8]] });
   h2.step(1);
