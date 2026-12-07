@@ -731,6 +731,10 @@ export function SettingsModal({ open, onClose }) {
       <${Toggle} label=${t('作战中查看队友')} micro="WATCH IN BATTLE" value=${s.watchDuringBattle} onChange=${(v) => updateSettings({ watchDuringBattle: v })} />
       <p class="set-hint">${t('打开后，自己的作战还没结束时也能点队友前往查看，最终攻势和隐秘核心里也能看另一组。查看时本机要多演算一场战斗，较慢的设备可能卡顿。')}</p>
     ` },
+    { id: 'autoSaveReplay', category: 'battle', render: () => html`
+      <${Toggle} label=${t('自动保存战斗回放')} micro="BATTLE REPLAY" value=${s.autoSaveReplay} onChange=${(v) => updateSettings({ autoSaveReplay: v })} />
+      <p class="set-hint">${t('打开后，对局结束时自动在本地保存战斗回放，可在「对局记录」中回看或分享。无痕模式下可能无法持久化。')}</p>
+    ` },
     { id: 'prepDeployFold', category: 'controls', render: () => html`
       <div class="set-row">
         <span class="set-row__label">${t('部署时收起商店')}<${MicroLabel}>DEPLOY FOLD<//></span>

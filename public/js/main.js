@@ -67,7 +67,11 @@ import { LoadoutHost } from './screens/loadout.js';
 import { ThemeScreenHost } from './screens/themeScreen.js';
 import { StatsHost, useStatsOpen } from './screens/stats.js';
 import { ReplayHost, useReplayOpen } from './screens/replay.js';
-import { captureBattleStart, finalizeMatchReplay, resetActiveReplayCapture, refreshReplayIndex } from './battle/replayStore.js';
+import {
+  captureBattleStart, captureBattlePool, captureBattleEnd, captureBattleFinish,
+  finalizeMatchReplay, resetActiveReplayCapture, refreshReplayIndex,
+} from './battle/replayStore.js';
+import { battleRunner } from './battle/runner.js';
 import { LobbyPluginHost } from './ui/pluginTag.js';
 import { CoveredVersionVote } from './ui/versionVote.js';
 import { installRehearsal } from './battle/rehearsal.js';
@@ -337,6 +341,9 @@ function wireNet() {
     const matchKey = s.room?.code ? `${s.room.code}:${s.match.public?.seed ?? ''}` : `solo:${s.match.public?.seed ?? ''}`;
     captureBattleStart(msg, { pub: s.match.public, myId: s.me.playerId, matchKey });
   });
+  battleRunner.on('replay:pool', (ev) => { if (ev?.battleId) captureBattlePool(ev.battleId, ev); });
+  battleRunner.on('replay:end', (ev) => { if (ev?.battleId) captureBattleEnd(ev.battleId, ev); });
+  battleRunner.on('replay:finish', (ev) => { if (ev?.battleId && ev.outcome) captureBattleFinish(ev.battleId, ev.outcome); });
   net.on('m.result', (msg) => {
     const res = payload(msg);
     store.patch('match', { result: res });
@@ -348,8 +355,10 @@ function wireNet() {
     // it arrives after the room is gone, also to a freshly loaded page; only a non-default one is written)
     const s = store.get();
     const version = s.room ? roomVersion(s.room) : matchFrameVersion({ result: res, public: s.match.public });
-    if (s.room?.test !== true && s.match.public?.test !== true) recordResult(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, vs: s.room?.content?.vs ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, timeline: res.timeline, now: Date.now() });
-    finalizeMatchReplay(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, now: Date.now() });
+    const isTest = s.room?.test === true || s.match.public?.test === true;
+    if (!isTest) recordResult(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, vs: s.room?.content?.vs ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, timeline: res.timeline, now: Date.now() });
+    const autoSave = !isTest && settingsStore.get()?.autoSaveReplay !== false;
+    finalizeMatchReplay(res, { myId: s.me.playerId, roomMode: s.room?.mode ?? null, content: s.room?.content ?? null, version: isDefaultVersion(version) ? null : version, now: Date.now(), autoSave });
     resetActiveReplayCapture(null);
   });
   net.on('m.toast', (msg) => {

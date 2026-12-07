@@ -2,10 +2,12 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  captureBattleStart, finalizeMatchReplay, getPendingReplay, clearPendingReplay,
+  captureBattleStart, captureBattlePool, captureBattleEnd, captureBattleFinish,
+  finalizeMatchReplay, getPendingReplay, clearPendingReplay,
   resetActiveReplayCapture, savePendingReplay, waitForReplayAutoSave, loadReplayRecord, deleteReplayRecord,
   clearAllReplays, refreshReplayIndex, replayIndexStore, pendingReplayStore,
   encodeReplayShareCode, decodeReplayShareCode, sliceSingleBattleReplay,
+  anonymizeReplay, checkReplayCompatibility, compareReplayOutcome, replayExportFilename,
 } from '../../public/js/battle/replayStore.js';
 import {
   battlePerspectives, battleSpecToTestScene,
@@ -311,5 +313,68 @@ describe('inspectLiveUnit: live stats and Buff extraction', () => {
     assert.equal(pkg.battles.length, 3);
     assert.equal(pkg.battles[0].round, 1);
     assert.equal(pkg.battles[2].round, 14);
+  });
+
+  it('captures b.pool / b.end / expected, anonymizes all players by default, and checks compat/outcome', async () => {
+    resetActiveReplayCapture('m_pool');
+    const spec = makeSpec({
+      round: 14,
+      kind: 'boss',
+      players: [
+        { playerId: 'p1', name: 'Alice', seat: 0, side: 'L', colOffset: 0, board: [], hand: [], bonds: {} },
+        { playerId: 'p2', name: 'Bob', seat: 1, side: 'R', colOffset: 8, board: [], hand: [], bonds: {} },
+      ],
+    });
+    spec.cs = 'cs_custom_123';
+    spec.scripts = 'evil()';
+    spec.token = 'secret_tok';
+    captureBattleStart({ battleId: 'b_boss', fieldId: 'f_boss', kind: 'boss', spec }, {
+      myId: 'p1',
+      matchKey: 'm_pool',
+      pub: { round: 14, players: [{ playerId: 'p1', seat: 0, name: 'Alice' }, { playerId: 'p2', seat: 1, name: 'Bob' }] },
+    });
+    captureBattlePool('b_boss', { tick: 60, hp: 50000, acked: 12000 });
+    captureBattleEnd('b_boss', { tick: 180, reason: 'timeout' });
+    captureBattleFinish('b_boss', { leaked: 1, killed: 10, bossDamage: 25000, duration: 6 });
+
+    const pkg = finalizeMatchReplay({
+      victory: true,
+      roundsPassed: 14,
+      difficulty: 'NORMAL',
+      players: [
+        { playerId: 'p1', seat: 0, name: 'Alice' },
+        { playerId: 'p2', seat: 1, name: 'Bob' },
+      ],
+    }, { myId: 'p1', autoSave: false, appVersion: '0.4.1' });
+
+    assert.equal(pkg.appVersion, '0.4.1');
+    assert.equal(pkg.cs, 'cs_custom_123');
+    assert.equal(pkg.battles[0].inputs.length, 2);
+    assert.equal(pkg.battles[0].inputs[0].t, 'pool');
+    assert.equal(pkg.battles[0].inputs[1].t, 'end');
+    assert.equal(pkg.battles[0].expected.bossDamage, 25000);
+    assert.equal(pkg.battles[0].spec.scripts, undefined);
+    assert.equal(pkg.battles[0].spec.token, undefined);
+
+    const anon = anonymizeReplay(pkg);
+    assert.equal(anon.players[0].name, 'P1');
+    assert.equal(anon.players[1].name, 'P2');
+    assert.equal(anon.battles[0].playerMeta[0].name, 'P1');
+    assert.equal(anon.battles[0].spec.players[1].name, 'P2');
+
+    const kept = anonymizeReplay(pkg, { keepPlayerNames: true });
+    assert.equal(kept.players[0].name, 'Alice');
+    assert.equal(kept.players[1].name, 'Bob');
+
+    const compat = checkReplayCompatibility(pkg, { currentAppVersion: '0.4.2', availableCs: ['vanilla'], vanillaCs: 'vanilla' });
+    assert.equal(compat.appVersionMismatch, true);
+    assert.equal(compat.missingContentSet, 'cs_custom_123');
+
+    assert.equal(compareReplayOutcome(pkg.battles[0].expected, { leaked: 1, killed: 10, bossDamage: 25000 }).ok, true);
+    assert.equal(compareReplayOutcome(pkg.battles[0].expected, { leaked: 2, killed: 10, bossDamage: 25000 }).ok, false);
+
+    const fname = replayExportFilename(pkg, 14);
+    assert.match(fname, /v0\.4\.1/);
+    assert.match(fname, /-R14\.spreplay\.json$/);
   });
 });

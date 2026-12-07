@@ -15,15 +15,17 @@ import { audio } from '../audio.js';
 import { loadBrowserSim, SIM_DATA_FILES } from '../battle/simLoader.js';
 import { keepsState } from '../battle/runner.js';
 import { DEFAULT_VERSION, versionById } from '../../../shared/versions.js';
-import { DIFFICULTY_NAMES } from '../../../shared/constants.js';
+import { APP_VERSION, DIFFICULTY_NAMES } from '../../../shared/constants.js';
 import { toast, toastError } from '../ui/toasts.js';
 import { copyText } from '../ui/clipboard.js';
 import {
-  loadReplayRecord, encodeReplayShareCode, sliceSingleBattleReplay, replayExportFilename,
+  loadReplayRecord, encodeReplayShareCode, serializeReplayFile, sliceSingleBattleReplay,
+  replayExportFilename, checkReplayCompatibility, extractBattleOutcome, compareReplayOutcome,
 } from '../battle/replayStore.js';
 import {
   battlePerspectives, battleSpecToTestScene, saveTestSceneImportPayload,
 } from '../battle/replayToTestScene.js';
+import { simContent } from '../content.js';
 import { t, N_ } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
@@ -121,13 +123,14 @@ function PerspectiveModal({ perspectives, onPick, onClose }) {
 
 function ShareModal({ pkg, battleIndex, onClose }) {
   const [busy, setBusy] = useState(false);
+  const [keepNames, setKeepNames] = useState(false);
   const entry = pkg?.battles?.[battleIndex] || null;
   const doCopy = async (single) => {
     if (busy) return;
     setBusy(true);
     try {
       const target = single && entry ? sliceSingleBattleReplay(pkg, battleIndex) : pkg;
-      const code = await encodeReplayShareCode(target);
+      const code = await encodeReplayShareCode(target, { keepPlayerNames: keepNames });
       const ok = await copyText(code);
       toast(ok
         ? (single ? t('已复制第 {r} 回合分享码（{n} 字符）', { r: entry.round, n: code.length }) : t('已复制整局录像分享码（{n} 字符）', { n: code.length }))
@@ -140,11 +143,16 @@ function ShareModal({ pkg, battleIndex, onClose }) {
   };
   const doDownload = (single) => {
     const target = single && entry ? sliceSingleBattleReplay(pkg, battleIndex) : pkg;
-    downloadText(replayExportFilename(target, single && entry ? entry.round : null), JSON.stringify(target));
+    const json = serializeReplayFile(target, { keepPlayerNames: keepNames });
+    downloadText(replayExportFilename(target, single && entry ? entry.round : null), json);
     toast(single ? t('已导出第 {r} 回合作战录像文件', { r: entry.round }) : t('已导出整局作战录像文件'), 'success');
   };
   return html`<${Modal} open=${true} onClose=${onClose} class="rp-modal" title=${t('分享作战录像')}>
     <p class="rp-modal__desc">${t('可将当前回合或整局作战记录导出为文件或分享码；好友在「作战记录 → 导入录像」中即可直接回放。')}</p>
+    <label class="rp-check">
+      <input type="checkbox" checked=${keepNames} onChange=${(e) => setKeepNames(e.currentTarget.checked)} />
+      <span>${t('保留玩家昵称（默认匿名所有玩家为 P1 / P2 …）')}</span>
+    </label>
     <div class="rp-share-grid">
       ${entry ? html`<${Button} variant="primary" icon="copy" disabled=${busy} data-testid="replay-share-round-code" onClick=${() => doCopy(true)}>
         ${t('复制当前回合分享码（R{r}）', { r: entry.round })}<//>` : null}
@@ -181,8 +189,15 @@ function ReplayScreen({ pkg, initialIndex }) {
   const [inspectTick, setInspectTick] = useState(0);
   const [perspOpen, setPerspOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [dragTick, setDragTick] = useState(null);
+  const [outcomeMismatch, setOutcomeMismatch] = useState(false);
+  const [dismissedBanners, setDismissedBanners] = useState({});
+  const dismissBanner = (key) => setDismissedBanners((prev) => ({ ...prev, [key]: true }));
 
   const battleRef = useRef(null);
+  const inputIdxRef = useRef(0);
+  const fieldMetaRef = useRef(null);
+  const dragTickRef = useRef(null);
   const playingRef = useRef(playing);
   const speedRef = useRef(speed);
   const viewRef = useRef(view);
@@ -192,6 +207,26 @@ function ReplayScreen({ pkg, initialIndex }) {
 
   const entry = pkg?.battles?.[battleIdx] || pkg?.battles?.[0] || null;
   const versionId = pkg?.version || DEFAULT_VERSION;
+  const vanillaCs = useStore((s) => s.welcome?.content?.vanilla || null);
+  const activeSim = simContent();
+  const compat = useMemo(() => checkReplayCompatibility(pkg, {
+    currentAppVersion: APP_VERSION,
+    vanillaCs,
+    availableCs: activeSim?.cs ? [activeSim.cs] : [],
+  }), [pkg, vanillaCs, activeSim?.cs]);
+
+  const applyDueInputs = useCallback((b, inputs, idxBox) => {
+    if (!b || !Array.isArray(inputs) || !inputs.length) return;
+    const nowTick = b.tickCount || 0;
+    while (idxBox.i < inputs.length && inputs[idxBox.i].tick <= nowTick) {
+      const ev = inputs[idxBox.i++];
+      if (ev.t === 'pool') {
+        try { b.bossPool?.sync?.(ev.hp, ev.acked); } catch { /* ignore */ }
+      } else if (ev.t === 'end' && !b.finished) {
+        try { b.forceEnd?.(ev.reason || 'forced'); } catch { /* ignore */ }
+      }
+    }
+  }, []);
 
   // Load version data & simulation engine for this replay package.
   useEffect(() => {
@@ -274,11 +309,16 @@ function ReplayScreen({ pkg, initialIndex }) {
     const { sim } = content;
     const v = viewRef.current;
     const clamped = Math.max(0, Math.min(Math.trunc(targetTick), MAX_TICKS));
+    const inputs = Array.isArray(entry.inputs) ? entry.inputs : [];
     let b = battleRef.current;
-    if (rebuild || !b || clamped < (b.tickCount || 0)) {
+    const idxBox = { i: inputIdxRef.current };
+    const needRebuild = rebuild || !b || clamped < (b.tickCount || 0);
+    const bigForwardJump = !needRebuild && (clamped - (b.tickCount || 0)) > 15;
+    if (needRebuild) {
       b = sim.spec.createBattleFromSpec(entry.spec, sim.ds, { quiet: true });
       b.start();
       battleRef.current = b;
+      idxBox.i = 0;
       const stageRec = sim.raw.stages?.[entry.spec.stageId];
       if (stageRec) v.setStage(stageRec);
       const meta = b.fieldMeta();
@@ -295,39 +335,56 @@ function ReplayScreen({ pkg, initialIndex }) {
         players: entry.members.slice(),
         sides: Object.fromEntries((entry.spec.players || []).filter((p) => p && p.playerId).map((p) => [p.playerId, p.side === 'R' || Number(p.colOffset) >= 8 ? 'R' : 'L'])),
       };
+      fieldMetaRef.current = fieldMeta;
       v.enterBattle(fieldMeta);
       const isBoss = fieldMeta.kind === 'boss' || fieldMeta.kind === 'hidden';
       const camKind = isBoss ? 'boss' : fieldMeta.kind === 'unite' ? 'unite' : 'normal';
       v.setCamera(camKind, { rect: fieldMeta.rect, instant: true });
       v.raw.setLocalFeed?.({ on: true, speed: speedRef.current });
+    } else if (bigForwardJump && fieldMetaRef.current) {
+      // Reset renderer interpolation buffer on large forward scrubs so moving units don't twitch.
+      v.enterBattle({ ...fieldMetaRef.current, speed: speedRef.current });
     }
     const keptEvents = [];
     const steps = clamped - (b.tickCount || 0);
+    applyDueInputs(b, inputs, idxBox);
     for (let i = 0; i < steps && !b.finished; i++) {
       b.step();
+      applyDueInputs(b, inputs, idxBox);
       if (i % 15 === 14 || i === steps - 1 || b.finished) {
         const drained = b.drainEvents();
         for (const ev of drained) if (keepsState(ev)) keptEvents.push(ev);
       }
     }
+    inputIdxRef.current = idxBox.i;
     const snap = b.snapshot();
     if (keptEvents.length) v.pushEvents({ t: 'b.ev', fieldId: snap.fieldId, gt: snap.t, ev: keptEvents });
     v.pushSnapshot({ ...snap, t: 'b.snap', gt: snap.t });
     setCurTick(b.tickCount || 0);
     setInspectTick((n) => n + 1);
-  }, [content, entry]);
+    if (b.finished && entry.expected) {
+      const check = compareReplayOutcome(entry.expected, extractBattleOutcome(b));
+      setOutcomeMismatch(!check.ok);
+    } else {
+      setOutcomeMismatch(false);
+    }
+  }, [content, entry, applyDueInputs]);
 
   // Initialize selected battle: measure totalTicks silently, then mount at tick 15.
   useEffect(() => {
     if (!content || !view || !entry) return undefined;
     const { sim } = content;
-    // Measure deterministic duration silently.
+    const inputs = Array.isArray(entry.inputs) ? entry.inputs : [];
+    // Measure deterministic duration silently (replaying exact-tick b.pool / b.end inputs).
     let measured;
     try {
       const probe = sim.spec.createBattleFromSpec(entry.spec, sim.ds, { quiet: true });
       probe.start();
+      const idxBox = { i: 0 };
+      applyDueInputs(probe, inputs, idxBox);
       while (!probe.finished && (probe.tickCount || 0) < MAX_TICKS) {
         probe.step();
+        applyDueInputs(probe, inputs, idxBox);
         if ((probe.tickCount || 0) % 60 === 0) probe.drainEvents();
       }
       measured = Math.max(1, probe.tickCount || 1);
@@ -336,14 +393,18 @@ function ReplayScreen({ pkg, initialIndex }) {
     }
     setTotalTicks(measured);
     setInspectedId(null);
+    dragTickRef.current = null;
+    setDragTick(null);
+    setOutcomeMismatch(false);
     applyBattleAtTick(Math.min(15, measured), { rebuild: true });
     setPlaying(true);
     return undefined;
-  }, [content, view, entry, applyBattleAtTick]);
+  }, [content, view, entry, applyBattleAtTick, applyDueInputs]);
 
   // Playback RAF loop.
   useEffect(() => {
     if (!content || !view || !entry) return undefined;
+    const inputs = Array.isArray(entry.inputs) ? entry.inputs : [];
     let rafId = 0;
     let lastMs = performance.now();
     let remainder = 0;
@@ -364,18 +425,28 @@ function ReplayScreen({ pkg, initialIndex }) {
       if (n <= 0) return;
       remainder -= n;
       const evBatch = [];
+      const idxBox = { i: inputIdxRef.current };
+      applyDueInputs(b, inputs, idxBox);
       for (let i = 0; i < n && !b.finished; i++) {
         b.step();
+        applyDueInputs(b, inputs, idxBox);
         const ev = b.drainEvents();
         if (ev.length) evBatch.push(...ev);
       }
+      inputIdxRef.current = idxBox.i;
       const snap = b.snapshot();
       if (evBatch.length) {
         if (sp <= 2) audio.handleBattleEvents(evBatch);
         view.pushEvents({ t: 'b.ev', fieldId: snap.fieldId, gt: snap.t, ev: evBatch });
       }
       view.pushSnapshot({ ...snap, t: 'b.snap', gt: snap.t });
-      if (b.finished) setPlaying(false);
+      if (b.finished) {
+        setPlaying(false);
+        if (entry.expected) {
+          const check = compareReplayOutcome(entry.expected, extractBattleOutcome(b));
+          setOutcomeMismatch(!check.ok);
+        }
+      }
       if (nowMs - lastUiMs >= 100 || b.finished) {
         lastUiMs = nowMs;
         setCurTick(b.tickCount || 0);
@@ -384,7 +455,7 @@ function ReplayScreen({ pkg, initialIndex }) {
     };
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [content, view, entry]);
+  }, [content, view, entry, applyDueInputs]);
 
   // Keyboard shortcuts: Space play/pause, Left/Right seek ±3s, [/] speed, Esc close.
   useEffect(() => {
@@ -567,6 +638,21 @@ function ReplayScreen({ pkg, initialIndex }) {
 
     <${LiveUnitInspector} info=${inspectedInfo} raw=${content?.sim?.raw} onClose=${() => setInspectedId(null)} />
 
+    <div class="rp-banners">
+      ${compat.appVersionMismatch && !dismissedBanners.ver ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-ver-warn">
+        <span>${t('此回放由 {v} 录制，结果可能与原局不同', { v: compat.recordedAppVersion })}</span>
+        <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('ver')}>×</button>
+      </div>` : null}
+      ${compat.missingContentSet && !dismissedBanners.cs ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-cs-warn">
+        <span>${t('此回放引用了未安装的内容集（{cs}），已尝试以当前数据回放', { cs: compat.missingContentSet.length > 16 ? `${compat.missingContentSet.slice(0, 12)}…` : compat.missingContentSet })}</span>
+        <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('cs')}>×</button>
+      </div>` : null}
+      ${outcomeMismatch && !dismissedBanners.outcome ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-outcome-warn">
+        <span>${t('回放结算与原对局记录存在偏差（可能因版本或内容集变动导致）')}</span>
+        <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('outcome')}>×</button>
+      </div>` : null}
+    </div>
+
     <footer class="rp-controls" data-testid="replay-controls">
       <div class="rp-controls__btns">
         <${Button} variant="primary" size="sm" icon=${playing ? 'close' : 'play'} data-testid="replay-play-toggle"
@@ -580,11 +666,18 @@ function ReplayScreen({ pkg, initialIndex }) {
       </div>
 
       <div class="rp-timeline">
-        <span class="rp-timeline__t num" data-testid="replay-time-cur">${fmtTime(curTick)}</span>
-        <input class="rp-timeline__range" type="range" min="0" max=${totalTicks} value=${Math.min(curTick, totalTicks)}
+        <span class="rp-timeline__t num" data-testid="replay-time-cur">${fmtTime(dragTick ?? curTick)}</span>
+        <input class="rp-timeline__range" type="range" min="0" max=${totalTicks} value=${Math.min(dragTick ?? curTick, totalTicks)}
           aria-label=${t('时间轴跳转')} data-testid="replay-scrubber"
           onInput=${(e) => {
             const target = Number(e.currentTarget.value);
+            dragTickRef.current = target;
+            setDragTick(target);
+          }}
+          onChange=${(e) => {
+            const target = Number(e.currentTarget.value);
+            dragTickRef.current = null;
+            setDragTick(null);
             setPlaying(false);
             applyBattleAtTick(target, { rebuild: target < (battleRef.current?.tickCount || 0) });
           }} />

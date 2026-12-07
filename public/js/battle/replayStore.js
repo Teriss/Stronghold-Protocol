@@ -4,13 +4,17 @@
 import { createStore } from '../store.js';
 import { recordId, contentOf, versionOf } from '../ui/stats.js';
 import { DEFAULT_VERSION } from '../../../shared/versions.js';
+import { APP_VERSION } from '../../../shared/constants.js';
 
 export const REPLAY_KIND = 'stronghold.replay';
 export const REPLAY_VERSION = 1;
 export const SHARE_PREFIX_GZIP = 'SPREP1:';
 export const SHARE_PREFIX_RAW = 'SPREP0:';
 export const MAX_REPLAY_BYTES = 16 * 1024 * 1024;
+export const MAX_TOTAL_REPLAY_BYTES = 64 * 1024 * 1024;
+export const MAX_SAVED_REPLAYS = 50;
 export const MAX_BATTLES_PER_MATCH = 128;
+export const MAX_INPUTS_PER_BATTLE = 20000;
 
 const DB_NAME = 'stronghold_replays_v1';
 const STORE_NAME = 'replays';
@@ -18,6 +22,7 @@ const STORE_NAME = 'replays';
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v, max = 96) => (typeof v === 'string' && v.length ? v.slice(0, max) : null);
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : d);
+const numOrNull = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
 
 function deepClone(v) {
   if (v == null) return v;
@@ -124,8 +129,40 @@ export function captureBattleStart(msg, ctx = {}) {
       };
     }),
     capturedAt: Date.now(),
-    spec,
+    spec: sanitizeSpec(spec) || spec,
+    inputs: [],
+    expected: null,
   });
+}
+
+/** Record an exact-tick `b.pool` update for an active captured battle. */
+export function captureBattlePool(battleId, { tick, hp, acked } = {}) {
+  const entry = typeof battleId === 'string' ? activeBattles.get(battleId) : null;
+  if (!entry || entry.inputs.length >= MAX_INPUTS_PER_BATTLE) return;
+  const nHp = Number(hp);
+  if (!Number.isFinite(nHp)) return;
+  const item = { tick: Math.max(0, int(tick, 0)), t: 'pool', hp: nHp };
+  if (acked != null && Number.isFinite(Number(acked))) item.acked = Number(acked);
+  entry.inputs.push(item);
+}
+
+/** Record an exact-tick `b.end` (`forced` / `timeout`) for an active captured battle. */
+export function captureBattleEnd(battleId, { tick, reason } = {}) {
+  const entry = typeof battleId === 'string' ? activeBattles.get(battleId) : null;
+  if (!entry || entry.inputs.length >= MAX_INPUTS_PER_BATTLE) return;
+  entry.inputs.push({
+    tick: Math.max(0, int(tick, 0)),
+    t: 'end',
+    reason: reason === 'timeout' ? 'timeout' : 'forced',
+  });
+}
+
+/** Record the expected battle outcome when a captured battle finishes. */
+export function captureBattleFinish(battleId, outcome) {
+  const entry = typeof battleId === 'string' ? activeBattles.get(battleId) : null;
+  if (!entry) return;
+  const clean = sanitizeExpected(outcome);
+  if (clean) entry.expected = clean;
 }
 
 function kindOrder(kind) {
@@ -157,6 +194,7 @@ export function finalizeMatchReplay(res, ctx = {}) {
     ? serverBattles.slice(0, MAX_BATTLES_PER_MATCH).filter((b) => isObj(b) && isObj(b.spec) && typeof b.battleId === 'string').map((b) => {
       const members = Array.isArray(b.members) ? b.members.filter((m) => typeof m === 'string' && m) : [];
       const own = myId ? members.includes(myId) : false;
+      const captured = activeBattles.get(b.battleId);
       return {
         battleId: b.battleId,
         fieldId: str(b.fieldId || b.spec.fieldId, 64),
@@ -168,7 +206,9 @@ export function finalizeMatchReplay(res, ctx = {}) {
         members,
         playerMeta: Array.isArray(b.playerMeta) ? deepClone(b.playerMeta) : [],
         capturedAt: int(b.capturedAt, 0),
-        spec: deepClone(b.spec),
+        spec: sanitizeSpec(b.spec) || deepClone(b.spec),
+        inputs: Array.isArray(b.inputs) ? b.inputs.map(sanitizeInput).filter(Boolean) : (captured ? deepClone(captured.inputs) : []),
+        expected: sanitizeExpected(b.expected) || (captured?.expected ? deepClone(captured.expected) : null),
       };
     })
     : [...activeBattles.values()];
@@ -191,14 +231,17 @@ export function finalizeMatchReplay(res, ctx = {}) {
     bandId: str(p.bandId, 64),
   })).filter((p) => p.playerId);
 
-  const v = versionOf(ctx.version) ?? versionOf(res.version) ?? null;
+  const v = versionOf(ctx.version) ?? versionOf(res.version) ?? versionOf(battles[0]?.spec?.version) ?? null;
   const content = contentOf(ctx.content);
+  const cs = str(battles[0]?.spec?.cs, 96) || str(ctx.content?.cs, 96) || null;
   const pkg = {
     kind: REPLAY_KIND,
     v: REPLAY_VERSION,
     id,
     savedAt: ctx.now || Date.now(),
+    appVersion: str(ctx.appVersion, 32) || APP_VERSION,
     version: v || DEFAULT_VERSION,
+    cs,
     content,
     roomMode: ctx.roomMode === 'solo' || ctx.roomMode === 'coop' ? ctx.roomMode : (players.length > 1 ? 'coop' : 'solo'),
     difficulty: str(res.difficulty, 24),
@@ -238,10 +281,58 @@ export function getPendingReplay() {
 
 // ---- normalization & validation ---------------------------------------------------------------
 
+function sanitizeInput(raw) {
+  if (!isObj(raw)) return null;
+  const tick = Math.max(0, int(raw.tick, -1));
+  if (tick < 0) return null;
+  if (raw.t === 'pool') {
+    const hp = Number(raw.hp);
+    if (!Number.isFinite(hp)) return null;
+    const item = { tick, t: 'pool', hp };
+    if (raw.acked != null && Number.isFinite(Number(raw.acked))) item.acked = Number(raw.acked);
+    return item;
+  }
+  if (raw.t === 'end') {
+    return { tick, t: 'end', reason: raw.reason === 'timeout' ? 'timeout' : 'forced' };
+  }
+  return null;
+}
+
+function sanitizeExpected(raw) {
+  if (!isObj(raw)) return null;
+  const leaked = raw.leaked != null ? int(raw.leaked, 0) : null;
+  const killed = raw.killed != null ? int(raw.killed, 0) : null;
+  const bossDamage = raw.bossDamage != null ? Math.round(Number(raw.bossDamage) || 0) : null;
+  const duration = numOrNull(raw.duration);
+  let bossByPlayer = null;
+  if (isObj(raw.bossByPlayer)) {
+    bossByPlayer = {};
+    for (const [k, v] of Object.entries(raw.bossByPlayer)) {
+      const pid = str(k, 48);
+      if (pid) bossByPlayer[pid] = Math.round(Number(v) || 0);
+    }
+  }
+  if (leaked == null && killed == null && bossDamage == null) return null;
+  return { leaked, killed, bossDamage, ...(bossByPlayer ? { bossByPlayer } : {}), ...(duration != null ? { duration } : {}) };
+}
+
+/** Validate and strip sensitive / executable fields from a BattleSpec before storing or replaying. */
+export function sanitizeSpec(raw) {
+  if (!isObj(raw)) return null;
+  if (typeof raw.stageId !== 'string' || !raw.stageId) return null;
+  if (!Array.isArray(raw.players) || !raw.players.length || raw.players.length > 8) return null;
+  const cloned = deepClone(raw);
+  delete cloned.scripts;
+  delete cloned.token;
+  delete cloned.roomCode;
+  delete cloned.serverUrl;
+  return cloned;
+}
+
 function normalizeBattleEntry(raw, idx) {
   if (!isObj(raw) || !isObj(raw.spec)) return null;
-  const spec = raw.spec;
-  if (!Array.isArray(spec.players) || !str(spec.stageId, 64)) return null;
+  const spec = sanitizeSpec(raw.spec);
+  if (!spec) return null;
   const members = Array.isArray(raw.members)
     ? raw.members.filter((x) => typeof x === 'string' && x).slice(0, 8)
     : spec.players.map((p) => p?.playerId).filter((x) => typeof x === 'string' && x).slice(0, 8);
@@ -274,6 +365,10 @@ function normalizeBattleEntry(raw, idx) {
     playerMeta,
     capturedAt: int(raw.capturedAt, 0),
     spec,
+    inputs: Array.isArray(raw.inputs)
+      ? raw.inputs.slice(0, MAX_INPUTS_PER_BATTLE).map(sanitizeInput).filter(Boolean).sort((a, b) => a.tick - b.tick)
+      : [],
+    expected: sanitizeExpected(raw.expected),
   };
 }
 
@@ -298,13 +393,16 @@ export function normalizeReplayPackage(raw, { markImported = false } = {}) {
     isBot: !!p.isBot,
     bandId: str(p.bandId, 64),
   }));
-  const v = versionOf(raw.version) || DEFAULT_VERSION;
+  const v = versionOf(battles[0]?.spec?.version) || versionOf(raw.version) || DEFAULT_VERSION;
+  const cs = str(raw.cs, 96) || str(battles[0]?.spec?.cs, 96) || null;
   return {
     kind: REPLAY_KIND,
     v: REPLAY_VERSION,
     id,
     savedAt: int(raw.savedAt, Date.now()),
+    appVersion: str(raw.appVersion, 32) || null,
     version: v,
+    cs,
     content: contentOf(raw.content),
     roomMode: raw.roomMode === 'solo' || raw.roomMode === 'coop' ? raw.roomMode : (players.length > 1 ? 'coop' : 'solo'),
     difficulty: str(raw.difficulty, 24),
@@ -317,6 +415,114 @@ export function normalizeReplayPackage(raw, { markImported = false } = {}) {
     players,
     battles,
   };
+}
+
+/** Check appVersion and content set compatibility before playback. */
+export function checkReplayCompatibility(pkg, {
+  currentAppVersion = APP_VERSION,
+  availableCs = null,
+  vanillaCs = null,
+} = {}) {
+  const recordedAppVersion = pkg?.appVersion || null;
+  const appVersionMismatch = !!recordedAppVersion && !!currentAppVersion && recordedAppVersion !== currentAppVersion;
+  const cs = pkg?.cs || null;
+  let missingContentSet = null;
+  if (cs && cs !== vanillaCs) {
+    if (availableCs instanceof Set) {
+      if (!availableCs.has(cs)) missingContentSet = cs;
+    } else if (Array.isArray(availableCs)) {
+      if (!availableCs.includes(cs)) missingContentSet = cs;
+    }
+  }
+  return {
+    recordedAppVersion,
+    currentAppVersion,
+    appVersionMismatch,
+    cs,
+    missingContentSet,
+    hasWarnings: appVersionMismatch || !!missingContentSet,
+  };
+}
+
+/** Extract comparable outcome metrics from a finished Battle instance. */
+export function extractBattleOutcome(battle) {
+  if (!battle) return { leaked: 0, killed: 0, bossDamage: 0 };
+  const leaked = Number(battle.leaked) || 0;
+  const killed = Number(battle.killed) || 0;
+  let bossDamage = 0;
+  if (battle.bossPool && typeof battle.bossPool.dealt === 'number') {
+    bossDamage = Math.round(battle.bossPool.dealt);
+  } else if (typeof battle.bossDamage === 'number') {
+    bossDamage = Math.round(battle.bossDamage);
+  }
+  return { leaked, killed, bossDamage };
+}
+
+/** Compare expected original battle outcome against replayed outcome. */
+export function compareReplayOutcome(expected, actual) {
+  if (!isObj(expected) || !isObj(actual)) return { ok: true, diffs: [] };
+  const diffs = [];
+  if (expected.leaked != null && int(expected.leaked, 0) !== int(actual.leaked, 0)) {
+    diffs.push({ field: 'leaked', expected: int(expected.leaked, 0), actual: int(actual.leaked, 0) });
+  }
+  if (expected.killed != null && int(expected.killed, 0) !== int(actual.killed, 0)) {
+    diffs.push({ field: 'killed', expected: int(expected.killed, 0), actual: int(actual.killed, 0) });
+  }
+  if (expected.bossDamage != null && Math.abs(Math.round(expected.bossDamage) - Math.round(actual.bossDamage || 0)) > 1) {
+    diffs.push({ field: 'bossDamage', expected: Math.round(expected.bossDamage), actual: Math.round(actual.bossDamage || 0) });
+  }
+  return { ok: diffs.length === 0, diffs };
+}
+
+/**
+ * Strip sensitive metadata and anonymize all player nicknames to seat labels (`P1`, `P2`, ...) by default.
+ * Pass `{ keepPlayerNames: true }` to retain nicknames on export.
+ */
+export function anonymizeReplay(pkg, { keepPlayerNames = false, keepTeammateNames = false } = {}) {
+  const clean = normalizeReplayPackage(pkg);
+  const keepNames = !!(keepPlayerNames || keepTeammateNames);
+  const seatLabel = new Map();
+  const assignLabel = (pid, seatHint) => {
+    if (!pid) return 'P1';
+    if (seatLabel.has(pid)) return seatLabel.get(pid);
+    const num = Number.isInteger(seatHint) && seatHint >= 0 ? seatHint + 1 : seatLabel.size + 1;
+    const lbl = `P${num}`;
+    seatLabel.set(pid, lbl);
+    return lbl;
+  };
+  for (const p of clean.players) assignLabel(p.playerId, p.seat);
+  for (const b of clean.battles) {
+    for (const p of b.playerMeta || []) assignLabel(p.playerId, p.seat);
+    for (const p of b.spec?.players || []) assignLabel(p?.playerId, p?.seat);
+  }
+  const redactName = (pid, current) => (keepNames ? current : assignLabel(pid));
+
+  const out = deepClone(clean);
+  delete out.token;
+  delete out.roomCode;
+  delete out.serverUrl;
+  delete out.sessionToken;
+  out.players = out.players.map((p) => ({ ...p, name: redactName(p.playerId, p.name) }));
+  out.battles = out.battles.map((b) => {
+    const nextSpec = sanitizeSpec(b.spec) || b.spec;
+    if (Array.isArray(nextSpec?.players)) {
+      nextSpec.players = nextSpec.players.map((sp) => (isObj(sp) ? { ...sp, name: redactName(sp.playerId, sp.name) } : sp));
+    }
+    return {
+      ...b,
+      playerMeta: (b.playerMeta || []).map((pm) => ({ ...pm, name: redactName(pm.playerId, pm.name) })),
+      spec: nextSpec,
+    };
+  });
+  return out;
+}
+
+/** Serialize a replay package for JSON file export (anonymized by default). */
+export function serializeReplayFile(pkg, opts = {}) {
+  const exported = anonymizeReplay(pkg, opts);
+  const json = JSON.stringify(exported);
+  if (json.length > MAX_REPLAY_BYTES) throw new Error('replay-too-large');
+  return json;
 }
 
 /** Build a lightweight summary metadata object for list views (without specs). */
@@ -416,17 +622,51 @@ export async function refreshReplayIndex() {
   }
 }
 
-/** Persist a replay package to IndexedDB (or memory fallback). */
-export async function saveReplayRecord(pkg) {
+function estimateBytes(obj) {
+  try { return JSON.stringify(obj).length * 2; } catch { return 0; }
+}
+
+/** Persist a replay package to IndexedDB (or memory fallback), pruning oldest entries past quota. */
+export async function saveReplayRecord(pkg, { maxBytes = MAX_TOTAL_REPLAY_BYTES, maxCount = MAX_SAVED_REPLAYS } = {}) {
   const clean = normalizeReplayPackage(pkg);
-  const db = await openDb();
-  if (!db) {
-    memoryDb.set(clean.id, deepClone(clean));
-  } else {
-    await idbTx(db, 'readwrite', (s) => s.put(clean));
+  const bytes = estimateBytes(clean);
+  if (bytes > MAX_REPLAY_BYTES * 2) return null;
+  try {
+    const db = await openDb();
+    if (!db) {
+      memoryDb.set(clean.id, deepClone(clean));
+      const all = [...memoryDb.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+      let total = 0;
+      for (let i = 0; i < all.length; i++) {
+        const item = all[i];
+        total += estimateBytes(item);
+        if ((i >= maxCount || total > maxBytes) && item.id !== clean.id) {
+          memoryDb.delete(item.id);
+        }
+      }
+    } else {
+      await idbTx(db, 'readwrite', (s) => s.put(clean));
+      const list = await idbTx(db, 'readonly', (s) => s.getAll());
+      const all = (Array.isArray(list) ? list : []).filter(isObj).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+      let total = 0;
+      const toDelete = [];
+      for (let i = 0; i < all.length; i++) {
+        const item = all[i];
+        total += estimateBytes(item);
+        if ((i >= maxCount || total > maxBytes) && item.id !== clean.id) {
+          toDelete.push(item.id);
+        }
+      }
+      for (const id of toDelete) {
+        await idbTx(db, 'readwrite', (s) => s.delete(id));
+      }
+    }
+    await refreshReplayIndex();
+    return clean;
+  } catch {
+    // Private browsing / quota blocked: degrade silently without throwing.
+    return null;
   }
-  await refreshReplayIndex();
-  return clean;
 }
 
 /** Wait for any in-flight automatic replay save to settle. */
@@ -522,10 +762,9 @@ async function gunzipBytes(bytes) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-/** Encode a replay package into a compact share code (`SPREP1:...` gzipped or `SPREP0:...` fallback). */
-export async function encodeReplayShareCode(pkg) {
-  const clean = normalizeReplayPackage(pkg);
-  const json = JSON.stringify(clean);
+/** Encode a replay package into a compact share code (`SPREP1:...` gzipped or `SPREP0:...` fallback), anonymized by default. */
+export async function encodeReplayShareCode(pkg, opts = {}) {
+  const json = serializeReplayFile(pkg, opts);
   const rawBytes = new TextEncoder().encode(json);
   try {
     const gz = await gzipBytes(rawBytes);
@@ -559,11 +798,15 @@ export async function decodeReplayShareCode(text, { markImported = true } = {}) 
   return normalizeReplayPackage(parsed, { markImported });
 }
 
-/** Build a suggested filename for exporting a replay package. */
+/** Build a suggested filename for exporting a replay package (includes version, appVersion, and local timestamp). */
 export function replayExportFilename(pkg, singleRound = null) {
+  const clean = (s) => String(s || '').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-|-$/g, '');
+  const verPart = clean(pkg?.version || pkg?.appVersion);
+  const appPart = pkg?.version && pkg?.appVersion ? `v${clean(pkg.appVersion)}` : '';
   const d = new Date(pkg?.savedAt || Date.now());
   const p = (n) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
-  const suffix = Number.isInteger(singleRound) ? `-R${singleRound}` : '';
-  return `stronghold-replay-${stamp}${suffix}.spreplay.json`;
+  const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+  const suffix = Number.isInteger(singleRound) ? `R${singleRound}` : '';
+  const name = ['stronghold-replay', verPart, appPart, stamp, suffix].filter(Boolean).join('-');
+  return `${name}.spreplay.json`;
 }
