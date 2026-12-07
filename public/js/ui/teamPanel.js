@@ -184,7 +184,7 @@ function OverviewUnitThumb({ u, gd, ownerId, onSelect }) {
 //
 // 数据按观众裁剪（PR #922 批注）：m.public 不携带 boardOps（它是一条广播，会绕过 g.watch）；自己的干员来自
 // m.private.boardOps，队友的来自 g.peek → m.peek（server/match/match/peek.js，状态通道：只读名册流、常开、
-// 除自己外所有座位），或来自屏上的侦察 / 战场视图（game.js flyOpsFor，屏上优先）。场上没有干员的座位
+// 参赛者除本人外、观战席全部座位），或来自屏上的侦察 / 战场视图（game.js flyOpsFor，屏上优先）。场上没有干员的座位
 // （已淘汰、已离场）仍显示盟约（本就是公开的），干员列为空。
 // 侧边栏展开的干员只需要上场的干员和干员是否精英化的情况，优化逻辑为独立消息通道，不越界传输g.watch的详细战场信息
 
@@ -516,7 +516,6 @@ export function BondsFlyout({ players, myId, open, onBond = null, flyOps = null,
     ${bandPop ? html`<${BandPopup} band=${bandPop} onClose=${() => setBandPop(null)} />` : null}
   </div>`;
 }
-
 
 export function TeamPanel({ pub, priv = null, gd = null, flyOps = null, seatBonds = null, onFlyToggle = null, online = true, myId, watching, bubbles, onWatch, onBond = null, onChess = null, onOverviewChange = null, compact = false, observe = null, self: selfLive = null, cap = 10, uniteLocal = null, spMarks = null, badges = null }) {
   const [overviewOpen, setOverviewOpen] = useState(false);

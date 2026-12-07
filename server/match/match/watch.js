@@ -27,6 +27,7 @@ export class MatchWatch {
     if (this.spectators.delete(playerId)) {
       this.watchers.delete(playerId);
       this.splitWatchers?.delete(playerId);
+      this._peekForget(playerId);
     }
   }
 

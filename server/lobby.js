@@ -192,7 +192,7 @@
 //     {empty} for its spectators). It receives room.state (`spectators: [{ playerId, name, connected }]`) and every match
 //     broadcast (m.public, m.ticker, m.emote, m.chat, b.pool — public data); the match registers it (opts.spectators /
 //     addSpectator) and shows it fields like an eliminated player (b.start watch / m.field), never an m.private. It may
-//     only g.watch (the heavy bucket, like every watcher), g.chat (non-emote chat), g.leave / room.leave, and room.loadout / room.ownership /
+//     only g.watch (the heavy bucket, like every watcher), g.chat (non-emote chat), g.peek (roster), g.leave / room.leave, and room.loadout / room.ownership /
 //     room.diy (stored for its session, never handed to the match); anything else → SPECTATOR (▸ emotes too). Host: room.removeSpectator { playerId } any
 //     time → room.closed {kicked} to it. A spectator in a LOBBY room may take a free player seat with room.join of the same
 //     code. Before a match a player may switch to a free spectator seat if another connected human remains (a
@@ -945,15 +945,16 @@ export class Lobby {
     seat.contentGen = (seat.contentGen || 0) + 1;
     // a voter's socket dropped: the version vote is void (header "Official versions")
     if (player && room.versionVote?.voters.includes(session.playerId)) this.voidVersionVote(room, 'members');
-    // Disconnected spectators only hold their slot for a brief grace period (both in lobby and in match).
-    if (player) {
-      if (room.match) {
-        // a match in a match host hears it in order with the room's messages (header "Gameplay plugins") — not at
-        // all when the player is back by then (the resync after the reconnect tells it onReconnect)
-        if (this.queuedRoom(session)) this.queueEvent(room, () => { if (!session.connected) this.callMatch(room, 'onDisconnect', session.playerId); });
-        else this.callMatch(room, 'onDisconnect', session.playerId);
-      } else this.startGrace(room, seat);
-    } else this.startGrace(room, seat, { spectator: true });
+    // Disconnected spectators only hold their slot for a brief grace period (both in lobby and in match),
+    // and any open roster subscription ends when the socket drops.
+    if (room.match) {
+      // a match in a match host hears it in order with the room's messages (header "Gameplay plugins") — not at
+      // all when the player is back by then (the resync after the reconnect tells it onReconnect)
+      if (this.queuedRoom(session)) this.queueEvent(room, () => { if (!session.connected) this.callMatch(room, 'onDisconnect', session.playerId); });
+      else this.callMatch(room, 'onDisconnect', session.playerId);
+    }
+    if (!player) this.startGrace(room, seat, { spectator: true });
+    else if (!room.match) this.startGrace(room, seat);
     this.broadcastState(room);
   }
 
@@ -2728,8 +2729,8 @@ export class Lobby {
     }
     if (msg.t === 'g.chat') return this.sendChat(room, session, msg);
     if (msg.t === 'g.ping') return this.sendPing(room, session, msg);
-    // a spectator only watches (header): nothing else of it ever reaches the match
-    if (msg.t !== 'g.watch' && msg.t !== 'g.watchSplit' && !(room.test && msg.t === 'g.test') && room.spectatorOf(session.playerId)) return fail(ERR.SPECTATOR);
+    // Spectators can watch fields (including split-screen) and read the roster.
+    if (!['g.watch', 'g.watchSplit', 'g.peek'].includes(msg.t) && !(room.test && msg.t === 'g.test') && room.spectatorOf(session.playerId)) return fail(ERR.SPECTATOR);
     let res;
     try {
       res = room.match.handle(session.playerId, msg);

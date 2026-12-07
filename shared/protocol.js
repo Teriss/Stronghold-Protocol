@@ -672,7 +672,7 @@ export const C2S = {
   // 分屏战场：订阅额外展示的战场流（字段列表，最多 MAX_SEATS 个），独立于主视角 g.watch
   'g.watchSplit': { fields: (v) => Array.isArray(v) && v.length <= MAX_SEATS && v.every((x) => isStr(x, 32)) },
   // 同盟盟约速查浮窗（public/js/ui/teamPanel.js）：展开 / 收起。`true` 订阅当前回合与阶段，并用 m.peek 回
-  // 除自己外所有座位的名册——状态通道，独立于 g.watch 的战场流（不含战况，始终可用）
+  // 参赛者除本人外、观战席全部座位的名册——状态通道，独立于 g.watch 的战场流（不含战况，始终可用）
   'g.peek': { open: isBool },
   'g.autoplay': { on: isBool },
   // 投降 (docs/design/match.md §本回合投降 / §联防阶段投降): the caller's own normal field in COMBAT, its half of the 联防
@@ -744,7 +744,7 @@ export const S2C = [
   'm.unitStats',
   // m.combatStats { battleId, round, kind, seconds, players } — post-field per-player unit dmg/heal for team 作战统计
   'm.combatStats',
-  // m.peek { seq, ops: { [playerId]: [{ id, golden?, eq? }] } } —— g.peek 的应答（只发给请求者）：除自己外所有座位的
+  // m.peek { seq, ops: { [playerId]: [{ id, golden?, eq? }] } } —— g.peek 的应答（只发给请求者）：参赛者除本人外、观战席全部座位的
   // 干员名单，形状同 m.private boardOps（eq：身上装备按顺序的种类标记，0 普通 / 1 二合一进阶，不含装备 id）。
   // m.peek { seq, seat, ops } 替换单个座位。
   'm.peek',
