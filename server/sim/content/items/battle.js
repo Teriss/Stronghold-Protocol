@@ -804,12 +804,11 @@ const BY_BUFF = {
       if (n >= cap) burst();
       else grow();
     });
-    if (!splash) {
-      S.on('heal', (c) => {
-        if (c.source !== u || (c.opts && c.opts.regen) || !(c.amount > 0)) return;
-        grow();
-      });
-    }
+    S.on('heal', (c) => {
+      if (c.source !== u || (c.opts && c.opts.regen) || !(c.amount > 0)) return;
+      if (n >= cap) burst();
+      else grow();
+    });
   },
   // 动能单手弩 / 动能轰击弩: prob to raise that attack's ATK to atk_scale ("该次攻击力提升至130%"), before DEF.
   // Template act3autochess_equip_acarm150_global_buff is ON_CALCULATE_DAMAGE → Dice → AtkScaleUp

@@ -407,7 +407,7 @@ test('不退者力场 / 之盾: block bonus, and stun is cancelled while alive',
   assert.equal(u.findBuff('stun'), null);
 });
 
-test('动能加速器 grows on attack and on heal; 轰击弩 does not grow on heal', () => {
+test('动能加速器 and 动能轰击弩 both grow on attack and on heal', () => {
   const p = bb(A('6_07'), 'act3autochess_equip_acarm149_global_buff');
   const h = fight({ items: [A('6_07')], foes: [] });
   h.step(1);
@@ -422,10 +422,10 @@ test('动能加速器 grows on attack and on heal; 轰击弩 does not grow on he
   const u2 = unit(h2);
   const aspd = u2.s.aspd;
   h2.b.heal(u2, u2, 30, { self: true });
-  assert.equal(u2.s.aspd, aspd, 'fused heal');
+  assert.equal(u2.s.aspd, aspd + fused.attack_speed, 'fused grows on heal too');
   const attacks = h2.hooksOf('attack').length;
   assert.ok(h2.runUntil(() => h2.hooksOf('attack').length > attacks, 4));
-  assert.equal(u2.s.aspd, aspd + fused.attack_speed);
+  assert.equal(u2.s.aspd, aspd + 2 * fused.attack_speed);
 });
 
 test('动能单手弩: a hit is multiplied by atk_scale', () => {
