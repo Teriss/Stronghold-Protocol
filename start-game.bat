@@ -61,13 +61,10 @@ if not exist "public\assets" (
     if errorlevel 1 goto :error
 )
 
-:: 5. Auto-extract jiuren-emotes plugin if zip exists and not yet extracted
+:: 5. Auto-extract jiuren-emotes plugin when missing or zip updated
 if exist "%~dp0..\Stronghold-Protocol-Assets\plugins\jiuren-emotes-1.0.0.zip" (
-    if not exist "plugins\jiuren-emotes" (
-        echo [Setup] Installing jiuren-emotes plugin...
-        powershell -NoProfile -Command "Expand-Archive -Path '%~dp0..\Stronghold-Protocol-Assets\plugins\jiuren-emotes-1.0.0.zip' -DestinationPath 'plugins\jiuren-emotes' -Force"
-        if errorlevel 1 goto :error
-    )
+    powershell -NoProfile -Command "$z='%~dp0..\Stronghold-Protocol-Assets\plugins\jiuren-emotes-1.0.0.zip'; $d='plugins\jiuren-emotes'; $s=Join-Path $d '.zip_stamp'; $t=(Get-Item $z).LastWriteTimeUtc.Ticks.ToString(); if (!(Test-Path $d) -or !(Test-Path $s) -or ((Get-Content $s -Raw).Trim() -ne $t)) { Write-Host '[Setup] Installing/Updating jiuren-emotes plugin...'; Expand-Archive -Path $z -DestinationPath $d -Force; Set-Content -Path $s -Value $t -NoNewline }"
+    if errorlevel 1 goto :error
 )
 
 :: 6. Install dependencies if needed
