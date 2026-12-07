@@ -26,6 +26,7 @@ import {
   battlePerspectives, battleSpecToTestScene, saveTestSceneImportPayload,
 } from '../battle/replayToTestScene.js';
 import { simContent } from '../content.js';
+import { ReplayTicker, checkBossHitBroadcasts } from '../ui/ticker.js';
 import { t, N_ } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
@@ -192,12 +193,16 @@ function ReplayScreen({ pkg, initialIndex }) {
   const [dragTick, setDragTick] = useState(null);
   const [outcomeMismatch, setOutcomeMismatch] = useState(false);
   const [dismissedBanners, setDismissedBanners] = useState({});
+  const [tickerItems, setTickerItems] = useState([]);
+  const [tickerResetKey, setTickerResetKey] = useState(0);
   const dismissBanner = (key) => setDismissedBanners((prev) => ({ ...prev, [key]: true }));
 
   const battleRef = useRef(null);
   const inputIdxRef = useRef(0);
   const fieldMetaRef = useRef(null);
   const dragTickRef = useRef(null);
+  const bossHitStepsRef = useRef(new Map());
+  const tickerSeqRef = useRef(0);
   const playingRef = useRef(playing);
   const speedRef = useRef(speed);
   const viewRef = useRef(view);
@@ -221,12 +226,35 @@ function ReplayScreen({ pkg, initialIndex }) {
     while (idxBox.i < inputs.length && inputs[idxBox.i].tick <= nowTick) {
       const ev = inputs[idxBox.i++];
       if (ev.t === 'pool') {
-        try { b.bossPool?.sync?.(ev.hp, ev.acked); } catch { /* ignore */ }
+        try { b.sharedBoss?.sync?.(ev.hp, ev.acked); } catch { /* ignore */ }
       } else if (ev.t === 'end' && !b.finished) {
         try { b.forceEnd?.(ev.reason || 'forced'); } catch { /* ignore */ }
       }
     }
   }, []);
+
+  const checkBossBroadcasts = useCallback((b, snap, { silent = false } = {}) => {
+    if (!b || !entry || (entry.kind !== 'boss' && entry.kind !== 'hidden')) return;
+    const byPlayer = b.sharedBoss?.byPlayer;
+    const maxHp = Number(b.sharedBoss?.maxHp) || Number(snap?.boss?.max) || 0;
+    if (!byPlayer || !(maxHp > 0)) return;
+    const players = Array.isArray(entry.playerMeta) && entry.playerMeta.length
+      ? entry.playerMeta
+      : (Array.isArray(pkg?.players) ? pkg.players : (entry.spec?.players || []));
+    const lines = checkBossHitBroadcasts({
+      byPlayer,
+      maxHp,
+      hitSteps: bossHitStepsRef.current,
+      players,
+      broadcasts: content?.config?.broadcasts || data.get('config')?.broadcasts || null,
+      round: entry.round,
+      nextId: () => ++tickerSeqRef.current,
+      silent,
+    });
+    if (lines.length) {
+      setTickerItems((prev) => [...prev.slice(-16), ...lines]);
+    }
+  }, [entry, pkg, content]);
 
   // Load version data & simulation engine for this replay package.
   useEffect(() => {
@@ -360,6 +388,9 @@ function ReplayScreen({ pkg, initialIndex }) {
     const snap = b.snapshot();
     if (keptEvents.length) v.pushEvents({ t: 'b.ev', fieldId: snap.fieldId, gt: snap.t, ev: keptEvents });
     v.pushSnapshot({ ...snap, t: 'b.snap', gt: snap.t });
+    bossHitStepsRef.current = new Map();
+    setTickerResetKey((k) => k + 1);
+    checkBossBroadcasts(b, snap, { silent: true });
     setCurTick(b.tickCount || 0);
     setInspectTick((n) => n + 1);
     if (b.finished && entry.expected) {
@@ -368,7 +399,7 @@ function ReplayScreen({ pkg, initialIndex }) {
     } else {
       setOutcomeMismatch(false);
     }
-  }, [content, entry, applyDueInputs]);
+  }, [content, entry, applyDueInputs, checkBossBroadcasts]);
 
   // Initialize selected battle: measure totalTicks silently, then mount at tick 15.
   useEffect(() => {
@@ -440,6 +471,7 @@ function ReplayScreen({ pkg, initialIndex }) {
         view.pushEvents({ t: 'b.ev', fieldId: snap.fieldId, gt: snap.t, ev: evBatch });
       }
       view.pushSnapshot({ ...snap, t: 'b.snap', gt: snap.t });
+      checkBossBroadcasts(b, snap, { silent: false });
       if (b.finished) {
         setPlaying(false);
         if (entry.expected) {
@@ -455,7 +487,7 @@ function ReplayScreen({ pkg, initialIndex }) {
     };
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [content, view, entry, applyDueInputs]);
+  }, [content, view, entry, applyDueInputs, checkBossBroadcasts]);
 
   // Keyboard shortcuts: Space play/pause, Left/Right seek ±3s, [/] speed, Esc close.
   useEffect(() => {
@@ -637,6 +669,8 @@ function ReplayScreen({ pkg, initialIndex }) {
     </header>
 
     <${LiveUnitInspector} info=${inspectedInfo} raw=${content?.sim?.raw} onClose=${() => setInspectedId(null)} />
+
+    <${ReplayTicker} items=${tickerItems} round=${currentRound} resetKey=${tickerResetKey} />
 
     <div class="rp-banners">
       ${compat.appVersionMismatch && !dismissedBanners.ver ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-ver-warn">

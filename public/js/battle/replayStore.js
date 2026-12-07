@@ -447,10 +447,12 @@ export function checkReplayCompatibility(pkg, {
 /** Extract comparable outcome metrics from a finished Battle instance. */
 export function extractBattleOutcome(battle) {
   if (!battle) return { leaked: 0, killed: 0, bossDamage: 0 };
-  const leaked = Number(battle.leaked) || 0;
+  const leaked = Number(battle.leakedCount ?? battle.leaked) || 0;
   const killed = Number(battle.killed) || 0;
   let bossDamage = 0;
-  if (battle.bossPool && typeof battle.bossPool.dealt === 'number') {
+  if (battle.sharedBoss && typeof battle.sharedBoss.cum === 'number') {
+    bossDamage = Math.round(battle.sharedBoss.cum);
+  } else if (battle.bossPool && typeof battle.bossPool.dealt === 'number') {
     bossDamage = Math.round(battle.bossPool.dealt);
   } else if (typeof battle.bossDamage === 'number') {
     bossDamage = Math.round(battle.bossDamage);

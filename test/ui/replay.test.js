@@ -13,6 +13,7 @@ import {
   battlePerspectives, battleSpecToTestScene,
 } from '../../public/js/battle/replayToTestScene.js';
 import { inspectLiveUnit, formatBuffTitle } from '../../public/js/screens/replay.js';
+import { checkBossHitBroadcasts } from '../../public/js/ui/ticker.js';
 import { getData } from '../../server/data.js';
 
 function makeSpec({ round = 1, kind = 'normal', players = null, spawns = null, stageId = 'act1autochess_m01', bossId = null } = {}) {
@@ -376,5 +377,41 @@ describe('inspectLiveUnit: live stats and Buff extraction', () => {
     const fname = replayExportFilename(pkg, 14);
     assert.match(fname, /v0\.4\.1/);
     assert.match(fname, /-R14\.spreplay\.json$/);
+  });
+
+  it('emits BOSS_HIT broadcasts at 20%/50%/80% thresholds and suppresses already-passed thresholds on silent seek', () => {
+    const broadcasts = [
+      { id: 'comment_boss_hit_1', type: 'BOSS_HIT', priority: 30, text: '{0}博士对敌方领袖造成的伤害超过20%!', textRaw: '<@ba.vup>{0}博士</>对敌方领袖造成的伤害超过20%!', params: ['0.2'] },
+      { id: 'comment_boss_hit_2', type: 'BOSS_HIT', priority: 30, text: '{0}博士对敌方领袖造成的伤害超过50%!', textRaw: '<@ba.vup>{0}博士</>对敌方领袖造成的伤害超过50%!', params: ['0.5'] },
+      { id: 'comment_boss_hit_3', type: 'BOSS_HIT', priority: 30, text: '{0}博士对敌方领袖造成的伤害超过80%!', textRaw: '<@ba.vup>{0}博士</>对敌方领袖造成的伤害超过80%!', params: ['0.8'] },
+    ];
+    const players = [{ playerId: 'p1', name: 'Teriss' }, { playerId: 'p2', name: 'P2' }];
+    const hitSteps = new Map();
+    let seq = 0;
+
+    // Below 20% -> nothing
+    let lines = checkBossHitBroadcasts({ byPlayer: { p1: 19000 }, maxHp: 100000, hitSteps, players, broadcasts, round: 14, nextId: () => ++seq });
+    assert.equal(lines.length, 0);
+
+    // Crosses 20% -> emits 20%
+    lines = checkBossHitBroadcasts({ byPlayer: { p1: 21000 }, maxHp: 100000, hitSteps, players, broadcasts, round: 14, nextId: () => ++seq });
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0].type, 'BOSS_HIT');
+    assert.equal(lines[0].playerId, 'p1');
+    assert.match(lines[0].text, /Teriss博士.*20%/);
+
+    // Same tier -> no duplicate
+    lines = checkBossHitBroadcasts({ byPlayer: { p1: 35000 }, maxHp: 100000, hitSteps, players, broadcasts, round: 14, nextId: () => ++seq });
+    assert.equal(lines.length, 0);
+
+    // Silent seek to 55% for p2 -> pre-seeds step 2 without emitting
+    lines = checkBossHitBroadcasts({ byPlayer: { p2: 55000 }, maxHp: 100000, hitSteps, players, broadcasts, round: 14, nextId: () => ++seq, silent: true });
+    assert.equal(lines.length, 0);
+    assert.equal(hitSteps.get('p2'), 2);
+
+    // Crossing 80% for p2 -> emits 80%
+    lines = checkBossHitBroadcasts({ byPlayer: { p2: 81000 }, maxHp: 100000, hitSteps, players, broadcasts, round: 14, nextId: () => ++seq });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0].text, /P2博士.*80%/);
   });
 });

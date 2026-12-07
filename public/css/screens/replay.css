@@ -563,6 +563,12 @@
   font-weight: 600;
 }
 
+/* Boss battle broadcast ticker inside replay overlay */
+.rp-ticker {
+  top: .82rem;
+  z-index: 6;
+}
+
 /* Compatibility & outcome verification banners */
 .rp-banners {
   position: absolute;
@@ -644,6 +650,9 @@
     max-width: 160px;
     padding: 3px 20px 3px 8px;
     font-size: 11px;
+  }
+  .rp-ticker {
+    top: 42px;
   }
   .rp-banners {
     top: 42px;

@@ -14,9 +14,74 @@ import { html } from './components.js';
 import { GIcon, RichText } from './gameComponents.js';
 import { useStore } from '../store.js';
 import { audio } from '../audio.js';
+import { tickerText } from './lang.js';
 
 const TICKER_MS = 5200;
 const QUEUE_MAX = 4;
+
+/** BOSS_HIT ticker thresholds matching server/match/finalAssault.js BOSS_HIT_STEPS. */
+export const BOSS_HIT_STEPS = [0.2, 0.5, 0.8];
+
+/**
+ * Evaluate per-player boss damage against `BOSS_HIT_STEPS` and return any newly crossed `BOSS_HIT` ticker lines.
+ * Mutates `hitSteps` (`Map<string, number>`) to record the highest reached step (1..steps.length) per player.
+ * When `silent` is true (e.g. after seeking), updates `hitSteps` without emitting lines.
+ */
+export function checkBossHitBroadcasts({
+  byPlayer,
+  maxHp,
+  hitSteps,
+  players = [],
+  broadcasts = null,
+  round = null,
+  nextId = () => Date.now(),
+  silent = false,
+  steps = BOSS_HIT_STEPS,
+} = {}) {
+  const out = [];
+  if (!byPlayer || typeof byPlayer !== 'object' || !(maxHp > 0) || !(hitSteps instanceof Map)) return out;
+  const list = Array.isArray(broadcasts) ? broadcasts : [];
+  const nameOf = (pid) => {
+    const found = Array.isArray(players) ? players.find((p) => p && p.playerId === pid) : null;
+    return (found && typeof found.name === 'string' && found.name) ? found.name : String(pid || '');
+  };
+  for (const [pid, rawDmg] of Object.entries(byPlayer)) {
+    const dmg = Number(rawDmg) || 0;
+    if (dmg <= 0) continue;
+    const share = dmg / maxHp;
+    const done = hitSteps.get(pid) || 0;
+    let reached = done;
+    for (let i = 0; i < steps.length; i++) {
+      if (share >= steps[i]) reached = Math.max(reached, i + 1);
+    }
+    if (reached > done) {
+      hitSteps.set(pid, reached);
+      if (!silent) {
+        const step = steps[reached - 1];
+        const param = String(step);
+        const tpl = list.find((b) => b && b.type === 'BOSS_HIT' && Array.isArray(b.params) && b.params[0] === param)
+          || list.find((b) => b && b.type === 'BOSS_HIT');
+        const name = nameOf(pid);
+        const rawText = tpl
+          ? String(tpl.textRaw || tpl.text || '').replace(/\{0\}/g, name)
+          : `<@ba.vup>${name}博士</>对敌方领袖造成的伤害超过${Math.round(step * 100)}%!`;
+        const text = tpl
+          ? tickerText({ id: tpl.id, text: rawText, args: [name] })
+          : rawText;
+        out.push({
+          id: nextId(),
+          text,
+          at: Date.now(),
+          type: 'BOSS_HIT',
+          playerId: pid,
+          round,
+          priority: Number(tpl?.priority) || 30,
+        });
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * @typedef {{ id: number, text: string, at?: number, type?: string|null, playerId?: string|null, round?: number|null, priority?: number }} TickerLine
@@ -154,6 +219,61 @@ export function Ticker() {
 
   if (!cur) return null;
   return html`<div class="ticker" role="status" aria-live="polite">
+    <div key=${cur.id} class="ticker__line"><${GIcon} name="flag" class="ticker__icon" /><${RichText} text=${cur.text} /></div>
+  </div>`;
+}
+
+/** Standalone ticker strip for battle replay (fed by local replay items rather than store.ticker). */
+export function ReplayTicker({ items = [], round = null, resetKey = 0 }) {
+  const seen = useRef(0);
+  const queue = useRef([]);
+  const roundRef = useRef(round);
+  const [cur, setCur] = useState(null);
+  const curRef = useRef(null);
+  const timer = useRef(null);
+  roundRef.current = round;
+  curRef.current = cur;
+
+  function show(it) {
+    curRef.current = it;
+    setCur(it);
+    clearTimeout(timer.current);
+    if (it) {
+      audio.sfx('broadcast', { volume: 0.5 });
+      timer.current = setTimeout(next, TICKER_MS);
+    }
+  }
+
+  function next() {
+    const r = nextTickerLine(queue.current, roundRef.current);
+    queue.current = r.queue;
+    show(r.line);
+  }
+
+  useEffect(() => {
+    clearTimeout(timer.current);
+    queue.current = [];
+    curRef.current = null;
+    setCur(null);
+    const list = Array.isArray(items) ? items : [];
+    seen.current = list.length ? list[list.length - 1].id : 0;
+  }, [resetKey]);
+
+  useEffect(() => {
+    const list = Array.isArray(items) ? items : [];
+    const fresh = list.filter((it) => it && it.id > seen.current);
+    if (!fresh.length) return;
+    seen.current = fresh[fresh.length - 1].id;
+    const r = enqueueTickerLines(queue.current, curRef.current, fresh);
+    queue.current = r.queue;
+    if (r.cur !== curRef.current) show(r.cur);
+    else if (!curRef.current) next();
+  }, [items]);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  if (!cur) return null;
+  return html`<div class="ticker rp-ticker" role="status" aria-live="polite" data-testid="replay-ticker">
     <div key=${cur.id} class="ticker__line"><${GIcon} name="flag" class="ticker__icon" /><${RichText} text=${cur.text} /></div>
   </div>`;
 }
