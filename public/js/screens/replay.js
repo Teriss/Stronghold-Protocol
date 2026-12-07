@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { html, Button, MicroLabel, Modal, Spinner } from '../ui/components.js';
 import { BandIcon } from '../ui/gameComponents.js';
+import { BondStrip } from '../ui/bondStrip.js';
 import { LiveUnitInspector } from '../ui/liveUnitInspector.js';
 import { inspectLiveUnit, formatBuffTitle } from '../battle/unitInspect.js';
 import { mountFieldView } from '../ui/fieldHost.js';
@@ -174,7 +175,7 @@ function ShareModal({ pkg, battleIndex, onClose }) {
 // ---- main replay screen -----------------------------------------------------------------------
 
 function ReplayScreen({ pkg, initialIndex }) {
-  useData('assets', 'local');
+  const readyBonds = useData('bonds', 'assets', 'local');
   const rootRef = useRef(null);
   const hostRef = useRef(null);
   useCover(true, 'full', rootRef);
@@ -574,6 +575,37 @@ function ReplayScreen({ pkg, initialIndex }) {
   );
 
   const isBossBattle = entry?.kind === 'boss' || entry?.kind === 'hidden';
+  const bondOwnerPlayer = useMemo(() => {
+    const specPlayers = Array.isArray(entry?.spec?.players) ? entry.spec.players : [];
+    if (!specPlayers.length) return null;
+    return specPlayers.find((p) => p && p.playerId === pkg?.selfId) || specPlayers[0];
+  }, [entry, pkg?.selfId]);
+
+  const stripBonds = useMemo(() => {
+    if (!bondOwnerPlayer || !readyBonds) return [];
+    const pid = bondOwnerPlayer.playerId;
+    const liveBonds = battleRef.current?.getPlayer?.(pid)?.bonds || null;
+    const rawBonds = liveBonds || bondOwnerPlayer.bonds || {};
+    return Object.entries(rawBonds)
+      .filter(([, b]) => b && typeof b === 'object')
+      .map(([bondId, b]) => ({
+        bondId,
+        count: b.count ?? 0,
+        tier: b.tier ?? 0,
+        active: !!b.active,
+        layers: b.layers ?? 0,
+        tempLayers: Number(b.tempLayers) || 0,
+        harmony: b.harmony || 0,
+      }));
+  }, [bondOwnerPlayer, readyBonds, inspectTick, entry]);
+
+  const bondOwnerLabel = useMemo(() => {
+    if (!bondOwnerPlayer || bondOwnerPlayer.playerId === pkg?.selfId) return null;
+    const p = entry?.playerMeta?.find((x) => x.playerId === bondOwnerPlayer.playerId)
+      || pkg?.players?.find((x) => x.playerId === bondOwnerPlayer.playerId);
+    return p?.name || bondOwnerPlayer.name || null;
+  }, [bondOwnerPlayer, entry, pkg]);
+
   const leaderRankData = useMemo(() => {
     if (!isBossBattle || !battleRef.current) return null;
     const b = battleRef.current;
@@ -690,6 +722,10 @@ function ReplayScreen({ pkg, initialIndex }) {
     </header>
 
     <${LiveUnitInspector} info=${inspectedInfo} raw=${content?.sim?.raw} onClose=${() => setInspectedId(null)} />
+
+    ${readyBonds && stripBonds.length ? html`<div class="rp-bonds" data-testid="replay-bonds">
+      <${BondStrip} bonds=${stripBonds} owner=${bondOwnerLabel} onOpen=${() => {}} />
+    </div>` : null}
 
     ${leaderRankData ? html`<${LeaderRank} rows=${leaderRankData.rows} players=${leaderRankData.players}
       maxHp=${leaderRankData.maxHp} hidden=${leaderHidden} onToggle=${toggleLeaderRank} />` : null}

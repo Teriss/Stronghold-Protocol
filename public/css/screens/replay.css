@@ -563,17 +563,34 @@
   font-weight: 600;
 }
 
+/* Live bond strip under the top bar */
+.rp-bonds {
+  position: absolute;
+  top: .74rem;
+  left: .18rem;
+  right: .18rem;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.rp-bonds > * {
+  pointer-events: auto;
+  max-width: 100%;
+}
+
 /* Boss battle broadcast ticker & Top-3 leader damage ranking inside replay overlay */
 .rp-ticker {
-  top: .82rem;
+  top: 1.24rem;
   z-index: 6;
 }
 
 .rp > .ldmg {
   right: .18rem;
-  top: .95rem;
+  top: 1.24rem;
   z-index: 12;
-  max-height: calc(100% - 2.2rem);
+  max-height: calc(100% - 2.4rem);
 }
 
 /* Compatibility & outcome verification banners */
@@ -658,11 +675,16 @@
     padding: 3px 20px 3px 8px;
     font-size: 11px;
   }
+  .rp-bonds {
+    top: 38px;
+    left: 8px;
+    right: 8px;
+  }
   .rp-ticker {
-    top: 42px;
+    top: 86px;
   }
   .rp-banners {
-    top: 42px;
+    top: 96px;
   }
   .rp-banner {
     padding: 4px 10px;
