@@ -32,6 +32,7 @@ import { UnitDetailHost } from '../ui/liveUnitInspector.js';
 import { inspectLiveUnit } from '../battle/unitInspect.js';
 import { BondStrip, BondPopup } from '../ui/bondStrip.js';
 import { ReplayTicker, checkBossHitBroadcasts } from '../ui/ticker.js';
+import { LeaderRank, rankLeaderHits, loadLeaderRankHidden, saveLeaderRankHidden } from '../ui/leaderRank.js';
 import { EquipReplaceDialog, replaceRequest } from '../ui/equipReplace.js';
 import { previewGrid, previewRecord, pieceDir } from '../ui/facing.js';
 import { isHealingRange, rangeStyle } from '../ui/rangeStyle.js';
@@ -321,6 +322,12 @@ function TestScene() {
   const [tickerItems, setTickerItems] = useState([]);
   const [tickerResetKey, setTickerResetKey] = useState(0);
   const tickerSeqRef = useRef(0);
+  const [leaderHidden, setLeaderHidden] = useState(() => loadLeaderRankHidden());
+  const toggleLeaderRank = () => setLeaderHidden((v) => {
+    const next = !v;
+    saveLeaderRankHidden(next);
+    return next;
+  });
   const [battleMeta, setBattleMeta] = useState(null);
   const playerSettings = useSettings();
   const { rootClass: themeRootClass, bondsClass: themeBondsClass, style: themeStyle } = useMatchTheme(playerSettings.uiTheme);
@@ -1123,6 +1130,8 @@ function TestScene() {
           total: battle.total, finished: battle.finished, reason: battle.reason, renderer: view.kind,
           bossHp: battle.sharedBoss ? Math.ceil(battle.sharedBoss.hp) : null,
           bossMaxHp: battle.sharedBoss ? Math.ceil(battle.sharedBoss.maxHp) : null,
+          leaderRows: isBossRun && typeof battle.leaderHits === 'function' ? rankLeaderHits(battle.leaderHits(), run.players) : null,
+          leaderPlayers: isBossRun ? bossPlayers : null,
           bondLayers,
         });
       };
@@ -1369,6 +1378,9 @@ function TestScene() {
             </div>` : null}
           </div>
           <${ReplayTicker} items=${tickerItems} round=${run?.round ?? 14} resetKey=${tickerResetKey} />
+          ${run && battleStatus?.bossMaxHp > 0 && Array.isArray(battleStatus.leaderRows) ? html`<${LeaderRank}
+            rows=${battleStatus.leaderRows} players=${battleStatus.leaderPlayers}
+            maxHp=${battleStatus.bossMaxHp} hidden=${leaderHidden} onToggle=${toggleLeaderRank} />` : null}
           ${bondOpen ? html`<${BondPopup} bondId=${bondOpen.id} entry=${bondEntry} priv=${displayPriv}
             place=${bondPlace} over=${bondOpen.source === 'detail'}
             onClose=${() => setBondOpen(null)}

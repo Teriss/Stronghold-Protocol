@@ -236,6 +236,45 @@ function leaderRowThumb(row, players) {
 }
 
 /**
+ * Sort raw `battle.leaderHits()` entries into Top-N `LeaderRank` rows and enrich `standInFor` / `diy`
+ * from `specPlayers` (if provided) so stand-in and DIY avatars resolve properly in replay and test scenes.
+ * @param {any[]|null|undefined} hits
+ * @param {any[]|null|undefined} [specPlayers]
+ * @param {number} [limit]
+ */
+export function rankLeaderHits(hits, specPlayers = null, limit = 3) {
+  if (!Array.isArray(hits) || !hits.length) return [];
+  const metaByKey = new Map();
+  if (Array.isArray(specPlayers)) {
+    for (const p of specPlayers) {
+      if (!p || !p.playerId) continue;
+      for (const list of [p.board, p.hand]) {
+        if (!Array.isArray(list)) continue;
+        for (const u of list) {
+          if (u && u.uid != null) metaByKey.set(`${p.playerId}\0${u.uid}`, u);
+        }
+      }
+    }
+  }
+  return hits
+    .filter((r) => r && Number(r.dmg) > 0)
+    .map((r) => {
+      const m = metaByKey.get(`${r.pid}\0${r.uid}`);
+      return {
+        pid: r.pid,
+        uid: r.uid,
+        chess: r.chess,
+        tier: r.tier,
+        dmg: Number(r.dmg) || 0,
+        ...(r.standInFor || m?.standInFor ? { standInFor: r.standInFor || m.standInFor } : {}),
+        ...(r.diy || m?.diy ? { diy: r.diy || m.diy } : {}),
+      };
+    })
+    .sort((a, b) => (b.dmg - a.dmg) || (Number(a.uid) - Number(b.uid)))
+    .slice(0, limit);
+}
+
+/**
  * Hook-free. `rows` is m.public.leaderTop, `players` is m.public.players, `maxHp` is bossHp.max; `spot` (useLeaderRankSpot)
  * moves the list off a tall right column. Hidden: only the show button remains.
  * @param {{ rows: any[]|null|undefined, players: any[]|null|undefined, maxHp: number, hidden: boolean, onToggle: () => void, spot?: { top: number, right: number }|null }} props

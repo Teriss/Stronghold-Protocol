@@ -27,6 +27,7 @@ import {
 } from '../battle/replayToTestScene.js';
 import { simContent } from '../content.js';
 import { ReplayTicker, checkBossHitBroadcasts } from '../ui/ticker.js';
+import { LeaderRank, rankLeaderHits, loadLeaderRankHidden, saveLeaderRankHidden } from '../ui/leaderRank.js';
 import { t, N_ } from '../../../shared/i18n.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
@@ -195,6 +196,12 @@ function ReplayScreen({ pkg, initialIndex }) {
   const [dismissedBanners, setDismissedBanners] = useState({});
   const [tickerItems, setTickerItems] = useState([]);
   const [tickerResetKey, setTickerResetKey] = useState(0);
+  const [leaderHidden, setLeaderHidden] = useState(() => loadLeaderRankHidden());
+  const toggleLeaderRank = () => setLeaderHidden((v) => {
+    const next = !v;
+    saveLeaderRankHidden(next);
+    return next;
+  });
   const dismissBanner = (key) => setDismissedBanners((prev) => ({ ...prev, [key]: true }));
 
   const battleRef = useRef(null);
@@ -566,6 +573,20 @@ function ReplayScreen({ pkg, initialIndex }) {
     [inspectedId, inspectTick, content],
   );
 
+  const isBossBattle = entry?.kind === 'boss' || entry?.kind === 'hidden';
+  const leaderRankData = useMemo(() => {
+    if (!isBossBattle || !battleRef.current) return null;
+    const b = battleRef.current;
+    const maxHp = Number(b.sharedBoss?.maxHp) || 0;
+    if (!(maxHp > 0)) return null;
+    const hits = typeof b.leaderHits === 'function' ? b.leaderHits() : [];
+    const rows = rankLeaderHits(hits, entry?.spec?.players);
+    const players = Array.isArray(entry?.playerMeta) && entry.playerMeta.length
+      ? entry.playerMeta
+      : (Array.isArray(pkg?.players) ? pkg.players : (entry?.spec?.players || []));
+    return { rows, players, maxHp };
+  }, [isBossBattle, inspectTick, entry, pkg]);
+
   // Group battles by round for Dropdown 1 (回合) and Dropdown 2 (玩家视角)
   const roundGroups = useMemo(() => {
     const byRound = new Map();
@@ -669,6 +690,9 @@ function ReplayScreen({ pkg, initialIndex }) {
     </header>
 
     <${LiveUnitInspector} info=${inspectedInfo} raw=${content?.sim?.raw} onClose=${() => setInspectedId(null)} />
+
+    ${leaderRankData ? html`<${LeaderRank} rows=${leaderRankData.rows} players=${leaderRankData.players}
+      maxHp=${leaderRankData.maxHp} hidden=${leaderHidden} onToggle=${toggleLeaderRank} />` : null}
 
     <${ReplayTicker} items=${tickerItems} round=${currentRound} resetKey=${tickerResetKey} />
 

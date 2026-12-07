@@ -375,6 +375,12 @@
   z-index: 7;
 }
 
+.ts-hud > .ldmg {
+  right: 12px;
+  top: 96px;
+  z-index: 7;
+}
+
 .ts-boss-pill {
   border-color: rgba(242, 166, 90, 0.45);
 }

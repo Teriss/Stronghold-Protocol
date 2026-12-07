@@ -563,10 +563,17 @@
   font-weight: 600;
 }
 
-/* Boss battle broadcast ticker inside replay overlay */
+/* Boss battle broadcast ticker & Top-3 leader damage ranking inside replay overlay */
 .rp-ticker {
   top: .82rem;
   z-index: 6;
+}
+
+.rp > .ldmg {
+  right: .18rem;
+  top: .95rem;
+  z-index: 12;
+  max-height: calc(100% - 2.2rem);
 }
 
 /* Compatibility & outcome verification banners */
