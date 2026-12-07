@@ -248,7 +248,7 @@ export function rankLeaderHits(hits, specPlayers = null, limit = 3) {
   if (Array.isArray(specPlayers)) {
     for (const p of specPlayers) {
       if (!p || !p.playerId) continue;
-      for (const list of [p.board, p.hand]) {
+      for (const list of [p.units, p.board, p.hand]) {
         if (!Array.isArray(list)) continue;
         for (const u of list) {
           if (u && u.uid != null) metaByKey.set(`${p.playerId}\0${u.uid}`, u);
@@ -260,6 +260,7 @@ export function rankLeaderHits(hits, specPlayers = null, limit = 3) {
     .filter((r) => r && Number(r.dmg) > 0)
     .map((r) => {
       const m = metaByKey.get(`${r.pid}\0${r.uid}`);
+      const skin = r.skin || m?.skin || null;
       return {
         pid: r.pid,
         uid: r.uid,
@@ -268,6 +269,7 @@ export function rankLeaderHits(hits, specPlayers = null, limit = 3) {
         dmg: Number(r.dmg) || 0,
         ...(r.standInFor || m?.standInFor ? { standInFor: r.standInFor || m.standInFor } : {}),
         ...(r.diy || m?.diy ? { diy: r.diy || m.diy } : {}),
+        ...(typeof skin === 'string' && skin ? { skin } : {}),
       };
     })
     .sort((a, b) => (b.dmg - a.dmg) || (Number(a.uid) - Number(b.uid)))
@@ -302,7 +304,7 @@ export function LeaderRank({ rows, players, maxHp, hidden, onToggle, spot = null
       ${list.map((row) => {
         const { rec, title } = leaderRowThumb(row, players);
         return html`<li key=${`${row.pid}:${row.uid}`} class="ldmg__row">
-          <${UnitThumb} kind="chess" id=${row.chess} tier=${row.tier} size="xs" ownerId=${row.pid} rec=${rec} title=${title} />
+          <${UnitThumb} kind="chess" id=${row.chess} tier=${row.tier} size="xs" ownerId=${row.pid} rec=${rec} skin=${row.skin || null} title=${title} />
           <span class="ldmg__name">${names.get(row.pid) || row.pid}</span>
           <span class="ldmg__share" title=${t('对领袖伤害占比')}><${Icon} name="sword" />${`${leaderSharePct(row.dmg, maxHp)}%`}</span>
         </li>`;
