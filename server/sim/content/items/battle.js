@@ -331,11 +331,11 @@ function hammerRefresh(battle, rt, u, hs) {
   if (!hs.scope) return;
   const p = hammerParams(hs, 'aspd');
   const v = p ? num(p.attack_speed) * hammerMul(battle, rt, u, hs, 'aspd') : 0;
-  // 每有一种带有特殊效果的维式重锤，攻击力 +atk_per_hammer. Only while deployed. Default 蒸汽之心 has no such field.
+  // 终极维式重锤: base 1 + distinct special hammer types on the field, each × atk_per_hammer. Only while deployed.
   let atk = 0;
   if (hs.regulation && hs.steam > 0 && onField(u)) {
     const per = num(hs.steamP && hs.steamP.atk_per_hammer);
-    if (per) atk = per * fieldHammers(battle, rt, u.ownerId).size * hs.steam;
+    if (per) atk = per * (1 + fieldHammers(battle, rt, u.ownerId).size) * hs.steam;
   }
   if (v === hs.aspdCur && atk === hs.atkCur) return;
   hs.aspdCur = v;

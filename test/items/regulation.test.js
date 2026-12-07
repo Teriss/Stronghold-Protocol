@@ -793,12 +793,17 @@ test('维式重锤 specials and 终极维式重锤 grant field hammers without d
   close(d2, 1000 - 200 * (1 - palsy.def_penetrate), 'penetrate');
 
   const steam = bb(A('6_11'), 'act1autochess_equip_acarm079_global_buff');
+  const alone = fight({ items: [A('6_11')], foes: [] });
+  alone.step(1);
+  alone.run(0.6);
+  close(unit(alone).s.atk, 500 * (1 + steam.atk_per_hammer), 'steam base 1 count');
+
   const owned = fight({ items: [A('6_11'), A('3_09')], foes: [] });
   owned.step(1);
   owned.run(0.6);
   const uo = unit(owned);
   assert.equal(uo.s.aspd, 100 + haste.attack_speed, 'own copy is not doubled');
-  close(uo.s.atk, 500 * (1 + 0.25 + steam.atk_per_hammer), 'steam atk');
+  close(uo.s.atk, 500 * (1 + 0.25 + 2 * steam.atk_per_hammer), 'steam atk (base 1 + 1 hammer)');
 
   const shared = fight({
     foes: [],
@@ -812,7 +817,7 @@ test('维式重锤 specials and 终极维式重锤 grant field hammers without d
   shared.run(0.6);
   const us = unit(shared);
   assert.equal(us.s.aspd, 100 + steam.attack_speed);
-  close(us.s.atk, 500 * (1 + steam.atk_per_hammer), 'field hammer');
+  close(us.s.atk, 500 * (1 + 2 * steam.atk_per_hammer), 'field hammer (base 1 + 1 hammer)');
 });
 
 test('a token is not an operator, so installItem does nothing', () => {
