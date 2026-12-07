@@ -574,15 +574,14 @@ const BY_BUFF = {
       }
     }, { immediate: true });
   },
-  // 灵巧涡轮手套: after deploy, +attack_speed ASPD per second, cap atk_speed_layer_max. [ASSUMED] "失去该效果" clears the
-  // stacks when damage is taken (a 流失 is not 受到伤害) and they build again; a new deployment starts from zero.
-  // A lent copy does not tick: the official child buff is created only when autochess_share_equip_flag is not set.
+  // 灵巧涡轮手套: after deploy, +attack_speed ASPD per second, cap atk_speed_layer_max. Real HP damage removes the
+  // effect for the rest of the current deployment (no rebuild until redeploy; 流失 is not 受到伤害).
+  // A lent copy starts ticking immediately on grant and clears on HP damage or lend expiry, without rebuilding on redeploy.
   act3autochess_equip_acarm132_global_buff(battle, u, p, S) {
-    if (S.lent) return;
     const step = num(p.attack_speed);
     const cap = Math.max(1, Math.floor(num(p.atk_speed_layer_max, 20)));
     if (!step) return;
-    const st = { n: 0, seq: u.deploySeq };
+    const st = { n: 0, seq: u.deploySeq, broken: false };
     const key = S.key('glove');
     const apply = () => {
       if (st.n > 0) S.buff(u, { key, mods: { aspd: step * st.n }, persist: true, allowDead: true, refresh: 'replace' });
@@ -590,20 +589,24 @@ const BY_BUFF = {
     };
     S.every(1, () => {
       if (!onField(u)) return;
-      if (u.deploySeq !== st.seq) { st.seq = u.deploySeq; st.n = 0; }
-      if (st.n < cap) { st.n++; apply(); }
+      if (!S.lent && u.deploySeq !== st.seq) { st.seq = u.deploySeq; st.n = 0; st.broken = false; }
+      if (!st.broken && st.n < cap) { st.n++; apply(); }
     });
     S.on('damaged', (c) => {
-      if (c.target !== u || !(c.amount > 0) || isHpLoss(c.dmg) || st.n === 0) return;
+      if (c.target !== u || !(c.amount > 0) || isHpLoss(c.dmg) || st.broken) return;
       st.n = 0;
+      st.broken = true;
       apply();
     });
-    S.on('deploy', (c) => {
-      if (c.unit !== u) return;
-      st.seq = u.deploySeq;
-      st.n = 0;
-      apply();
-    });
+    if (!S.lent) {
+      S.on('deploy', (c) => {
+        if (c.unit !== u) return;
+        st.seq = u.deploySeq;
+        st.n = 0;
+        st.broken = false;
+        apply();
+      });
+    }
   },
   // 乌萨斯呼吸器: block_cnt_cell and atk_cell × stacks, cap layer_max. [ASSUMED] the deployment already in progress is
   // stack 1; the same deploySeq does not add another, and each later deployment adds one.
