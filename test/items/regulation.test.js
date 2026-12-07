@@ -370,7 +370,12 @@ test('驱逐者警棍 / 瓦斯: controlled targets take more, and control in ran
   h.b.applyStatus(e, 'stun', { duration: 2 });
   const hp = e.hp;
   h.b.dealDamage(unit(h), e, { amount: 1000, type: 'true' });
-  close(hp - e.hp, 1000 * bat.damage_scale, 'baton');
+  close(hp - e.hp, 1000 * bat.damage_scale, 'baton on stun');
+  h.b.removeBuff(e, 'stun');
+  h.b.applyStatus(e, 'cold', { duration: 2 });
+  const hpCold = e.hp;
+  h.b.dealDamage(unit(h), e, { amount: 1000, type: 'true' });
+  close(hpCold - e.hp, 1000 * bat.damage_scale, 'baton on cold (status-resistable)');
   const h2 = fight({ items: [A('5_12')], foes: [[10, 5]] });
   h2.step(1);
   const e2 = h2.enemies()[0];

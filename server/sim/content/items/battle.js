@@ -47,6 +47,7 @@ import {
   isMember, bondActive, activeBondIds, isGroundOp, frontTile, alliesAround, passiveBuff, fxOn, battleStore, contentInfo, itemsOf, directMods, bodyInRadius,
 } from '../support/index.js';
 import { bodyInRange } from '../../body.js';
+import { RESIST_STATUSES } from '../../buffs.js';
 import { mitigate, hasHp, periodicDamage, isHpLoss, damageAttackType } from '../../attack.js';
 import { hypot } from '../../detmath.js';
 
@@ -472,14 +473,14 @@ function onDamageEnemies(S, u, fn) {
 function inAttackRange(u, target) {
   return !!(u && target && bodyInRange(target, u.rangeKeySet || u.rangeKeys));
 }
-/** 晕眩 / 冻结 / 恐惧. `flags.stun` is also set by freeze, sleep and levitate, so a real stun is the stun buff. */
-function hardControl(t) {
-  if (!t) return false;
-  const f = t.s && t.s.flags;
-  if (f && (f.freeze || f.fear)) return true;
-  const bs = t.buffs;
+/** Any status shortened by 抵抗 (plus 麻痹), matching CheckContainsStatusResistableBuff. */
+function hasResistableStatus(t) {
+  const bs = t && t.buffs;
   if (!bs) return false;
-  for (let i = 0; i < bs.length; i++) if ((bs[i].status ?? bs[i].key) === 'stun') return true;
+  for (let i = 0; i < bs.length; i++) {
+    const k = bs[i].status ?? bs[i].key;
+    if (RESIST_STATUSES.has(k) || k === 'palsy') return true;
+  }
   return false;
 }
 const RIOT = new Set(['stun', 'freeze', 'fear']);
@@ -737,13 +738,13 @@ const BY_BUFF = {
       if (c.target.s && c.target.s.flags.burstLock) c.dmg.mul *= sc;
     });
   },
-  // 驱逐者警棍: damage × damage_scale against 晕眩 / 冻结 / 恐惧. flags.stun alone is not a stun.
+  // 驱逐者警棍 / 防暴装备: damage × damage_scale against any target carrying a status-resistable abnormal status.
   act3autochess_equip_acarm144_global_buff(battle, u, p, S) {
     const sc = num(p.damage_scale, 1);
     if (sc === 1) return;
     S.on('hit', (c) => {
       if (c.source !== u || !c.target || !c.dmg || c.dmg.type === 'element' || isProc(c.dmg)) return;
-      if (hardControl(c.target)) c.dmg.mul *= sc;
+      if (hasResistableStatus(c.target)) c.dmg.mul *= sc;
     });
   },
   // 驱逐者瓦斯: stun / freeze / fear on an enemy in attack range lasts × (1 + one_minus_status_resistance).
