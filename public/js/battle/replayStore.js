@@ -320,7 +320,42 @@ function sanitizeExpected(raw) {
 export function sanitizeSpec(raw) {
   if (!isObj(raw)) return null;
   if (typeof raw.stageId !== 'string' || !raw.stageId) return null;
+  if (raw.seed !== undefined && !(typeof raw.seed === 'number' && Number.isFinite(raw.seed)) && !(typeof raw.seed === 'string' && raw.seed.length)) return null;
   if (!Array.isArray(raw.players) || !raw.players.length || raw.players.length > 8) return null;
+  for (const p of raw.players) {
+    if (!isObj(p)) return null;
+    if (typeof p.playerId !== 'string' || !p.playerId.trim()) return null;
+    if (p.units !== undefined) {
+      if (!Array.isArray(p.units)) return null;
+      for (const u of p.units) {
+        if (!isObj(u)) return null;
+        const uidStr = u.chessId || u.tokenId || u.id;
+        if (typeof uidStr !== 'string' || !uidStr.trim()) return null;
+        if (u.row !== undefined && !Number.isFinite(Number(u.row))) return null;
+        if (u.col !== undefined && !Number.isFinite(Number(u.col))) return null;
+        if (u.items !== undefined && !Array.isArray(u.items)) return null;
+      }
+    }
+    if (p.bonds !== undefined && !isObj(p.bonds)) return null;
+  }
+  if (raw.spawns !== undefined) {
+    if (!Array.isArray(raw.spawns)) return null;
+    for (const sp of raw.spawns) {
+      if (!isObj(sp)) return null;
+      if (typeof sp.enemyKey !== 'string' || !sp.enemyKey.trim()) return null;
+      if (sp.time !== undefined && !Number.isFinite(Number(sp.time))) return null;
+    }
+  }
+  if (raw.routes !== undefined) {
+    if (!Array.isArray(raw.routes)) return null;
+    for (const rt of raw.routes) {
+      if (!isObj(rt)) return null;
+    }
+  }
+  if (raw.boss !== undefined && raw.boss !== null) {
+    if (!isObj(raw.boss)) return null;
+    if (raw.boss.poolMax !== undefined && !(Number.isFinite(Number(raw.boss.poolMax)) && Number(raw.boss.poolMax) > 0)) return null;
+  }
   const cloned = deepClone(raw);
   delete cloned.scripts;
   delete cloned.token;
@@ -382,7 +417,12 @@ export function normalizeReplayPackage(raw, { markImported = false } = {}) {
     throw err;
   }
   const battlesRaw = Array.isArray(raw.battles) ? raw.battles.slice(0, MAX_BATTLES_PER_MATCH) : [];
-  const battles = battlesRaw.map(normalizeBattleEntry).filter(Boolean);
+  const battles = [];
+  for (let i = 0; i < battlesRaw.length; i++) {
+    const entry = normalizeBattleEntry(battlesRaw[i], i);
+    if (!entry) throw new Error('invalid-replay-spec');
+    battles.push(entry);
+  }
   if (!battles.length) throw new Error('empty-replay');
 
   const id = str(raw.id, 96) || `imp.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 6)}`;

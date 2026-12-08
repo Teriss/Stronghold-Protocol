@@ -73,7 +73,7 @@ export function createSimWorker({ loadSim, prepareScripts = browserScripts } = {
       case 'unitInspect': return host.unitInspect(args[0]);
       case 'ownerOps': return host.ownerOps(args[0]);
       case 'fieldMeta': return host.battle?.fieldMeta() || { units: [] };
-      case 'syncPool': host.syncPool(...args); return true;
+      case 'syncPool': host.syncPool(...args); return { tick: host.battle?.tickCount || 0 };
       case 'stopMetrics':
         workerMetrics?.stop?.();
         workerMetrics = null;

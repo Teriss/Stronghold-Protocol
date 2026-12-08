@@ -1068,8 +1068,9 @@ export function createBattleRunner(deps) {
       e.t0 = clock() - (e.elapsed / e.speed) * 1000;
       if (lastPool) {
         const acked = lastPool.acked ? lastPool.acked[e.fieldId] : undefined;
-        emit('replay:pool', { battleId: e.battleId, tick: e.battle.tickCount || 0, hp: lastPool.hp, acked });
-        await e.host.syncPool(lastPool.hp, acked);
+        const res = await e.host.syncPool(lastPool.hp, acked);
+        const tick = (res && Number.isFinite(res.tick)) ? res.tick : (e.battle?.tickCount || 0);
+        emit('replay:pool', { battleId: e.battleId, tick, hp: lastPool.hp, acked });
       }
       if (e.endReason) await endBattle(e);
       // silent catch-up to the field's clock before it is shown (a reconnect / observing a running field) — for the view
@@ -1118,8 +1119,17 @@ export function createBattleRunner(deps) {
     for (const e of [...entries.values(), ...pending.values()]) {
       if (e.battle && !e.failed) {
         const acked = msg.acked ? msg.acked[e.fieldId] : undefined;
-        emit('replay:pool', { battleId: e.battleId, tick: e.battle.tickCount || 0, hp: msg.hp, acked });
-        e.host.syncPool(msg.hp, acked);
+        const res = e.host.syncPool(msg.hp, acked);
+        if (e.host.remote && res && typeof res.then === 'function') {
+          res.then((r) => {
+            if (e.failed) return;
+            const tick = (r && Number.isFinite(r.tick)) ? r.tick : (e.battle?.tickCount || 0);
+            emit('replay:pool', { battleId: e.battleId, tick, hp: msg.hp, acked });
+          });
+        } else {
+          const tick = (res && Number.isFinite(res.tick)) ? res.tick : (e.battle?.tickCount || 0);
+          emit('replay:pool', { battleId: e.battleId, tick, hp: msg.hp, acked });
+        }
       }
     }
     emit('pool', msg);
@@ -1175,13 +1185,15 @@ export function createBattleRunner(deps) {
 
   /** End an entry's battle with its b.end reason; an authority reports it at once. */
   function endBattle(e) {
-    emit('replay:end', { battleId: e.battleId, tick: e.battle?.tickCount || 0, reason: e.endReason });
-    if (e.host.remote) return e.host.forceEnd(e.endReason).then(() => {
+    if (e.host.remote) return e.host.forceEnd(e.endReason).then((res) => {
       if (e.failed || (!entries.has(e.battleId) && !pending.has(e.battleId))) return;
+      const tick = (res && Number.isFinite(res.tick)) ? res.tick : (e.battle?.tickCount || 0);
+      emit('replay:end', { battleId: e.battleId, tick, reason: e.endReason });
       e.meter = e.host.meter;
       if (isShown(e)) emitFrame(e, false);
       finished(e); flushLeaks(); schedule();
     }, err => failWorker(e, err));
+    emit('replay:end', { battleId: e.battleId, tick: e.battle?.tickCount || 0, reason: e.endReason });
     if (!e.battle.finished) {
       try { e.host.forceEnd(e.endReason); } catch { /* ignore */ }
     }

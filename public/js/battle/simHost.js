@@ -66,10 +66,16 @@ export class InPageSimHost {
       ...(u.def?.diyFor && u.def.loadout?.diy ? { diy: { ...u.def.loadout.diy } } : {}),
     }));
   }
-  syncPool(hp, acked) { this.battle?.sharedBoss?.sync?.(hp, acked); }
+  syncPool(hp, acked) {
+    this.battle?.sharedBoss?.sync?.(hp, acked);
+    return { tick: this.battle?.tickCount || 0 };
+  }
   /** 联防: one helper gave its half up (server `b.surrender`); the local replica drops that side too. */
   surrenderPlayer(pid) { this.battle?.surrenderPlayer?.(pid); }
-  forceEnd(reason) { this.battle?.forceEnd(reason); }
+  forceEnd(reason) {
+    this.battle?.forceEnd(reason);
+    return { tick: this.battle?.tickCount || 0 };
+  }
   stop() { this.battle = null; }
 }
 
@@ -209,9 +215,12 @@ export class WorkerSimHost {
     return this.inspectCache.get(id) || null;
   }
   ownerOps(pid) { return this._ops?.[pid] || this.packet?.ops?.[pid] || []; }
-  syncPool(hp, acked) { return this.rpc('syncPool', [hp, acked]).catch(() => {}); }
+  syncPool(hp, acked) { return this.rpc('syncPool', [hp, acked]).catch(() => null); }
   async surrenderPlayer(pid) { this.accept(await this.rpc('surrender', [pid])); }
-  async forceEnd(reason) { this.accept(await this.rpc('forceEnd', [reason])); }
+  async forceEnd(reason) {
+    const pkt = this.accept(await this.rpc('forceEnd', [reason]));
+    return { tick: pkt?.state?.tickCount ?? (this.battle?.tickCount || 0) };
+  }
   stop(err = failure('PLUGIN_WORKER_STOPPED', 'simulation worker stopped')) {
     if (this.stopped) return;
     this.stopped = true;

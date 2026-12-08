@@ -170,6 +170,7 @@ function backToLobby() {
   identity.rememberMatch(null);
   identity.setSpectating(false);
   clearTimeout(restoreTimer);
+  resetActiveReplayCapture(null);
   const s = store.get();
   if (s.room || s.match.public) closeAllDialogs();
   store.set({ room: null, match: emptyMatch(), ticker: [], emotes: [], chat: null });
