@@ -309,6 +309,7 @@ function ReplayScreen({ pkg, initialIndex }) {
   const wantPluginsKey = Array.isArray(pkg?.content?.plugins) ? pkg.content.plugins.join(',') : '';
   useEffect(() => {
     let active = true;
+    const prevContentObj = typeof data.getContent === 'function' ? data.getContent() : null;
     const prevContent = data.contentId();
     const files = [...SIM_DATA_FILES, 'config', 'bosses'];
     const verEntry = versionById(versionId) || versionById(DEFAULT_VERSION);
@@ -437,8 +438,8 @@ function ReplayScreen({ pkg, initialIndex }) {
     })().catch(() => { if (active) setLoadErr(true); });
     return () => {
       active = false;
-      if (data.contentId() !== prevContent && String(data.contentId() || '').startsWith('replay:')) {
-        data.setContent(null);
+      if (data.contentId() !== prevContent && (String(data.contentId() || '').startsWith('replay:') || data.contentId() === null)) {
+        data.setContent(prevContentObj);
       }
     };
   }, [versionId, wantCs, wantPluginsKey]);

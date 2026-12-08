@@ -437,6 +437,8 @@ export function createDataStore(opts = {}) {
     load,
     /** A content set's files instead of the server's, or the server's again (null) — see the header. */
     setContent,
+    /** Snapshot of the currently active content set (so temporary overlays like replay can restore it cleanly). */
+    getContent: () => content,
     /** The id of the content set the files come from (its cs), or null. The open roster memos key on it
      *  (loadout.js, ownership.js; PR #852): a room version switch (versions M1) must change it or join their deps. */
     contentId: () => content?.id ?? null,
