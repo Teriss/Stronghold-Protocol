@@ -107,20 +107,115 @@
   color: #eef4f2;
 }
 
+.rp-plugins-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .rp-plugins-badge {
   display: inline-flex;
   align-items: center;
-  padding: .04rem .1rem;
+  padding: .05rem .11rem;
   border: 1px solid rgba(47, 207, 164, .45);
   border-radius: .04rem;
   background: rgba(47, 207, 164, .14);
   color: #8bf5d4;
-  font-size: .12rem;
+  font-size: .125rem;
   font-weight: 600;
   white-space: nowrap;
-  max-width: 3.4rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+
+.rp-plugins-badge:hover,
+.rp-plugins-badge.is-pinned {
+  background: rgba(47, 207, 164, .26);
+  border-color: #2fcfa4;
+  color: #d8fff2;
+}
+
+.rp-plugins-pop {
+  position: absolute;
+  top: calc(100% + .08rem);
+  left: 0;
+  min-width: 2.6rem;
+  max-width: 4.2rem;
+  padding: .1rem .12rem;
+  border: 1px solid rgba(110, 231, 183, .38);
+  border-radius: .06rem;
+  background: rgba(10, 17, 20, .96);
+  box-shadow: 0 .08rem .24rem rgba(0, 0, 0, .6);
+  z-index: 40;
+  user-select: text;
+}
+
+.rp-plugins-pop__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .1rem;
+  margin-bottom: .08rem;
+  padding-bottom: .05rem;
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+  font-size: .125rem;
+  font-weight: 600;
+  color: #8bf5d4;
+}
+
+.rp-plugins-pop__hint {
+  font-size: .11rem;
+  font-weight: 400;
+  color: #8fa6a0;
+}
+
+.rp-plugins-pop__x {
+  border: 0;
+  background: transparent;
+  color: #9cb0aa;
+  font-size: .15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rp-plugins-pop__x:hover {
+  color: #fff;
+}
+
+.rp-plugins-pop__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: .06rem;
+}
+
+.rp-plugins-pop__item {
+  display: flex;
+  flex-direction: column;
+  gap: .01rem;
+}
+
+.rp-plugins-pop__item strong {
+  font-size: .135rem;
+  color: #eef4f2;
+}
+
+.rp-plugins-pop__meta {
+  font-family: var(--font-num, monospace);
+  font-size: .115rem;
+  color: #9cb0aa;
+}
+
+.rp-plugins-pop__cs {
+  margin-top: .08rem;
+  padding-top: .06rem;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  font-family: var(--font-num, monospace);
+  font-size: .105rem;
+  color: #7d948e;
+  word-break: break-all;
 }
 
 /* Live unit stats & Buff inspector */

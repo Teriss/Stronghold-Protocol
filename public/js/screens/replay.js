@@ -176,6 +176,20 @@ function ShareModal({ pkg, battleIndex, onClose }) {
 
 const isContentHash64 = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v);
 
+function normalizePluginTag(p) {
+  if (!p) return null;
+  if (typeof p === 'string') {
+    const at = p.indexOf('@');
+    const id = at > 0 ? p.slice(0, at) : p;
+    const version = at > 0 ? p.slice(at + 1) : null;
+    return { id, name: id, version };
+  }
+  if (typeof p === 'object' && typeof p.id === 'string' && p.id) {
+    return { id: p.id, name: p.name || p.id, version: p.version || null };
+  }
+  return null;
+}
+
 async function fetchReplayContentSetFromIndex(indexUrl, files, fallbackPrefix) {
   const idxRes = await fetch(indexUrl, { cache: 'no-cache' });
   if (!idxRes.ok) return null;
@@ -198,7 +212,7 @@ async function fetchReplayContentSetFromIndex(indexUrl, files, fallbackPrefix) {
     } catch { /* optional */ }
   }
   const plugins = Array.isArray(index.plugins)
-    ? index.plugins.map((p) => (typeof p === 'string' ? p : (p?.id ? `${p.id}${p.version ? `@${p.version}` : ''}` : null))).filter(Boolean)
+    ? index.plugins.map(normalizePluginTag).filter(Boolean)
     : [];
   return { loaded, bounds, cs: index.cs || null, plugins };
 }
@@ -213,6 +227,8 @@ function ReplayScreen({ pkg, initialIndex }) {
   const [content, setContent] = useState(null);
   const [loadErr, setLoadErr] = useState(false);
   const [pluginStatus, setPluginStatus] = useState(null);
+  const [pluginsPopOpen, setPluginsPopOpen] = useState(false);
+  const [pluginsPopHover, setPluginsPopHover] = useState(false);
   const [view, setView] = useState(null);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
@@ -338,7 +354,15 @@ function ReplayScreen({ pkg, initialIndex }) {
               if (r.ok) loaded[name] = await r.json();
             }
           }));
-          loadedPlugin = { loaded, bounds: curSim.bounds ?? null, cs: curSim.cs, matched: true, missing: [], mismatched: [], plugins: wantPlugins };
+          loadedPlugin = {
+            loaded,
+            bounds: curSim.bounds ?? null,
+            cs: curSim.cs,
+            matched: true,
+            missing: [],
+            mismatched: [],
+            plugins: wantPlugins.map(normalizePluginTag).filter(Boolean),
+          };
         } else {
           // 1. Try server's cached /cs/<cs16>/index.json first (no synthesis needed if recently used).
           if (isContentHash64(wantCs)) {
@@ -351,7 +375,7 @@ function ReplayScreen({ pkg, initialIndex }) {
                   matched: true,
                   missing: [],
                   mismatched: [],
-                  plugins: fromCache.plugins?.length ? fromCache.plugins : wantPlugins,
+                  plugins: fromCache.plugins?.length ? fromCache.plugins : wantPlugins.map(normalizePluginTag).filter(Boolean),
                 };
               }
             } catch { /* fall through to on-demand synthesis */ }
@@ -374,8 +398,8 @@ function ReplayScreen({ pkg, initialIndex }) {
                   const fetched = await fetchReplayContentSetFromIndex(info.indexUrl, files, fallbackPrefix);
                   if (fetched) {
                     const resolvedPlugins = Array.isArray(info.plugins) && info.plugins.length
-                      ? info.plugins.map((p) => `${p.id}${p.version ? `@${p.version}` : ''}`)
-                      : (fetched.plugins?.length ? fetched.plugins : wantPlugins);
+                      ? info.plugins.map(normalizePluginTag).filter(Boolean)
+                      : (fetched.plugins?.length ? fetched.plugins : wantPlugins.map(normalizePluginTag).filter(Boolean));
                     loadedPlugin = {
                       ...fetched,
                       cs: info.cs || fetched.cs || wantCs,
@@ -854,13 +878,31 @@ function ReplayScreen({ pkg, initialIndex }) {
           </select>
         </label>
 
-        ${pluginStatus?.loaded && pluginStatus.plugins?.length ? html`<span
-          class="rp-plugins-badge"
-          data-testid="replay-active-plugins"
-          title=${`${t('回放已生效的玩法插件')}：\n${pluginStatus.plugins.join('\n')}${pluginStatus.cs ? `\ncs: ${pluginStatus.cs}` : ''}`}
-        >${t('已生效插件')}：${pluginStatus.plugins.length <= 3
-          ? pluginStatus.plugins.map((p) => p.split('@')[0]).join(' · ')
-          : `${pluginStatus.plugins.slice(0, 2).map((p) => p.split('@')[0]).join(' · ')} +${pluginStatus.plugins.length - 2}`}</span>` : null}
+        ${pluginStatus?.loaded && pluginStatus.plugins?.length ? html`<div
+          class="rp-plugins-wrap"
+          onMouseEnter=${() => setPluginsPopHover(true)}
+          onMouseLeave=${() => setPluginsPopHover(false)}
+        >
+          <button
+            type="button"
+            class=${cx('rp-plugins-badge', pluginsPopOpen && 'is-pinned')}
+            data-testid="replay-active-plugins"
+            onClick=${() => setPluginsPopOpen((v) => !v)}
+          >${t('已生效插件')} (${pluginStatus.plugins.length})</button>
+          ${(pluginsPopOpen || pluginsPopHover) ? html`<div class="rp-plugins-pop" data-testid="replay-plugins-popover">
+            <div class="rp-plugins-pop__head">
+              <span>${t('已生效的玩法插件')}</span>
+              ${pluginsPopOpen ? html`<button type="button" class="rp-plugins-pop__x" aria-label=${t('关闭')} onClick=${() => setPluginsPopOpen(false)}>×</button>` : html`<span class="rp-plugins-pop__hint">${t('点击固定')}</span>`}
+            </div>
+            <ul class="rp-plugins-pop__list">
+              ${pluginStatus.plugins.map((p) => html`<li key=${p.id} class="rp-plugins-pop__item">
+                <strong>${p.name}</strong>
+                <span class="rp-plugins-pop__meta">${p.id}${p.version ? `@${p.version}` : ''}</span>
+              </li>`)}
+            </ul>
+            ${pluginStatus.cs ? html`<div class="rp-plugins-pop__cs">cs: ${pluginStatus.cs}</div>` : null}
+          </div>` : null}
+        </div>` : null}
       </div>
 
       <div class="rp-top__right">
@@ -879,18 +921,20 @@ function ReplayScreen({ pkg, initialIndex }) {
       </div>` : null}
 
       ${((compat.appVersionMismatch && !dismissedBanners.ver)
-        || ((pluginStatus?.missing?.length || pluginStatus?.mismatched?.length || compat.missingContentSet) && !dismissedBanners.cs)
+        || ((pluginStatus?.missing?.length || pluginStatus?.mismatched?.length || (pluginStatus?.loaded && pluginStatus.matched === false) || (!pluginStatus?.loaded && compat.missingContentSet)) && !dismissedBanners.cs)
         || (outcomeMismatch && !dismissedBanners.outcome)) ? html`<div class="rp-banners">
         ${compat.appVersionMismatch && !dismissedBanners.ver ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-ver-warn">
           <span>${t('此回放由 {v} 录制，结果可能与原局不同', { v: compat.recordedAppVersion })}</span>
           <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('ver')}>×</button>
         </div>` : null}
-        ${(pluginStatus?.missing?.length || pluginStatus?.mismatched?.length || compat.missingContentSet) && !dismissedBanners.cs ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-cs-warn">
+        ${(pluginStatus?.missing?.length || pluginStatus?.mismatched?.length || (pluginStatus?.loaded && pluginStatus.matched === false) || (!pluginStatus?.loaded && compat.missingContentSet)) && !dismissedBanners.cs ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-cs-warn">
           <span>${pluginStatus?.missing?.length
             ? t('缺少玩法插件（{list}），已尝试以当前官方数据回放', { list: pluginStatus.missing.join('、') })
             : pluginStatus?.mismatched?.length
               ? t('插件版本不一致（{list}），结果可能与原局不同', { list: pluginStatus.mismatched.map((m) => `${m.id} ${m.expected}→${m.actual}`).join('、') })
-              : t('此回放引用了未安装的内容集（{cs}），已尝试以当前数据回放', { cs: compat.missingContentSet.length > 16 ? `${compat.missingContentSet.slice(0, 12)}…` : compat.missingContentSet })}</span>
+              : (pluginStatus?.loaded && pluginStatus.matched === false)
+                ? t('已按需加载全部插件，但基础数据版本已更新（原 {cs}），结果可能略有差异', { cs: String(wantCs || '').slice(0, 12) + '…' })
+                : t('此回放引用了未安装的内容集（{cs}），已尝试以当前数据回放', { cs: compat.missingContentSet.length > 16 ? `${compat.missingContentSet.slice(0, 12)}…` : compat.missingContentSet })}</span>
           <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('cs')}>×</button>
         </div>` : null}
         ${outcomeMismatch && !dismissedBanners.outcome ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-outcome-warn">

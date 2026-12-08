@@ -103,7 +103,16 @@ export function createReplayContentHandler({ registry = null, contents = null } 
       }
 
       const expectedCs = isContentHash(body.expectedCs) ? body.expectedCs : null;
+      const specs = parsePluginSpecs(body.plugins);
       if (expectedCs && contents.file(csUrlPart(expectedCs), 'index.json')) {
+        const cachedPlugins = specs.map((sp) => {
+          const p = registry.plugin(sp.id);
+          return {
+            id: sp.id,
+            name: p?.manifest?.name || sp.id,
+            version: p?.manifest?.version || sp.version || null,
+          };
+        });
         sendJson(req, res, 200, {
           ok: true,
           cs: expectedCs,
@@ -112,6 +121,7 @@ export function createReplayContentHandler({ registry = null, contents = null } 
           missing: [],
           mismatched: [],
           indexUrl: `/cs/${csUrlPart(expectedCs)}/index.json`,
+          plugins: cachedPlugins,
         });
         return;
       }
@@ -119,7 +129,6 @@ export function createReplayContentHandler({ registry = null, contents = null } 
       const version = typeof body.version === 'string' && versionById(body.version)
         ? versionById(body.version).id
         : DEFAULT_VERSION;
-      const specs = parsePluginSpecs(body.plugins);
       const settings = isObj(body.settings) ? { ...body.settings } : {};
       const missing = [];
       const mismatched = [];
@@ -190,7 +199,11 @@ export function createReplayContentHandler({ registry = null, contents = null } 
         missing: [],
         mismatched,
         indexUrl: `/cs/${csUrlPart(cs)}/index.json`,
-        plugins: (resolved.set.plugins || []).map((p) => ({ id: p.id, version: p.version })),
+        plugins: (resolved.set.plugins || []).map((p) => ({
+          id: p.id,
+          name: registry.plugin(p.id)?.manifest?.name || p.id,
+          version: p.version,
+        })),
       });
     },
   };
