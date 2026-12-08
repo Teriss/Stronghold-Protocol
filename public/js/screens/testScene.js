@@ -26,7 +26,7 @@ import { ToastHost, toast } from '../ui/toasts.js';
 import { chessAvatarUrl, enemyIconUrl, itemIconUrl } from '../ui/assetUrls.js';
 import { mountFieldView } from '../ui/fieldHost.js';
 import { FacingWheel, holdPiece, setPieceDir, showRange, syncPieceDirs, useTileScreen } from '../ui/facingWheel.js';
-import { Underframe, underframeRect, TempRowNotice } from '../ui/underframe.js';
+import { Underframe, underframeRect } from '../ui/underframe.js';
 import { resolveDetail } from '../ui/detailPanel.js';
 import { UnitDetailHost } from '../ui/liveUnitInspector.js';
 import { inspectLiveUnit } from '../battle/unitInspect.js';
@@ -1381,7 +1381,6 @@ function TestScene() {
       <section class="ts-stage" aria-label=${t('战场')}>
         <div class="ts-field" ref=${hostRef} data-renderer=${viewState.kind} onContextMenu=${e => e.preventDefault()} />
         ${view ? null : html`<p class="ts-loading" role="status">${t('正在载入游戏画面…')}</p>`}
-        ${!run && view && viewState.kind !== 'loading' ? html`<${TempRowNotice} equipHand=${true} view=${view} count=${0} items=${0} label=${dragUid == null && !facing} />` : null}
         <div class="gm__hud ts-hud" ref=${hudElRef}>
           <div class=${`ts-bonds${themeBondsClass ? ` ${themeBondsClass}` : ''}`} style=${themeStyle} data-testid="test-scene-bonds">
             <${BondStrip} bonds=${displayBonds} layersDisabled=${Boolean(run && scene.fieldMode === 'boss')}
