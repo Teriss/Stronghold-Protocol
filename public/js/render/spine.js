@@ -1186,12 +1186,13 @@ export class SpineActor {
         if (this.clock >= this.skillEndUntil) { this.mode = 'base'; this._play(this._baseName(), true); }
         break;
       case 'deploy':
-        if (this.clock >= this.deployUntil) { this.mode = 'base'; this._play(this._baseName(), true); }
+        if (this.clock >= this.deployUntil) { this.mode = 'base'; if (!this.roles.holdEnd) this._play(this._baseName(), true); }
         break;
       case 'change':
         if (this.clock >= this.changeUntil) {
           this.mode = 'base';
-          if (this.stunWanted) { this.stunWanted = false; this._enterStun(); } else this._play(this._baseName(), true);
+          if (this.stunWanted) { this.stunWanted = false; this._enterStun(); }
+          else if (!this.roles.holdEnd) this._play(this._baseName(), true);
         }
         break;
       default: break;

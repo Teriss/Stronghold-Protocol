@@ -432,8 +432,11 @@ export const FORMS = Object.freeze({
     orpheusR: Object.freeze({ change: null, end: 'Doll_Skill_3_P2_SwitchOut', leave: 'Skill_AllOutAttack_End', roles: dollRoles('Doll_Skill_3_P2_Loop', 'Doll_Skill_3_P2_Die') }),
   }),
   // 麒麟R夜刀 S3 空中回旋乱舞 (op-yato2.js): Start_3 leap → hidden while spinning lightning wheel dashes → Skill_3_End landing
+  // deploy: 'Start_3' so both initial battle-start spawn (form already 's3Begin' before Spine loads) and mid-battle redeploy
+  // (setForm('s3Begin') while dead, followed by onDeploy() → revive() + actor.deploy()) play Start_3 instead of Default.
+  // holdEnd: true keeps Start_3 on its final vanished frame (alpha 0) until s3Dash arrives, never flashing back to Default.
   char_1029_yato2: Object.freeze({
-    s3Begin: Object.freeze({ change: 'Start_3', roles: Object.freeze({ idle: 'Default', deploy: 'Default', die: 'Die' }) }),
+    s3Begin: Object.freeze({ change: 'Start_3', roles: Object.freeze({ idle: 'Default', deploy: 'Start_3', die: 'Die', holdEnd: true }) }),
     s3Dash: Object.freeze({ change: null, leave: 'Skill_3_End', hidden: true, roles: Object.freeze({ idle: 'Default', deploy: 'Default', die: 'Die' }) }),
   }),
   enemy_1040_bombd: Object.freeze({
@@ -2129,7 +2132,8 @@ export class UnitView {
     }
     if (this.flags & UF.STEALTH) alpha *= 0.45;
     if (this.dimmed) alpha *= 0.35;
-    if (this._formSpec()?.hidden) alpha = 0;
+    const formSpec = this._formSpec();
+    if (formSpec?.hidden || (formSpec?.roles?.holdEnd && this.actor && this.actor.mode === 'base')) alpha = 0;
     this.alpha = alpha;
 
     // body placement — the 0.12-tile jolt toward the target on an attack stands in for the avatar diamond's missing attack

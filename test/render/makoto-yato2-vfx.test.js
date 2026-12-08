@@ -108,6 +108,24 @@ test('Yato2 UnitView S3: Start_3 → hidden (alpha 0) during s3Dash → single S
   assert.equal(v.actor.current, 'Skill_3_End', 'plays Skill_3_End on landing');
   v.update(1 / 60, cam(), 1.5);
   assert.ok(v.root.alpha > 0, 'visible again during Skill_3_End');
+
+  // Mid-battle redeploy: die() → S3.onStart emits yato2DashForm('s3Begin') while still dead → deploy event calls onDeploy()
+  v.die();
+  v.setForm('s3Begin', { id: 1, form: 's3Begin' });
+  v.onDeploy();
+  assert.equal(v.actor.current, 'Start_3', 'mid-battle redeploy plays Start_3 instead of Default');
+
+  // Initial battle-start spawn: UnitInfo already carries form='s3Begin', deploy arrives before Spine finishes loading
+  const ctx2 = fakeViewCtx(fake.P, { assets: store(), cam });
+  const v2 = new UnitView(ctx2, { id: 2, side: 'ally', kind: 'op', defId: YATO2, spine: YATO2, tier: 6, x: 5, y: 10, maxHp: 3000, dir: 'RIGHT', skillIndex: 2, form: 's3Begin' });
+  v2.onDeploy();
+  await tick(); await tick();
+  assert.ok(v2.actor, 'initial spawn Spine built');
+  assert.equal(v2.actor.current, 'Start_3', 'initial battle-start deploy plays Start_3 instead of Default');
+  // Once Start_3 finishes (1.0 s) before s3Dash arrives, it stays on Start_3's vanished end frame (never flashes Default)
+  for (let i = 0; i < 65; i++) v2.update(1 / 60, cam(), (i + 1) / 60);
+  assert.equal(v2.actor.current, 'Start_3', 'holds Start_3 final frame after 1.0 s instead of falling back to Default');
+  assert.equal(v2.root.alpha, 0, 'stays vanished until s3Dash arrives');
 });
 
 test('Makoto local skin char_4217_makoto@p3r#1 (「见证荣光」): manifest + Spine clips cover FORMS', { skip: !localSkins?.chars?.[MAKOTO]?.skins?.[MAKOTO_SKIN] }, () => {

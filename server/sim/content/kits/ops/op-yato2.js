@@ -214,7 +214,7 @@ export default {
         },
         [S3]: {
           // Official AbilitySequenceGroup: SkillBeginAnim (Start_3, 1.0 s) → Dash (projectile_chr_yato2_s3) → SkillEndAnim (Skill_3_End, 0.667 s)
-          ...TIMED, duration: S3_BEGIN + dashMax / DASH_SPEED + S3_END + 1, flags: { invulnerable: true }, attack: { noAttack: true },
+          ...TIMED, duration: S3_BEGIN + dashMax / DASH_SPEED + S3_END + 0.1, flags: { invulnerable: true }, attack: { noAttack: true },
           onStart({ battle, unit }) {
             const [dr, dc] = unit.fwd;
             const top = Math.min(dashMax, edgeRoom(battle, unit.x, unit.y, dr, dc));
