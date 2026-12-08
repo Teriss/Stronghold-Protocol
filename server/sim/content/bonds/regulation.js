@@ -58,8 +58,7 @@ const SIRACUSA_STATUS = Object.freeze(['stun', 'fear', 'attract', 'cold', 'palsy
 // computes min + (max − min) · NextDouble() and floors it (FP.AsInt), so 1..5 are equally likely; 6 comes up only when
 // the float cast of NextDouble() rounds to 1 (about 3e-8), and 6 is E_NUM, not an element.
 // Torappu.ElementType: 1 SANITY 神经, 2 WATER 侵蚀, 3 FIRE 灼燃, 4 DARK 凋亡, 5 ANGER 狂躁 (6 is E_NUM, the count).
-// The engine has no 狂躁 gauge; necrosis stands in for it.
-const YAN_ELEMENTS = Object.freeze(['neural', 'erosion', 'burn', 'apoptosis', 'necrosis']);
+const YAN_ELEMENTS = Object.freeze(['neural', 'erosion', 'burn', 'apoptosis', 'anger']);
 
 let legacy = {};
 /** core.js passes its 盟约 installers once they exist. */
@@ -703,7 +702,8 @@ function installKazimierz2(battle, pid, effectId, members) {
     const u = c.unit;
     if (!u || c.reason !== 'killed' || c.revivedBy || !ops.has(u) || u.alive || u.removed) return;
     if (!S.isGroundOp(u)) return;
-    // 不屈 (priority 10) and 阿戈尔's free redeploy (11) run first. A unit still down is replaced from the bench.
+    // 不屈 (priority 10) and 阿戈尔's free redeploy (11) run first. A death 不屈 claimed (revivedBy, even while the unit
+    // waits for its tile with a free deploy, §37.491) is not replaced; a unit still down otherwise is replaced from the bench.
     handSwitch(battle, u, 'kazimierzShip', { meleeOnly: true });
   }, { priority: 0 });
 }
@@ -781,6 +781,7 @@ function installUrsus(battle, pid, effectId, members) {
     const extra = ursusTempExtra(battle, pid);
     addTemp(battle, pid, 'ursusShip', n + (extra > 0 ? extra : 0));
   });
+  if (!six) return;
   battle.on('hit', (c) => {
     const u = c.target, dmg = c.dmg;
     if (!set.has(u) || !dmg || dmg.type === 'true' || tagged(dmg, 'bond:ursus')) return;
@@ -802,7 +803,6 @@ function installUrsus(battle, pid, effectId, members) {
     }, { owner: u, immediate: true });
     u.mem.ursusBleed = timer;
   });
-  if (!six) return;
   battle.every(1, () => {
     const L = S.bondLayers(battle, pid, 'ursusShip');
     const scale = num(bb.atk_scale_base) + num(bb.atk_scale_per_stack) * L;

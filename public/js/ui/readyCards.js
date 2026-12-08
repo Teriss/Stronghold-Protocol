@@ -6,10 +6,9 @@
 import { html } from './components.js';
 import { PlayerAvatar } from './gameComponents.js';
 import { RoomDynIllust } from './roomDynIllust.js';
-import { cardOperators, cardContext, seatCardSelection, cardStore, CARD_KEY, CARD_SKIN_KEY } from './seatArt.js';
+import { seatCardSelection, cardStore, CARD_SKIN_KEY } from './seatArt.js';
 import { CARD_SKINS } from '../../../shared/cardSkins.js';
-import { skinsStore, SKINS_KEY } from './skins.js';
-import { settingsStore } from './settingsStore.js';
+import { useEntryCardOptions } from './entryCardArt.js';
 import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { data } from '../data.js';
 import { t } from '../../../shared/i18n.js';
@@ -37,6 +36,7 @@ export function readyCardsDue(key, elapsedMs) {
  * @param {{ players: any[], seats?: any[] | null, myId?: any, matchKey: string, elapsedMs: number }} props
  */
 export function ReadyCards({ players, seats = null, myId = null, matchKey, elapsedMs }) {
+  const { portraits, own } = useEntryCardOptions(players, seats, myId);
   const [on, setOn] = useState(() => readyCardsDue(matchKey, elapsedMs));
   useEffect(() => {
     if (!on) return undefined;
@@ -47,17 +47,14 @@ export function ReadyCards({ players, seats = null, myId = null, matchKey, elaps
   if (!on) return null;
   const m = data.get('assets');
   const cardSkins = data.getRaw ? data.getRaw(CARD_SKINS) : null;
-  const ctx = cardContext(cardOperators(data.list ? data.list('chess') : [], data.get('backups')));
-  const { [CARD_KEY]: myCard = '', [CARD_SKIN_KEY]: myCardSkin = '' } = cardStore.get();
-  const localSkins = skinsStore.get()[SKINS_KEY] || {};
-  const otherSkins = settingsStore.get().otherSkins !== false;
+  const { [CARD_SKIN_KEY]: myCardSkin = '' } = cardStore.get();
   const list = Array.isArray(players) ? players : [];
   return html`<div class=${list.length > 4 ? 'rcards is-large' : 'rcards'} style=${`--n:${Math.max(1, list.length)}`} role="status" aria-label=${t('准备就绪！')} data-testid="ready-cards">
     <div class="rcards__row">
       ${list.map((p, i) => {
         const seat = (Array.isArray(seats) ? seats.find((s) => s && s.playerId === p.playerId) : null) || { playerId: p.playerId };
-        const sel = seatCardSelection({ ...seat, isBot: false }, ctx, {
-          myId, myCard, myCardSkin, cardSkins, assets: m, localSkins, players: list, otherSkins,
+        const sel = seatCardSelection({ ...seat, isBot: false }, portraits, {
+          ...own, myCardSkin, cardSkins, assets: m,
           lang: data.locale?.() || 'zh', localeName: (s) => data.localeName?.(s) || s,
         });
         const src = sel?.portraits?.[0] || null;

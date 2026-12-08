@@ -51,7 +51,7 @@ import { AiTakeoverPanel } from '../ui/aiTakeover.js';
 // Equipment dropped on an operator whose two slots are used opens the equip-replace dialog (ui/equipReplace.js): the
 // player picks the equipped item to destroy → g.equip {itemUid, targetUid, replaceUid}; 取消 sends nothing. 销毁 is only
 // offered for loose items (equipped ones are locked, ui/facing.js itemDestroyable).
-// Solo battles (ui/matchStatus.js pauseAvailable): the top bar's pause button / Space send g.pause {on}; m.public.paused
+// Solo battles (ui/matchStatus.js pauseAvailable): the bottom-right pause button / Space send g.pause {on}; m.public.paused
 // shows the paused overlay (继续作战 / 放弃模拟) and freezes the HUD clocks. Boss rounds: the top bar shows the level's
 // 120 s countdown and the red DOT overtime warning (m.public.overtimeAt).
 // User playtest #3: the own LP drops live while the own battle's enemies enter the blue gate (item 2: the runner's
@@ -91,7 +91,7 @@ import { useFieldView, hudPadding, hudBands } from '../ui/fieldHost.js';
 import {
   SplitWindowHeader, SplitFieldPane, SplitDpCounters, SplitGridResizers, useSplitPaneFeed, createFieldFeedBus, splitPanePadding, splitPaneHud,
 } from '../ui/splitField.js';
-import { TopBar, TopRightControls, liveLp, ownLeaks, uniteRemaining, tempInfo, tempReadyReason } from '../ui/hud.js';
+import { TopBar, TopRightControls, PauseButton, liveLp, ownLeaks, uniteRemaining, tempInfo, tempReadyReason } from '../ui/hud.js';
 import { BondStrip, BondPopup } from '../ui/bondStrip.js';
 import { TeamPanel, flyOpsFor, flyOpChessId, mergeFlyOps, bondPopupNav } from '../ui/teamPanel.js';
 import { ShopBar } from '../ui/shopBar.js';
@@ -2931,7 +2931,6 @@ function MatchScreen({ communication = null } = {}) {
         readyBusy=${readyBusy} readyCount=${readyCount} playerCount=${solo ? 1 : aliveCount}
         pen=${pen} penAvail=${penAvail} onPen=${togglePen} config=${gd.config} frozenAt=${frozenAt}
         surrender=${paused ? null : surrender}
-        pause=${canPause || paused ? { show: canPause, paused, busy: pauseBusy, onToggle: () => togglePause(!paused) } : null}
         live=${liveLpNow} spectator=${spectator}
         spectators=${specFacts.list} myId=${myId} isHost=${specFacts.isHost} onRemoveSpectator=${removeSpectator} room=${modRoom}
         held=${hudIn === 'wait'}
@@ -2942,6 +2941,8 @@ function MatchScreen({ communication = null } = {}) {
           isDefaultLayout: splitLayout ? splitLayout.isDefault : true,
           onSelectPreset: selectSplitPreset, onResetLayout: resetSplitLayout,
         } : null} />
+
+      ${canPause || paused ? html`<div class="gm__pause"><${PauseButton} paused=${paused} busy=${pauseBusy} onToggle=${() => togglePause(!paused)} /></div>` : null}
 
       ${splitMode ? null : html`<div class=${cx('gm__bonds', pfBondRings && 'gm__bonds--pf')} style=${pfBondRings || null}>
         <button type="button" class="bonds-toggle" aria-expanded=${!bondsCollapsed} aria-controls="match-bond-strip"
