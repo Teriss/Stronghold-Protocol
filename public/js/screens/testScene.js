@@ -13,10 +13,10 @@ import { storedLobbyVersion } from '../versions.js';
 import { loadBrowserSim, SIM_DATA_FILES } from '../battle/simLoader.js';
 import { makeRunner } from '../battle/localPlayback.js';
 import {
-  applySavedLoadout, BATTLE_CAP, bossSideOf, canPlaceInScene, chessRecordOf, clampBondLayers, defaultStageOf,
-  editScene, emptyScene, equipNeedsReplace, hasCombatants, legalTilesFor, matchesCatalogueQuery, operatorBondNames,
-  pieceLoadoutMap, pieceOpsMap, prepViewState, sceneEquipment, sceneOperators, sceneSpec, sceneStages, sceneTerrain,
-  stageBosses, stageCoordOf,
+  applySavedLoadout, bandAffectsBattle, BATTLE_CAP, bossSideOf, canPlaceInScene, chessRecordOf, clampBondLayers,
+  defaultStageOf, editScene, emptyScene, equipNeedsReplace, hasCombatants, legalTilesFor, matchesCatalogueQuery,
+  operatorBondNames, pieceLoadoutMap, pieceOpsMap, prepViewState, sceneBands, sceneEquipment, sceneOperators,
+  sceneSpec, sceneStages, sceneTerrain, stageBosses, stageCoordOf,
 } from '../battle/testSceneModel.js';
 import { consumeTestSceneImportPayload } from '../battle/replayToTestScene.js';
 import { Button, html, Icon } from '../ui/components.js';
@@ -294,7 +294,7 @@ function BondLayerDialog({ bondId, initialLayers, onConfirm, onCancel }) {
 
 function TestScene() {
   const lang = useLang();
-  useData('stages', 'chess', 'enemies', 'items', 'backups', 'bonds', 'effects', 'garrisons', 'tokens', 'bosses', 'assets', 'local');
+  useData('stages', 'chess', 'enemies', 'items', 'backups', 'bonds', 'bands', 'effects', 'garrisons', 'tokens', 'bosses', 'assets', 'local');
   const hostRef = useRef(null);
   const hudElRef = useRef(null);
   const pageRef = useRef(null);
@@ -1201,13 +1201,20 @@ function TestScene() {
     const nextInfo = fieldMode === 'boss' && content
       ? stageBosses(content.sim.raw, content.config, content.bosses, stageId, null)
       : null;
-    setScene(emptyScene(stageId, fieldMode, { bossModeId: nextInfo?.modeId || null, bossId: null }));
+    setScene(emptyScene(stageId, fieldMode, { bossModeId: nextInfo?.modeId || null, bossId: null, bandId: scene.bandId }));
     setArmed(null);
     setSel(null);
     setDetail(null);
     setBondOpen(null);
     setLayerEditor(null);
     setConfigUid(null);
+  };
+
+  const changeBand = value => {
+    const nextBandId = value || null;
+    if (nextBandId === (scene.bandId || null)) return;
+    if (run) stop();
+    if (edit({ type: 'setBand', bandId: nextBandId })) audio.sfx('click', { volume: 0.4 });
   };
 
   const pick = (kind, id, diy = null) => {
@@ -1320,6 +1327,31 @@ function TestScene() {
     return panelSide(underframeRect(ufGeo, rem), panelSlots(vp, rem, { shopOpen: false }));
   })();
 
+  const bandsLoc = data.get('bands');
+  const bandOptions = useMemo(() => {
+    const all = sceneBands(content?.sim?.raw?.bands);
+    const battle = [];
+    const other = [];
+    for (const b of all) {
+      const loc = data.lookup('bands', b.bandId);
+      const name = loc?.name || b.name || b.bandId;
+      const effectName = loc?.effectName || b.effectName || '';
+      const entry = {
+        id: b.bandId,
+        label: effectName ? `${name} · ${effectName}` : name,
+        desc: loc?.desc || b.desc || '',
+      };
+      (bandAffectsBattle(b) ? battle : other).push(entry);
+    }
+    return { battle, other };
+  }, [content, bandsLoc, lang]);
+  const selectedBandDesc = useMemo(() => {
+    if (!scene.bandId) return '';
+    const loc = data.lookup('bands', scene.bandId);
+    const rawBand = content?.sim?.raw?.bands?.[scene.bandId];
+    return loc?.desc || rawBand?.desc || '';
+  }, [scene.bandId, content, bandsLoc, lang]);
+
   const outcome = !battleStatus?.finished ? null
     : battleStatus.bossMaxHp != null && battleStatus.bossHp <= 0 ? t('已结束 · 领袖已击破')
       : battleStatus.reason === 'timeout' ? t('已结束 · 已达时限')
@@ -1358,6 +1390,15 @@ function TestScene() {
           <optgroup label=${t('最终攻势')}>
             ${content.stages.map(s => html`<option key=${`${s.id}:boss`} value=${`${s.id}:boss`}>${`${data.lookup('stages', s.id)?.name || s.name} · ${t('最终攻势')}`}</option>`)}
           </optgroup>
+        </select></label>
+        <label class="ts-stage-pick ts-band-pick" title=${selectedBandDesc}>${t('策略')} <select data-testid="test-scene-band" value=${scene.bandId || ''} onChange=${e => changeBand(e.currentTarget.value)}>
+          <option value="">${t('无')}</option>
+          ${bandOptions.battle.length ? html`<optgroup label=${t('战斗生效')}>
+            ${bandOptions.battle.map(b => html`<option key=${b.id} value=${b.id}>${b.label}</option>`)}
+          </optgroup>` : null}
+          ${bandOptions.other.length ? html`<optgroup label=${t('其他策略')}>
+            ${bandOptions.other.map(b => html`<option key=${b.id} value=${b.id}>${b.label}</option>`)}
+          </optgroup>` : null}
         </select></label>
         ${!run && scene.fieldMode === 'boss' ? html`<div class="ts-side-switch" role="group" aria-label=${t('战场半区')}>
           <${Button} size="sm" variant=${bossSide === 'L' ? 'secondary' : 'ghost'} active=${bossSide === 'L'}

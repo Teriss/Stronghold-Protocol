@@ -220,13 +220,22 @@ function ReplayScreen({ pkg, initialIndex }) {
 
   const entry = pkg?.battles?.[battleIdx] || pkg?.battles?.[0] || null;
   const versionId = pkg?.version || DEFAULT_VERSION;
-  const vanillaCs = useStore((s) => s.welcome?.content?.vanilla || null);
+  const vanillaCs = useStore((s) => s.content?.vanilla || null);
+  const versionList = useStore((s) => s.versions || null);
   const activeSim = simContent();
+  const availableCs = useMemo(() => {
+    const out = [];
+    if (activeSim?.cs) out.push(activeSim.cs);
+    if (Array.isArray(versionList)) {
+      for (const v of versionList) if (v?.cs) out.push(v.cs);
+    }
+    return out;
+  }, [activeSim?.cs, versionList]);
   const compat = useMemo(() => checkReplayCompatibility(pkg, {
     currentAppVersion: APP_VERSION,
     vanillaCs,
-    availableCs: activeSim?.cs ? [activeSim.cs] : [],
-  }), [pkg, vanillaCs, activeSim?.cs]);
+    availableCs,
+  }), [pkg, vanillaCs, availableCs]);
 
   const applyDueInputs = useCallback((b, inputs, idxBox) => {
     if (!b || !Array.isArray(inputs) || !inputs.length) return;
@@ -540,6 +549,7 @@ function ReplayScreen({ pkg, initialIndex }) {
         config: content.config,
         bosses: content.bosses,
         versionId: content.versionId,
+        playerMeta: entry.playerMeta,
       });
       const ok = saveTestSceneImportPayload({
         ...converted,
@@ -723,29 +733,33 @@ function ReplayScreen({ pkg, initialIndex }) {
 
     <${LiveUnitInspector} info=${inspectedInfo} raw=${content?.sim?.raw} onClose=${() => setInspectedId(null)} />
 
-    ${readyBonds && stripBonds.length ? html`<div class="rp-bonds" data-testid="replay-bonds">
-      <${BondStrip} bonds=${stripBonds} owner=${bondOwnerLabel} onOpen=${() => {}} />
-    </div>` : null}
+    <div class="rp-hud-top">
+      ${readyBonds && stripBonds.length ? html`<div class="rp-bonds" data-testid="replay-bonds">
+        <${BondStrip} bonds=${stripBonds} owner=${bondOwnerLabel} onOpen=${() => {}} />
+      </div>` : null}
+
+      ${((compat.appVersionMismatch && !dismissedBanners.ver)
+        || (compat.missingContentSet && !dismissedBanners.cs)
+        || (outcomeMismatch && !dismissedBanners.outcome)) ? html`<div class="rp-banners">
+        ${compat.appVersionMismatch && !dismissedBanners.ver ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-ver-warn">
+          <span>${t('此回放由 {v} 录制，结果可能与原局不同', { v: compat.recordedAppVersion })}</span>
+          <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('ver')}>×</button>
+        </div>` : null}
+        ${compat.missingContentSet && !dismissedBanners.cs ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-cs-warn">
+          <span>${t('此回放引用了未安装的内容集（{cs}），已尝试以当前数据回放', { cs: compat.missingContentSet.length > 16 ? `${compat.missingContentSet.slice(0, 12)}…` : compat.missingContentSet })}</span>
+          <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('cs')}>×</button>
+        </div>` : null}
+        ${outcomeMismatch && !dismissedBanners.outcome ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-outcome-warn">
+          <span>${t('回放结算与原对局记录存在偏差（可能因版本或内容集变动导致）')}</span>
+          <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('outcome')}>×</button>
+        </div>` : null}
+      </div>` : null}
+
+      <${ReplayTicker} items=${tickerItems} round=${currentRound} resetKey=${tickerResetKey} />
+    </div>
 
     ${leaderRankData ? html`<${LeaderRank} rows=${leaderRankData.rows} players=${leaderRankData.players}
       maxHp=${leaderRankData.maxHp} hidden=${leaderHidden} onToggle=${toggleLeaderRank} />` : null}
-
-    <${ReplayTicker} items=${tickerItems} round=${currentRound} resetKey=${tickerResetKey} />
-
-    <div class="rp-banners">
-      ${compat.appVersionMismatch && !dismissedBanners.ver ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-ver-warn">
-        <span>${t('此回放由 {v} 录制，结果可能与原局不同', { v: compat.recordedAppVersion })}</span>
-        <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('ver')}>×</button>
-      </div>` : null}
-      ${compat.missingContentSet && !dismissedBanners.cs ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-cs-warn">
-        <span>${t('此回放引用了未安装的内容集（{cs}），已尝试以当前数据回放', { cs: compat.missingContentSet.length > 16 ? `${compat.missingContentSet.slice(0, 12)}…` : compat.missingContentSet })}</span>
-        <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('cs')}>×</button>
-      </div>` : null}
-      ${outcomeMismatch && !dismissedBanners.outcome ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-outcome-warn">
-        <span>${t('回放结算与原对局记录存在偏差（可能因版本或内容集变动导致）')}</span>
-        <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('outcome')}>×</button>
-      </div>` : null}
-    </div>
 
     <footer class="rp-controls" data-testid="replay-controls">
       <div class="rp-controls__btns">

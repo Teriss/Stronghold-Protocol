@@ -31,6 +31,47 @@ export function sceneStages(stages) {
   return Object.values(stages || {}).filter(stage => stage && stage.active && (stage.kind == null || stage.kind === 'normal'));
 }
 
+/** Whether a band (策略) has an effect that applies during combat. */
+export function bandAffectsBattle(band) {
+  if (!band || typeof band !== 'object') return false;
+  if (band.bandId === 'band_narant' || band.effectRef === 'band_narant') return true;
+  if (!Array.isArray(band.buffs)) return false;
+  return band.buffs.some(b => {
+    if (!b || typeof b !== 'object') return false;
+    if (b.key === 'env_gbuff_new_with_verify') return Boolean(b.bbStr?.key);
+    if (b.key === 'auto_chess_effect_replace') return true;
+    if (b.key === 'auto_chess_change_map') {
+      const p = b.bb && typeof b.bb === 'object' ? b.bb : {};
+      return Object.keys(p).some(k => (k.startsWith('char_') || k.startsWith('trap_')) && k.includes('#'));
+    }
+    return false;
+  });
+}
+
+/** Extract `auto_chess_effect_replace` bond effect overrides (effectId → effectId) from a band record. */
+export function bandBondEffectOverrides(raw, bandId) {
+  const band = typeof bandId === 'string' && bandId ? raw?.bands?.[bandId] : null;
+  if (!band || !Array.isArray(band.buffs)) return null;
+  const out = {};
+  for (const b of band.buffs) {
+    if (!b || b.key !== 'auto_chess_effect_replace') continue;
+    const src = b.bbStr && typeof b.bbStr === 'object' ? b.bbStr : {};
+    for (const [fromId, toId] of Object.entries(src)) {
+      if (typeof fromId === 'string' && fromId && typeof toId === 'string' && toId && (!raw?.effects || raw.effects[toId])) {
+        out[fromId] = toId;
+      }
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** Sorted list of selectable strategies (bands) in the current data set. */
+export function sceneBands(bands) {
+  return Object.values(bands || {})
+    .filter(b => b && typeof b.bandId === 'string' && b.bandId)
+    .sort((a, b) => (a.sortId ?? 999) - (b.sortId ?? 999) || a.bandId.localeCompare(b.bandId));
+}
+
 export function defaultStageOf(stages) {
   const list = Array.isArray(stages) ? stages : sceneStages(stages);
   return list.find(s => s.id === DEFAULT_STAGE)?.id || list[0]?.id || DEFAULT_STAGE;
@@ -195,7 +236,7 @@ export function matchesCatalogueQuery(texts, query) {
   return tokens.every(token => hay.some(text => text.includes(token)));
 }
 
-export function emptyScene(stageId = DEFAULT_STAGE, fieldMode = 'normal', { bossModeId = null, bossId = null, bossSide = 'L' } = {}) {
+export function emptyScene(stageId = DEFAULT_STAGE, fieldMode = 'normal', { bossModeId = null, bossId = null, bossSide = 'L', bandId = null } = {}) {
   const boss = fieldMode === 'boss';
   return {
     stageId,
@@ -203,6 +244,7 @@ export function emptyScene(stageId = DEFAULT_STAGE, fieldMode = 'normal', { boss
     bossModeId: boss ? bossModeId : null,
     bossId: boss ? bossId : null,
     bossSide: boss && bossSide === 'R' ? 'R' : 'L',
+    bandId: typeof bandId === 'string' && bandId ? bandId : null,
     bondLayers: {},
     hand: Array(GEO.HAND_SIZE).fill(null),
     temp: Array(GEO.TEMP_SIZE).fill(null),
@@ -335,11 +377,16 @@ export function sceneBondStates(raw, scene) {
 /** Bond list in the exact shape consumed by BondStrip / BondPopup / DetailPanel (`m.private.bonds`). */
 export function sceneBondList(raw, scene) {
   const states = sceneBondStates(raw, scene);
+  const overrides = bandBondEffectOverrides(raw, scene?.bandId);
   const out = [];
   for (const [bondId, st] of Object.entries(states)) {
     const bond = raw.bonds?.[bondId];
     if (!bond) continue;
     if (!st.active && !(st.count > 0) && !(st.layers > 0)) continue;
+    const targetEffectId = overrides?.[bond.effectId];
+    const effectId = typeof targetEffectId === 'string' && targetEffectId && raw.effects?.[targetEffectId]
+      ? targetEffectId
+      : null;
     out.push({
       bondId,
       count: st.count,
@@ -347,6 +394,7 @@ export function sceneBondList(raw, scene) {
       tier: st.tier,
       layers: st.layers,
       ...(st.harmony ? { harmony: st.harmony } : null),
+      ...(effectId ? { effectId } : null),
       thresholds: bondThresholds(bond),
       countsHand: bond.countMode === 'BOARD_AND_DECK',
     });
@@ -739,11 +787,17 @@ export function sceneSpec(sim, scene, goal, { config = null, bosses = null } = {
   const fallbackMode = defaultModeOf(cfg);
   const side = bossSideOf(scene);
   const bench = regulationBenchFor(sim.raw, scene);
+  const bandId = typeof scene.bandId === 'string' && scene.bandId && (!sim.raw?.bands || sim.raw.bands[scene.bandId])
+    ? scene.bandId
+    : null;
+  const bondEffectOverrides = bandBondEffectOverrides(sim.raw, bandId);
   const playerInput = {
     playerId: PLAYER_ID,
     side,
     ...(boss && side === 'R' ? { colOffset: 8 } : null),
     seat: 0,
+    ...(bandId ? { bandId } : null),
+    ...(bondEffectOverrides ? { bondEffectOverrides } : null),
     bonds: sceneBondSnapshot(sim.raw, scene),
     units: boardOrdered(scene.board).map(p => unitSpecOf(sim.raw, p)),
     ...(bench ? { bench } : null),
@@ -906,6 +960,7 @@ function enemyTileAllowed(enemy, row, col, scene, terrain) {
 export function prepViewState(scene, nameOf = ({ id }) => id, raw = null) {
   return {
     playerId: PLAYER_ID,
+    bandId: scene.bandId || null,
     equipHand: true,
     hand: scene.hand,
     temp: scene.temp || Array(GEO.TEMP_SIZE).fill(null),
@@ -1703,6 +1758,12 @@ export function editScene(scene, action, { sim, terrain, config, bosses = null }
       if (bond.noStack) return { error: t('该盟约不支持修改层数') };
       const nextLayers = clampBondLayers(action.layers);
       return { scene: { ...scene, bondLayers: { ...(scene.bondLayers || {}), [action.bondId]: nextLayers } } };
+    }
+    case 'setBand': {
+      const nextBandId = typeof action.bandId === 'string' && action.bandId ? action.bandId : null;
+      if (nextBandId && !sim.raw.bands?.[nextBandId]) return { error: t('找不到该策略') };
+      if (nextBandId === (scene.bandId || null)) return { scene };
+      return { scene: { ...scene, bandId: nextBandId } };
     }
     case 'remove': {
       if (piece?.kind === 'token') return { error: t('无法放置在该位置') };

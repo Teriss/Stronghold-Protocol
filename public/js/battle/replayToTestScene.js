@@ -44,13 +44,13 @@ export function battlePerspectives(spec, playerMeta = []) {
 
 /**
  * Build a Test Scene state from a recorded BattleSpec and a selected player perspective.
- * @param {any} raw game data maps (`stages`, `chess`, `items`, `enemies`, `tokens`, `bonds`, ...)
+ * @param {any} raw game data maps (`stages`, `chess`, `items`, `enemies`, `tokens`, `bonds`, `bands`, ...)
  * @param {any} spec BattleSpec
  * @param {string|null} [targetPlayerId] playerId to import (defaults to first player in spec)
- * @param {{ config?: any, bosses?: any, versionId?: string|null }} [opts]
+ * @param {{ config?: any, bosses?: any, versionId?: string|null, playerMeta?: any[]|null }} [opts]
  * @returns {{ versionId: string, scene: any, playerId: string|null, skippedUnits: number, skippedEnemies: number }}
  */
-export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config = null, bosses = null, versionId = null } = {}) {
+export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config = null, bosses = null, versionId = null, playerMeta = null } = {}) {
   const resolvedVersion = (versionId && versionById(versionId)?.id)
     || (spec?.version && versionById(spec.version)?.id)
     || DEFAULT_VERSION;
@@ -78,10 +78,18 @@ export function battleSpecToTestScene(raw, spec, targetPlayerId = null, { config
     }
   }
 
+  const metaList = Array.isArray(playerMeta) ? playerMeta.filter(isObj) : [];
+  const metaMatch = player?.playerId ? metaList.find((m) => m.playerId === player.playerId) : null;
+  const rawBandId = (typeof player?.bandId === 'string' && player.bandId)
+    || (typeof metaMatch?.bandId === 'string' && metaMatch.bandId)
+    || null;
+  const bandId = rawBandId && (!raw?.bands || raw.bands[rawBandId]) ? rawBandId : null;
+
   const scene = emptyScene(validStage, fieldMode, {
     bossModeId,
     bossId,
     bossSide: side,
+    bandId,
   });
 
   // Restore bond layers for the chosen player.

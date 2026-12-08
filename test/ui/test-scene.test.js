@@ -8,7 +8,7 @@ import { DataSource } from '../../server/sim/simdata.js';
 import { GEO } from '../../shared/constants.js';
 import { makeRunner } from '../../public/js/battle/localPlayback.js';
 import { MODULE_NONE, loadoutOptions } from '../../shared/protocol.js';
-import { applySavedLoadout, BATTLE_CAP, DEFAULT_STAGE, bossWaveConfig, canPlaceInScene, chessRecordOf, defaultModeOf, defaultStageOf, editScene, emptyScene, equipNeedsReplace, hasCombatants, legalTilesFor, matchesCatalogueQuery, operatorBondNames, pieceConfigState, pieceLoadoutMap, pieceOpsMap, placeableTokensOf, prepViewState, sceneBondList, sceneBondSnapshot, sceneOperators, sceneSpec, sceneStages, sceneTerrain, stageBosses } from '../../public/js/battle/testSceneModel.js';
+import { applySavedLoadout, bandAffectsBattle, bandBondEffectOverrides, BATTLE_CAP, DEFAULT_STAGE, bossWaveConfig, canPlaceInScene, chessRecordOf, defaultModeOf, defaultStageOf, editScene, emptyScene, equipNeedsReplace, hasCombatants, legalTilesFor, matchesCatalogueQuery, operatorBondNames, pieceConfigState, pieceLoadoutMap, pieceOpsMap, placeableTokensOf, prepViewState, sceneBands, sceneBondList, sceneBondSnapshot, sceneOperators, sceneSpec, sceneStages, sceneTerrain, stageBosses } from '../../public/js/battle/testSceneModel.js';
 
 const raw = loadData();
 const sim = { raw, ds: new DataSource(raw, null), spec };
@@ -818,4 +818,75 @@ test('GET /test-scene.html automatically syncs all local stylesheets from index.
   } finally {
     await new Promise((resolve) => srv.close(resolve));
   }
+});
+
+test('strategy (band) selection validates bandId, classifies battle bands, and applies combat effects in battle sim', () => {
+  const bands = sceneBands(raw.bands);
+  assert.ok(bands.length > 0);
+  assert.equal(bandAffectsBattle(raw.bands.band_ioleta), true);
+  assert.equal(bandAffectsBattle(raw.bands.band_amedic), true);
+  assert.equal(bandAffectsBattle(raw.bands.band_narant), true);
+  assert.equal(bandAffectsBattle(raw.bands.band_sarkazb), false);
+
+  let scene = emptyScene();
+  assert.equal(scene.bandId, null);
+  assert.deepEqual(editScene(scene, { type: 'setBand', bandId: 'band_does_not_exist' }, context), { error: '找不到该策略' });
+
+  const eliteChess = Object.keys(raw.chess).find(id => raw.chess[id]?.isGolden && !raw.chess[id]?.isDiy && raw.chess[id]?.position === 'MELEE');
+  assert.ok(eliteChess, 'expected an elite melee operator');
+  scene = edit(scene, { type: 'add', kind: 'chess', id: eliteChess });
+  scene = edit(scene, { type: 'deploy', uid: 1, row: 10, col: 4 });
+  scene = edit(scene, { type: 'enemy', id: walker, row: 9, col: 8 });
+
+  const baseSpec = sceneSpec(sim, scene, context.terrain.goal);
+  assert.equal('bandId' in baseSpec.players[0], false);
+  const baseBattle = spec.createBattleFromSpec(baseSpec, sim.ds, { quiet: true });
+  baseBattle.start();
+  const baseAtk = baseBattle.allyUnits.find(u => u.kind === 'op').s.atk;
+
+  scene = edit(scene, { type: 'setBand', bandId: 'band_ioleta' });
+  assert.equal(scene.bandId, 'band_ioleta');
+  assert.equal(prepViewState(scene, ({ id }) => id, raw).bandId, 'band_ioleta');
+  const buffedSpec = sceneSpec(sim, scene, context.terrain.goal);
+  assert.equal(buffedSpec.players[0].bandId, 'band_ioleta');
+  const buffedBattle = spec.createBattleFromSpec(buffedSpec, sim.ds, { quiet: true });
+  buffedBattle.start();
+  const buffedAtk = buffedBattle.allyUnits.find(u => u.kind === 'op').s.atk;
+  assert.ok(buffedAtk > baseAtk, `expected 伊奥莱塔 strategy to boost elite ATK (${buffedAtk} > ${baseAtk})`);
+
+  scene = edit(scene, { type: 'setBand', bandId: null });
+  assert.equal(scene.bandId, null);
+  assert.equal('bandId' in sceneSpec(sim, scene, context.terrain.goal).players[0], false);
+});
+
+test('regulation strategy with auto_chess_effect_replace (e.g. 娜仁图亚 band_sargon) swaps bond effect in both UI list and battle spec', async () => {
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const regDir = path.join(root, 'data', 'versions', 'act3autochess-v3_1_1');
+  const regRaw = loadData(regDir);
+  const regSim = { raw: regRaw, ds: new DataSource(regRaw, null), spec };
+  const stageId = defaultStageOf(sceneStages(regRaw.stages));
+  const regTerrain = sceneTerrain(regSim, stageId);
+  const regCtx = { sim: regSim, config: regRaw.config, terrain: regTerrain };
+
+  assert.equal(bandAffectsBattle(regRaw.bands.band_sargon), true);
+  assert.deepEqual(bandBondEffectOverrides(regRaw, 'band_sargon'), { bondeffect_sargon_2: 'bondeffect_sargon' });
+
+  const sargonOp = Object.keys(regRaw.chess).find(id => !regRaw.chess[id]?.isDiy && Array.isArray(regRaw.chess[id]?.bonds) && regRaw.chess[id].bonds.includes('sargonShip'));
+  assert.ok(sargonOp, 'expected a 萨尔贡 operator in regulation data');
+
+  let regScene = emptyScene(stageId, 'normal', { bandId: 'band_sargon' });
+  regScene = editScene(regScene, { type: 'add', kind: 'chess', id: sargonOp }, regCtx).scene;
+  const tiles = legalTilesFor(regScene, { uid: 1 }, regCtx);
+  regScene = editScene(regScene, { type: 'deploy', uid: 1, row: tiles[0][0], col: tiles[0][1] }, regCtx).scene;
+
+  const list = sceneBondList(regRaw, regScene);
+  const sargonRow = list.find(b => b.bondId === 'sargonShip');
+  assert.ok(sargonRow, 'expected sargonShip row in sceneBondList');
+  assert.equal(sargonRow.effectId, 'bondeffect_sargon');
+
+  const regSpec = sceneSpec(regSim, regScene, regTerrain.goal, { config: regRaw.config, bosses: regRaw.bosses });
+  assert.equal(regSpec.players[0].bandId, 'band_sargon');
+  assert.deepEqual(regSpec.players[0].bondEffectOverrides, { bondeffect_sargon_2: 'bondeffect_sargon' });
 });

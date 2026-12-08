@@ -202,6 +202,45 @@ describe('replayToTestScene: multi-player perspective selection and conversion',
     assert.equal(res2.scene.enemies.length, 1);
     assert.equal(res2.scene.enemies[0].id, enemyIds[1]);
     assert.equal(res2.scene.enemies[0].time, 8.0);
+    // Unknown band IDs (`b1`, `b2`) are ignored cleanly.
+    assert.equal(res1.scene.bandId, null);
+    assert.equal(res2.scene.bandId, null);
+  });
+
+  it('transfers the selected player strategy (bandId) from BattleSpec or playerMeta into Test Scene', () => {
+    const raw = getData();
+    const chessIds = Object.keys(raw.chess).filter((id) => !raw.chess[id]?.isDiy);
+    const stageIds = Object.keys(raw.stages).filter((id) => raw.stages[id]?.active);
+    const bandIds = Object.keys(raw.bands);
+    assert.ok(bandIds.length >= 2);
+
+    const spec = makeSpec({
+      round: 10,
+      kind: 'normal',
+      stageId: stageIds[0],
+      players: [
+        {
+          playerId: 'p1', name: 'Alpha', seat: 0, side: 'L', bandId: bandIds[0],
+          bonds: {},
+          units: [{ uid: 'u1', kind: 'chess', chessId: chessIds[0], row: 2, col: 3, dir: 'RIGHT', items: [] }],
+        },
+        {
+          playerId: 'p2', name: 'Beta', seat: 1, side: 'R', colOffset: 8,
+          bonds: {},
+          units: [{ uid: 'u2', kind: 'chess', chessId: chessIds[0], row: 2, col: 3, dir: 'RIGHT', items: [] }],
+        },
+      ],
+    });
+
+    const r1 = battleSpecToTestScene(raw, spec, 'p1', { config: raw.config, bosses: raw.bosses });
+    assert.equal(r1.scene.bandId, bandIds[0]);
+
+    const r2 = battleSpecToTestScene(raw, spec, 'p2', {
+      config: raw.config,
+      bosses: raw.bosses,
+      playerMeta: [{ playerId: 'p2', bandId: bandIds[1] }],
+    });
+    assert.equal(r2.scene.bandId, bandIds[1]);
   });
 });
 

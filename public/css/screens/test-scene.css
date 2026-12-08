@@ -102,6 +102,10 @@
   font-size: 13px;
 }
 
+.ts-band-pick select {
+  max-width: 220px;
+}
+
 .ts-page select, .ts-search {
   min-height: 34px;
   max-width: 100%;

@@ -704,14 +704,40 @@ export function createBattleRunner(deps) {
         outcome = e.host.compactResult({ bossLike: bossLike(e), battleId: e.battleId });
       }
       if (outcome) {
+        let leaked = Number(outcome.leaked);
+        let bossDamage = Number(outcome.bossDamage);
+        const bossByPlayer = {};
+        if (outcome.perPlayer && typeof outcome.perPlayer === 'object') {
+          let sumLeaked = 0;
+          let sumBoss = 0;
+          for (const [pid, pp] of Object.entries(outcome.perPlayer)) {
+            if (!pp || typeof pp !== 'object') continue;
+            if (Array.isArray(pp.leaked)) sumLeaked += pp.leaked.filter((l) => l && l.counted !== false).length;
+            else if (Number.isFinite(Number(pp.leaked))) sumLeaked += Number(pp.leaked);
+            const bd = Math.round(Number(pp.bossDamage) || 0);
+            if (bd > 0) {
+              sumBoss += bd;
+              bossByPlayer[pid] = bd;
+            }
+          }
+          if (!Number.isFinite(leaked)) leaked = sumLeaked;
+          if (!Number.isFinite(bossDamage)) bossDamage = sumBoss;
+        }
+        if (!Number.isFinite(leaked) && Number.isFinite(e.battle?.leakedCount)) leaked = e.battle.leakedCount;
+        if (e.battle?.sharedBoss && typeof e.battle.sharedBoss.cum === 'number') {
+          bossDamage = Math.round(e.battle.sharedBoss.cum);
+        }
+        const finalBossBy = outcome.bossByPlayer && typeof outcome.bossByPlayer === 'object'
+          ? { ...outcome.bossByPlayer }
+          : (Object.keys(bossByPlayer).length ? bossByPlayer : null);
         emit('replay:finish', {
           battleId: e.battleId,
           outcome: {
-            leaked: Number(outcome.leaked) || 0,
+            leaked: Number.isFinite(leaked) ? leaked : 0,
             killed: Number(outcome.killed) || 0,
-            bossDamage: Math.round(Number(outcome.bossDamage) || 0),
-            ...(outcome.bossByPlayer && typeof outcome.bossByPlayer === 'object' ? { bossByPlayer: { ...outcome.bossByPlayer } } : {}),
-            duration: Number(e.battle?.time) || 0,
+            bossDamage: Math.round(Number.isFinite(bossDamage) ? bossDamage : 0),
+            ...(finalBossBy ? { bossByPlayer: finalBossBy } : {}),
+            duration: Number(e.battle?.time) || Number(outcome.time) || 0,
           },
         });
       }
