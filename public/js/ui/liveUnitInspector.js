@@ -128,16 +128,20 @@ export function LiveUnitInspector({ info, raw = null, chess = null, ownerId = nu
 /**
  * Unified unit detail host shared by live matches (`game.js`) and Test Scene (`testScene.js`).
  * - When `getInspect` is null (prep/editing or non-unit targets), always renders classic `<DetailPanel>`.
- * - When `getInspect` is provided (combat unit), defaults to `<LiveUnitInspector>` with 4 Hz polling
- *   and provides a 1-click toggle between `<LiveUnitInspector>` and `<DetailPanel>`.
+ * - When `getInspect` is provided (combat unit), defaults to classic `<DetailPanel>` and provides a
+ *   1-click toggle to `<LiveUnitInspector>` (with 4 Hz polling while in live mode) and back.
  */
 export function UnitDetailHost({ detail, getInspect = null, raw = null, side = 'left', onClose, ...detailProps }) {
-  const [mode, setMode] = useState('live');
+  const [mode, setMode] = useState('classic');
   const [liveInfo, setLiveInfo] = useState(null);
   const getInspectRef = useRef(getInspect);
   getInspectRef.current = getInspect;
   const hasLive = Boolean(detail && typeof getInspect === 'function');
   const inspectKey = hasLive ? `${detail.type}:${detail.unitId ?? detail.piece?.uid ?? ''}` : '';
+
+  useEffect(() => {
+    if (!hasLive) setMode('classic');
+  }, [hasLive]);
 
   useEffect(() => {
     if (!hasLive || mode !== 'live') {
