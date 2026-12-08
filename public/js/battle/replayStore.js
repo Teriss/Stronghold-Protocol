@@ -366,30 +366,41 @@ export function sanitizeSpec(raw) {
   return cloned;
 }
 
-function normalizeBattleEntry(raw, idx) {
+function normalizeBattleEntry(raw, idx, topPlayersById = null) {
   if (!isObj(raw) || !isObj(raw.spec)) return null;
   const spec = sanitizeSpec(raw.spec);
   if (!spec) return null;
   const members = Array.isArray(raw.members)
     ? raw.members.filter((x) => typeof x === 'string' && x).slice(0, 8)
     : spec.players.map((p) => p?.playerId).filter((x) => typeof x === 'string' && x).slice(0, 8);
-  const playerMeta = Array.isArray(raw.playerMeta)
-    ? raw.playerMeta.filter(isObj).slice(0, 8).map((p) => ({
-      playerId: str(p.playerId, 64) || '',
-      name: str(p.name, 24) || str(p.playerId, 24) || '',
-      seat: int(p.seat, 0),
-      isBot: !!p.isBot,
-      bandId: str(p.bandId, 64),
-      side: p.side === 'R' ? 'R' : 'L',
-    })).filter((p) => p.playerId)
-    : spec.players.filter(isObj).map((p, i) => ({
-      playerId: str(p.playerId, 64) || `p${i + 1}`,
-      name: str(p.name, 24) || str(p.playerId, 24) || `P${i + 1}`,
-      seat: int(p.seat, i),
-      isBot: !!p.isBot,
-      bandId: str(p.bandId, 64),
-      side: p.side === 'R' || Number(p.colOffset) >= 8 ? 'R' : 'L',
-    }));
+  const rawMeta = Array.isArray(raw.playerMeta) && raw.playerMeta.length
+    ? raw.playerMeta
+    : (Array.isArray(raw.players) && raw.players.length ? raw.players : null);
+  const playerMeta = rawMeta
+    ? rawMeta.filter(isObj).slice(0, 8).map((p) => {
+      const pid = str(p.playerId, 64) || '';
+      const tp = pid && topPlayersById ? topPlayersById.get(pid) : null;
+      return {
+        playerId: pid,
+        name: str(p.name, 24) || str(tp?.name, 24) || str(pid, 24) || '',
+        seat: int(p.seat ?? tp?.seat, 0),
+        isBot: !!(p.isBot ?? tp?.isBot),
+        bandId: str(p.bandId ?? tp?.bandId, 64),
+        side: p.side === 'R' ? 'R' : 'L',
+      };
+    }).filter((p) => p.playerId)
+    : spec.players.filter(isObj).map((p, i) => {
+      const pid = str(p.playerId, 64) || `p${i + 1}`;
+      const tp = topPlayersById ? topPlayersById.get(pid) : null;
+      return {
+        playerId: pid,
+        name: str(p.name, 24) || str(tp?.name, 24) || str(pid, 24) || `P${i + 1}`,
+        seat: int(p.seat ?? tp?.seat, i),
+        isBot: !!(p.isBot ?? tp?.isBot),
+        bandId: str(p.bandId ?? tp?.bandId, 64),
+        side: p.side === 'R' || Number(p.colOffset) >= 8 ? 'R' : 'L',
+      };
+    });
   let inputs = [];
   if (raw.inputs !== undefined) {
     if (!Array.isArray(raw.inputs) || raw.inputs.length > MAX_INPUTS_PER_BATTLE) return null;
@@ -433,9 +444,17 @@ export function normalizeReplayPackage(raw, { markImported = false } = {}) {
     err.code = 'replay-invalid';
     throw err;
   }
+  const players = (Array.isArray(raw.players) ? raw.players : []).filter(isObj).slice(0, 8).map((p, i) => ({
+    playerId: str(p.playerId, 64) || `p${i + 1}`,
+    seat: int(p.seat, i),
+    name: str(p.name, 24) || '',
+    isBot: !!p.isBot,
+    bandId: str(p.bandId, 64),
+  }));
+  const topPlayersById = new Map(players.map((p) => [p.playerId, p]));
   const battles = [];
   for (let i = 0; i < raw.battles.length; i++) {
-    const entry = normalizeBattleEntry(raw.battles[i], i);
+    const entry = normalizeBattleEntry(raw.battles[i], i, topPlayersById);
     if (!entry) {
       const err = new Error('invalid-replay-spec');
       err.code = 'replay-invalid';
@@ -445,13 +464,6 @@ export function normalizeReplayPackage(raw, { markImported = false } = {}) {
   }
 
   const id = str(raw.id, 96) || `imp.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 6)}`;
-  const players = (Array.isArray(raw.players) ? raw.players : []).filter(isObj).slice(0, 8).map((p, i) => ({
-    playerId: str(p.playerId, 64) || `p${i + 1}`,
-    seat: int(p.seat, i),
-    name: str(p.name, 24) || '',
-    isBot: !!p.isBot,
-    bandId: str(p.bandId, 64),
-  }));
   const v = versionOf(battles[0]?.spec?.version) || versionOf(raw.version) || DEFAULT_VERSION;
   const cs = str(raw.cs, 96) || str(battles[0]?.spec?.cs, 96) || null;
   return {
