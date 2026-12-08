@@ -197,7 +197,10 @@ async function fetchReplayContentSetFromIndex(indexUrl, files, fallbackPrefix) {
       if (br.ok) bounds = await br.json();
     } catch { /* optional */ }
   }
-  return { loaded, bounds, cs: index.cs || null };
+  const plugins = Array.isArray(index.plugins)
+    ? index.plugins.map((p) => (typeof p === 'string' ? p : (p?.id ? `${p.id}${p.version ? `@${p.version}` : ''}` : null))).filter(Boolean)
+    : [];
+  return { loaded, bounds, cs: index.cs || null, plugins };
 }
 
 function ReplayScreen({ pkg, initialIndex }) {
@@ -334,14 +337,21 @@ function ReplayScreen({ pkg, initialIndex }) {
               if (r.ok) loaded[name] = await r.json();
             }
           }));
-          loadedPlugin = { loaded, bounds: curSim.bounds ?? null, cs: curSim.cs, matched: true, missing: [], mismatched: [] };
+          loadedPlugin = { loaded, bounds: curSim.bounds ?? null, cs: curSim.cs, matched: true, missing: [], mismatched: [], plugins: wantPlugins };
         } else {
           // 1. Try server's cached /cs/<cs16>/index.json first (no synthesis needed if recently used).
           if (isContentHash64(wantCs)) {
             try {
               const fromCache = await fetchReplayContentSetFromIndex(`/cs/${wantCs.slice(0, 16)}/index.json`, files, fallbackPrefix);
               if (fromCache) {
-                loadedPlugin = { ...fromCache, cs: fromCache.cs || wantCs, matched: true, missing: [], mismatched: [] };
+                loadedPlugin = {
+                  ...fromCache,
+                  cs: fromCache.cs || wantCs,
+                  matched: true,
+                  missing: [],
+                  mismatched: [],
+                  plugins: fromCache.plugins?.length ? fromCache.plugins : wantPlugins,
+                };
               }
             } catch { /* fall through to on-demand synthesis */ }
           }
@@ -362,12 +372,16 @@ function ReplayScreen({ pkg, initialIndex }) {
                 if (info?.ok && info.indexUrl) {
                   const fetched = await fetchReplayContentSetFromIndex(info.indexUrl, files, fallbackPrefix);
                   if (fetched) {
+                    const resolvedPlugins = Array.isArray(info.plugins) && info.plugins.length
+                      ? info.plugins.map((p) => `${p.id}${p.version ? `@${p.version}` : ''}`)
+                      : (fetched.plugins?.length ? fetched.plugins : wantPlugins);
                     loadedPlugin = {
                       ...fetched,
                       cs: info.cs || fetched.cs || wantCs,
                       matched: info.matched !== false,
                       missing: [],
                       mismatched: Array.isArray(info.mismatched) ? info.mismatched : [],
+                      plugins: resolvedPlugins,
                     };
                   }
                 } else if (info && active) {
@@ -376,6 +390,7 @@ function ReplayScreen({ pkg, initialIndex }) {
                     missing: Array.isArray(info.missing) ? info.missing : [],
                     mismatched: Array.isArray(info.mismatched) ? info.mismatched : [],
                     reason: info.reason || '',
+                    plugins: [],
                   });
                 }
               }
@@ -396,6 +411,7 @@ function ReplayScreen({ pkg, initialIndex }) {
             matched: loadedPlugin.matched !== false,
             missing: [],
             mismatched: loadedPlugin.mismatched || [],
+            plugins: loadedPlugin.plugins || [],
           });
         }
       } else if (!verEntry || verEntry.id === DEFAULT_VERSION || !verEntry.dir) {
@@ -836,6 +852,14 @@ function ReplayScreen({ pkg, initialIndex }) {
             ${currentRoundItems.map((it) => html`<option key=${it.battle.battleId} value=${String(it.index)}>${perspectiveLabel(it.battle)}</option>`)}
           </select>
         </label>
+
+        ${pluginStatus?.loaded && pluginStatus.plugins?.length ? html`<span
+          class="rp-plugins-badge"
+          data-testid="replay-active-plugins"
+          title=${`${t('回放已生效的玩法插件')}：\n${pluginStatus.plugins.join('\n')}${pluginStatus.cs ? `\ncs: ${pluginStatus.cs}` : ''}`}
+        >${t('已生效插件')}：${pluginStatus.plugins.length <= 3
+          ? pluginStatus.plugins.map((p) => p.split('@')[0]).join(' · ')
+          : `${pluginStatus.plugins.slice(0, 2).map((p) => p.split('@')[0]).join(' · ')} +${pluginStatus.plugins.length - 2}`}</span>` : null}
       </div>
 
       <div class="rp-top__right">

@@ -107,6 +107,22 @@
   color: #eef4f2;
 }
 
+.rp-plugins-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .04rem .1rem;
+  border: 1px solid rgba(47, 207, 164, .45);
+  border-radius: .04rem;
+  background: rgba(47, 207, 164, .14);
+  color: #8bf5d4;
+  font-size: .12rem;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 3.4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Live unit stats & Buff inspector */
 .rp-inspector {
   position: absolute;
