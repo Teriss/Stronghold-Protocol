@@ -218,6 +218,45 @@
   word-break: break-all;
 }
 
+.rp-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: .12rem;
+}
+
+.rp-blocked__note {
+  margin: 0;
+  font-size: .14rem;
+  color: #d6e4df;
+  line-height: 1.5;
+}
+
+.rp-blocked__list {
+  margin: 0;
+  padding-left: .2rem;
+  color: #fecaca;
+  font-size: .13rem;
+}
+
+.rp-blocked__cs {
+  display: block;
+  padding: .1rem .12rem;
+  border: 1px solid rgba(255, 122, 107, .45);
+  border-radius: .05rem;
+  background: rgba(255, 122, 107, .08);
+  color: #fecaca;
+  font-family: var(--font-num, monospace);
+  font-size: .125rem;
+  word-break: break-all;
+  user-select: text;
+}
+
+.rp-blocked__acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: .08rem;
+}
+
 /* Live unit stats & Buff inspector */
 .rp-inspector {
   position: absolute;

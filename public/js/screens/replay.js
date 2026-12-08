@@ -11,7 +11,7 @@ import { inspectLiveUnit, formatBuffTitle } from '../battle/unitInspect.js';
 import { mountFieldView } from '../ui/fieldHost.js';
 import { useCover } from '../ui/cover.js';
 import { data, useData } from '../data.js';
-import { createStore, useStore } from '../store.js';
+import { store as appStore, createStore, useStore } from '../store.js';
 import { audio } from '../audio.js';
 import { loadBrowserSim, SIM_DATA_FILES } from '../battle/simLoader.js';
 import { keepsState } from '../battle/runner.js';
@@ -38,31 +38,85 @@ const MAX_TICKS = 240 * 30;
 const REPLAY_HUD = () => ({ top: 74, bottom: 92 });
 const REPLAY_PADDING = () => ({ top: 82, bottom: 100, left: 24, right: 24 });
 
-const replayStore = createStore({ open: false, pkg: null, loading: false, initialIndex: 0 });
+const replayStore = createStore({ open: false, pkg: null, loading: false, initialIndex: 0, blocked: null });
 
 export const useReplayOpen = () => useStore((s) => s.open, Object.is, replayStore);
+
+async function preflightReplayContent(pkg) {
+  const versionId = pkg?.version || DEFAULT_VERSION;
+  const verEntry = versionById(versionId) || versionById(DEFAULT_VERSION);
+  const wantCs = pkg?.cs || pkg?.battles?.[0]?.spec?.cs || null;
+  const wantPlugins = Array.isArray(pkg?.content?.plugins) ? pkg.content.plugins : [];
+  const st = appStore.get();
+  const officialCsSet = new Set([
+    ...(st?.content?.vanilla ? [st.content.vanilla] : []),
+    ...(Array.isArray(st?.versions) ? st.versions.map((v) => v?.cs).filter(Boolean) : []),
+  ]);
+  if (!wantPlugins.length && (!wantCs || officialCsSet.has(wantCs))) {
+    return { ok: true };
+  }
+  const curSim = simContent();
+  if (curSim && curSim.data && wantCs && curSim.cs === wantCs) {
+    return { ok: true };
+  }
+  if (isContentHash64(wantCs)) {
+    try {
+      const head = await fetch(`/cs/${wantCs.slice(0, 16)}/index.json`, { method: 'HEAD', cache: 'no-cache' });
+      if (head.ok) return { ok: true };
+    } catch { /* fall through */ }
+  }
+  if (wantPlugins.length) {
+    try {
+      const resp = await fetch('/api/replay/content-set', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          version: verEntry?.id || DEFAULT_VERSION,
+          plugins: wantPlugins,
+          expectedCs: isContentHash64(wantCs) ? wantCs : undefined,
+        }),
+      });
+      if (resp.ok) {
+        const info = await resp.json();
+        if (info?.ok && info.indexUrl) return { ok: true };
+        return {
+          ok: false,
+          cs: wantCs,
+          missing: Array.isArray(info?.missing) ? info.missing : [],
+          mismatched: Array.isArray(info?.mismatched) ? info.mismatched : [],
+          reason: info?.reason || 'missing-plugins',
+        };
+      }
+    } catch { /* fall through */ }
+  }
+  return { ok: false, cs: wantCs, missing: [], mismatched: [], reason: 'missing-cs' };
+}
 
 /** Open the battle replay overlay with either a full replay package or a saved record id. */
 export async function openReplay(pkgOrId, { initialIndex = 0 } = {}) {
   if (!pkgOrId) return;
+  let pkg = null;
   if (typeof pkgOrId === 'string') {
-    replayStore.set({ open: true, pkg: null, loading: true, initialIndex });
     try {
-      const pkg = await loadReplayRecord(pkgOrId);
+      pkg = await loadReplayRecord(pkgOrId);
       if (!pkg) {
-        replayStore.set({ open: false, pkg: null, loading: false, initialIndex: 0 });
         toast(t('未找到该局作战记录'), 'warn');
         return;
       }
-      replayStore.set({ open: true, pkg, loading: false, initialIndex: Math.max(0, Math.min(initialIndex, pkg.battles.length - 1)) });
     } catch (err) {
-      replayStore.set({ open: false, pkg: null, loading: false, initialIndex: 0 });
       toastError(err);
+      return;
     }
+  } else {
+    pkg = pkgOrId;
+  }
+  const pre = await preflightReplayContent(pkg);
+  if (!pre.ok) {
+    replayStore.set({ open: false, pkg: null, loading: false, initialIndex: 0, blocked: pre });
     return;
   }
-  const idx = Math.max(0, Math.min(initialIndex, (pkgOrId.battles?.length || 1) - 1));
-  replayStore.set({ open: true, pkg: pkgOrId, loading: false, initialIndex: idx });
+  const idx = Math.max(0, Math.min(initialIndex, (pkg.battles?.length || 1) - 1));
+  replayStore.set({ open: true, pkg, loading: false, initialIndex: idx, blocked: null });
 }
 
 export function closeReplay() {
@@ -993,7 +1047,24 @@ function ReplayScreen({ pkg, initialIndex }) {
 
 /** Global replay host mounted in main.js; renders nothing until opened. */
 export function ReplayHost() {
-  const { open, pkg, loading, initialIndex } = useStore((s) => s, Object.is, replayStore);
+  const { open, pkg, loading, initialIndex, blocked } = useStore((s) => s, Object.is, replayStore);
+  const closeBlocked = () => replayStore.set({ blocked: null });
+  if (blocked) {
+    return html`<${Modal} open=${true} onClose=${closeBlocked} title=${t('无法播放作战回放')} micro="MISSING CONTENT SET">
+      <div class="rp-blocked">
+        <p class="rp-blocked__note">${blocked.missing?.length
+          ? t('此回放依赖以下未安装的玩法插件，无法模拟：')
+          : t('此回放需要以下内容集，本地未安装或未加载该内容集，无法模拟：')}</p>
+        ${blocked.missing?.length ? html`<ul class="rp-blocked__list">
+          ${blocked.missing.map((m) => html`<li key=${m}><code>${m}</code></li>`)}
+        </ul>` : null}
+        ${blocked.cs ? html`<code class="rp-blocked__cs" data-testid="replay-blocked-cs">${blocked.cs}</code>` : null}
+        <div class="rp-blocked__acts">
+          <${Button} variant="primary" size="sm" data-testid="replay-blocked-ok" onClick=${closeBlocked}>${t('确认')}<//>
+        </div>
+      </div>
+    <//>`;
+  }
   if (!open) return null;
   if (loading || !pkg) {
     return html`<div class="rp" role="dialog" aria-modal="true" aria-label=${t('作战回放')}>
