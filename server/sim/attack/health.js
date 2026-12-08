@@ -60,14 +60,22 @@ export function applyHpDecrease(battle, ctx, amount, mark) {
     const pool = target.bossPool;
     const before = pool.hp;
     const pid = credit && credit.side === 'ally' ? credit.ownerId : null;
+    let poolDealt = null;
     if (hpAmount > 0) {
-      try { pool.damage(pid, hpAmount); } catch (e) { battle._internalError('bossPool.damage', e); pool.hp = Math.max(0, pool.hp - hpAmount); }
+      try {
+        const ret = pool.damage(pid, hpAmount);
+        if (typeof ret === 'number' && Number.isFinite(ret)) poolDealt = Math.max(0, ret);
+      } catch (e) {
+        battle._internalError('bossPool.damage', e);
+        pool.hp = Math.max(0, pool.hp - hpAmount);
+      }
     }
-    dealt = Math.max(0, before - pool.hp);
+    dealt = poolDealt != null ? poolDealt : Math.max(0, before - pool.hp);
     if (!Number.isFinite(dealt)) dealt = 0; // a misbehaving pool (NaN hp) must not poison damage stats
     if (pid != null) { const pp = battle._pp(pid); if (pp) pp.bossDamage += dealt; }
     battle._syncBossHp(target);
-    // `dealt` is the pool's real drop (a CreditPool re-sim: only the excess past `acked`). The ranking is not a result field.
+    // `dealt` is the damage accepted by the pool (`CreditPool`: excess past `acked`; `LocalBossPool`: actual hit
+    // even when `sync()` pulled `acked` ahead of local `cum` during drifted replay). The ranking is not a result field.
     if (dealt > 0) battle.noteLeaderDamage(credit, dealt);
   } else {
     const before = target.hp;

@@ -769,7 +769,7 @@ export function sceneSpec(sim, scene, goal, { config = null, bosses = null } = {
         waveId: wave.templateId,
         bossId: wave.bossId,
         boss: { poolHp: wave.poolHp, poolMax: wave.poolHp },
-        flags: { layerGainsEnabled: false, ...dp, enemyScale: wave.scale },
+        flags: { layerGainsEnabled: cfg?.finalAssault?.layerGainsEnabled === true, ...dp, enemyScale: wave.scale },
       });
     }
     return sim.spec.buildBattleSpec({
@@ -786,7 +786,7 @@ export function sceneSpec(sim, scene, goal, { config = null, bosses = null } = {
       players: [playerInput],
       spawns: [],
       routes: [],
-      flags: { layerGainsEnabled: false, ...dp },
+      flags: { layerGainsEnabled: cfg?.finalAssault?.layerGainsEnabled === true, ...dp },
     });
   }
   return sim.spec.buildBattleSpec({

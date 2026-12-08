@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { makeBattle } from '../helpers/battleHarness.js';
 import { dealHPLose } from '../../server/sim/attack.js';
 import { CreditPool, SharedBossPool } from '../../server/match/finalAssault.js';
+import { LocalBossPool } from '../../server/sim/spec.js';
 
 function bossBattle(pool) {
   const h = makeBattle({
@@ -79,4 +80,18 @@ test('a normal battle records nothing', () => {
   const ally = h.unit(11);
   h.battle.noteLeaderDamage(ally, 40);
   assert.deepEqual(h.battle.leaderHits(), []);
+});
+
+test('LocalBossPool: leaderHits still records hits when sync() pulled acked ahead of local cum', () => {
+  const pool = new LocalBossPool(10000);
+  pool.sync(7000, 3000); // acked=3000 > cum=0 (e.g. drifted replay)
+  const { h, boss, ally } = bossBattle(pool);
+  const dealt = dealHPLose(h.battle, { target: boss, amount: 1200, source: ally });
+  assert.equal(dealt, 1200);
+  assert.equal(pool.cum, 1200);
+  assert.equal(pool.hp, 7000); // serverHp stays clamped while cum < acked
+  const hits = h.battle.leaderHits();
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].uid, 11);
+  assert.equal(hits[0].dmg, 1200);
 });
