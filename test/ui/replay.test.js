@@ -8,7 +8,9 @@ import {
   clearAllReplays, refreshReplayIndex, replayIndexStore, pendingReplayStore,
   encodeReplayShareCode, decodeReplayShareCode, sliceSingleBattleReplay,
   anonymizeReplay, checkReplayCompatibility, compareReplayOutcome, replayExportFilename,
+  sanitizeSpec, normalizeReplayPackage, MAX_UNITS_PER_PLAYER, MAX_SPAWNS_PER_BATTLE, MAX_ROUTES_PER_BATTLE,
 } from '../../public/js/battle/replayStore.js';
+import { createReplayContentHandler } from '../../server/http/replayContent.js';
 import {
   battlePerspectives, battleSpecToTestScene,
 } from '../../public/js/battle/replayToTestScene.js';
@@ -393,8 +395,7 @@ describe('inspectLiveUnit: live stats and Buff extraction', () => {
     assert.equal(pkg.battles[0].inputs[0].t, 'pool');
     assert.equal(pkg.battles[0].inputs[1].t, 'end');
     assert.equal(pkg.battles[0].expected.bossDamage, 25000);
-    assert.equal(pkg.battles[0].spec.scripts, undefined);
-    assert.equal(pkg.battles[0].spec.token, undefined);
+    assert.equal(pkg.battles[0].spec.players[0].contentInfo?.funds, undefined);
 
     const anon = anonymizeReplay(pkg);
     assert.equal(anon.players[0].name, 'P1');
@@ -452,5 +453,98 @@ describe('inspectLiveUnit: live stats and Buff extraction', () => {
     lines = checkBossHitBroadcasts({ byPlayer: { p2: 81000 }, maxHp: 100000, hitSteps, players, broadcasts, round: 14, nextId: () => ++seq });
     assert.equal(lines.length, 1);
     assert.match(lines[0].text, /P2博士.*80%/);
+  });
+});
+
+describe('replayStore hardening and on-demand replay content-set endpoint', () => {
+  it('strips contentInfo.funds, rejects bad inputs/oversized arrays, and flags missing expected', () => {
+    const spec = makeSpec({ round: 1 });
+    spec.players[0].contentInfo = { round: 1, funds: 77, shopLevel: 3 };
+    const clean = sanitizeSpec(spec);
+    assert.ok(clean);
+    assert.equal(Object.hasOwn(clean.players[0].contentInfo, 'funds'), false);
+    assert.equal(clean.players[0].contentInfo.shopLevel, 3);
+
+    assert.equal(sanitizeSpec({ ...spec, players: [{ playerId: 'p1', units: Array.from({ length: MAX_UNITS_PER_PLAYER + 1 }, (_, i) => ({ chessId: `c_${i}` })) }] }), null);
+    assert.equal(sanitizeSpec({ ...spec, spawns: Array.from({ length: MAX_SPAWNS_PER_BATTLE + 1 }, (_, i) => ({ enemyKey: `e_${i}`, time: 0 })) }), null);
+    assert.equal(sanitizeSpec({ ...spec, routes: Array.from({ length: MAX_ROUTES_PER_BATTLE + 1 }, () => ({ motion: 'WALK' })) }), null);
+
+    assert.throws(() => normalizeReplayPackage({
+      kind: 'stronghold.replay',
+      v: 1,
+      battles: [{ battleId: 'b1', spec, inputs: [{ tick: 1, t: 'unknown' }] }],
+    }));
+
+    assert.deepEqual(compareReplayOutcome(null, { leaked: 0, killed: 1, bossDamage: 0 }), {
+      ok: false,
+      missingExpected: true,
+      diffs: [],
+    });
+  });
+
+  it('serves cached cs, synthesizes installed plugins on demand, and reports missing/mismatched plugins', async () => {
+    const { EventEmitter } = await import('node:events');
+    const cachedCs = 'a'.repeat(64);
+    const builtCs = 'b'.repeat(64);
+    const fakeRegistry = {
+      plugin(id) {
+        if (id === 'band-alpha') return { status: 'loaded', manifest: { version: '1.0.0' }, content: { hash: 'h1' } };
+        if (id === 'band-beta') return { status: 'loaded', manifest: { version: '2.0.0' }, content: { hash: 'h2' } };
+        return null;
+      },
+    };
+    const fakeContents = {
+      file(cs16, rel) {
+        return cs16 === cachedCs.slice(0, 16) && rel === 'index.json' ? { body: Buffer.from('{}') } : null;
+      },
+      resolve(ids) {
+        return {
+          ok: true,
+          set: {
+            cs: builtCs,
+            plugins: ids.map((id) => ({ id, version: fakeRegistry.plugin(id).manifest.version })),
+          },
+        };
+      },
+    };
+    const handler = createReplayContentHandler({ registry: fakeRegistry, contents: fakeContents });
+
+    async function post(body) {
+      const req = Object.assign(new EventEmitter(), { method: 'POST', url: '/api/replay/content-set', headers: {} });
+      let status = 0;
+      let rawBody = '';
+      const res = {
+        headers: {},
+        setHeader(k, v) { this.headers[k.toLowerCase()] = v; },
+        writeHead(s) { status = s; },
+        end(chunk) { if (chunk) rawBody += String(chunk); },
+      };
+      const done = handler.handle(req, res);
+      req.emit('data', Buffer.from(JSON.stringify(body)));
+      req.emit('end');
+      await done;
+      return { status, body: JSON.parse(rawBody) };
+    }
+
+    // 1. Cached cs hit
+    const r1 = await post({ expectedCs: cachedCs, plugins: ['band-missing@1.0.0'] });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.body.ok, true);
+    assert.equal(r1.body.cached, true);
+    assert.equal(r1.body.cs, cachedCs);
+
+    // 2. Missing plugin reported
+    const r2 = await post({ plugins: ['band-alpha@1.0.0', 'band-missing@1.0.0'] });
+    assert.equal(r2.body.ok, false);
+    assert.equal(r2.body.reason, 'missing-plugins');
+    assert.deepEqual(r2.body.missing, ['band-missing@1.0.0']);
+
+    // 3. On-demand synthesis with version mismatch warning
+    const r3 = await post({ version: 'act3autochess@V3_1_1', plugins: ['band-alpha@1.0.0', 'band-beta@1.0.0'], expectedCs: builtCs });
+    assert.equal(r3.body.ok, true);
+    assert.equal(r3.body.cs, builtCs);
+    assert.equal(r3.body.matched, true);
+    assert.equal(r3.body.mismatched.length, 1);
+    assert.equal(r3.body.mismatched[0].id, 'band-beta');
   });
 });

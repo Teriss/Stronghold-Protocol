@@ -174,6 +174,32 @@ function ShareModal({ pkg, battleIndex, onClose }) {
 
 // ---- main replay screen -----------------------------------------------------------------------
 
+const isContentHash64 = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v);
+
+async function fetchReplayContentSetFromIndex(indexUrl, files, fallbackPrefix) {
+  const idxRes = await fetch(indexUrl, { cache: 'no-cache' });
+  if (!idxRes.ok) return null;
+  const index = await idxRes.json();
+  if (!index || typeof index !== 'object' || !index.data || typeof index.data !== 'object') return null;
+  const loaded = {};
+  await Promise.all(files.map(async (name) => {
+    const entry = index.data[name];
+    const url = typeof entry?.url === 'string' && entry.url ? entry.url : `${fallbackPrefix}${name}.json`;
+    const r = await fetch(url, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`replay content data unavailable: ${name}`);
+    loaded[name] = await r.json();
+  }));
+  let bounds = null;
+  const boundsUrl = index.officialBounds?.url || index.bounds?.url || null;
+  if (typeof boundsUrl === 'string' && boundsUrl) {
+    try {
+      const br = await fetch(boundsUrl, { cache: 'no-cache' });
+      if (br.ok) bounds = await br.json();
+    } catch { /* optional */ }
+  }
+  return { loaded, bounds, cs: index.cs || null };
+}
+
 function ReplayScreen({ pkg, initialIndex }) {
   const readyBonds = useData('bonds', 'assets', 'local');
   const rootRef = useRef(null);
@@ -183,6 +209,7 @@ function ReplayScreen({ pkg, initialIndex }) {
   const [battleIdx, setBattleIdx] = useState(initialIndex);
   const [content, setContent] = useState(null);
   const [loadErr, setLoadErr] = useState(false);
+  const [pluginStatus, setPluginStatus] = useState(null);
   const [view, setView] = useState(null);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
@@ -226,11 +253,12 @@ function ReplayScreen({ pkg, initialIndex }) {
   const availableCs = useMemo(() => {
     const out = [];
     if (activeSim?.cs) out.push(activeSim.cs);
+    if (pluginStatus?.loaded && pluginStatus.cs) out.push(pluginStatus.cs);
     if (Array.isArray(versionList)) {
       for (const v of versionList) if (v?.cs) out.push(v.cs);
     }
     return out;
-  }, [activeSim?.cs, versionList]);
+  }, [activeSim?.cs, pluginStatus?.loaded, pluginStatus?.cs, versionList]);
   const compat = useMemo(() => checkReplayCompatibility(pkg, {
     currentAppVersion: APP_VERSION,
     vanillaCs,
@@ -273,17 +301,104 @@ function ReplayScreen({ pkg, initialIndex }) {
     }
   }, [entry, pkg, content]);
 
-  // Load version data & simulation engine for this replay package.
+  // Load version data & simulation engine for this replay package (with on-demand plugin content-set switching).
+  const wantCs = pkg?.cs || entry?.spec?.cs || null;
+  const wantPluginsKey = Array.isArray(pkg?.content?.plugins) ? pkg.content.plugins.join(',') : '';
   useEffect(() => {
     let active = true;
     const prevContent = data.contentId();
     const files = [...SIM_DATA_FILES, 'config', 'bosses'];
     const verEntry = versionById(versionId) || versionById(DEFAULT_VERSION);
+    const fallbackPrefix = !verEntry || verEntry.id === DEFAULT_VERSION || !verEntry.dir ? '/data/' : `/data/${verEntry.dir}`;
+    const wantPlugins = Array.isArray(pkg?.content?.plugins) ? pkg.content.plugins : [];
+    const officialCsSet = new Set([
+      ...(vanillaCs ? [vanillaCs] : []),
+      ...(Array.isArray(versionList) ? versionList.map((v) => v?.cs).filter(Boolean) : []),
+    ]);
+    const needsPluginSet = Boolean(wantPlugins.length || (wantCs && !officialCsSet.has(wantCs)));
+
     setLoadErr(false);
     setContent(null);
+    setPluginStatus(null);
     (async () => {
       let sim, config, bosses;
-      if (!verEntry || verEntry.id === DEFAULT_VERSION || !verEntry.dir) {
+      let loadedPlugin = null;
+
+      if (needsPluginSet) {
+        const curSim = simContent();
+        if (curSim && curSim.data && wantCs && curSim.cs === wantCs) {
+          const loaded = { ...curSim.data };
+          await Promise.all(['config', 'bosses'].map(async (name) => {
+            if (!loaded[name]) {
+              const r = await fetch(`${fallbackPrefix}${name}.json`, { cache: 'no-cache' });
+              if (r.ok) loaded[name] = await r.json();
+            }
+          }));
+          loadedPlugin = { loaded, bounds: curSim.bounds ?? null, cs: curSim.cs, matched: true, missing: [], mismatched: [] };
+        } else {
+          // 1. Try server's cached /cs/<cs16>/index.json first (no synthesis needed if recently used).
+          if (isContentHash64(wantCs)) {
+            try {
+              const fromCache = await fetchReplayContentSetFromIndex(`/cs/${wantCs.slice(0, 16)}/index.json`, files, fallbackPrefix);
+              if (fromCache) {
+                loadedPlugin = { ...fromCache, cs: fromCache.cs || wantCs, matched: true, missing: [], mismatched: [] };
+              }
+            } catch { /* fall through to on-demand synthesis */ }
+          }
+          // 2. If not cached and replay recorded plugins, ask server to synthesize a read-only content set on demand.
+          if (!loadedPlugin && wantPlugins.length) {
+            try {
+              const resp = await fetch('/api/replay/content-set', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  version: verEntry?.id || DEFAULT_VERSION,
+                  plugins: wantPlugins,
+                  expectedCs: isContentHash64(wantCs) ? wantCs : undefined,
+                }),
+              });
+              if (resp.ok) {
+                const info = await resp.json();
+                if (info?.ok && info.indexUrl) {
+                  const fetched = await fetchReplayContentSetFromIndex(info.indexUrl, files, fallbackPrefix);
+                  if (fetched) {
+                    loadedPlugin = {
+                      ...fetched,
+                      cs: info.cs || fetched.cs || wantCs,
+                      matched: info.matched !== false,
+                      missing: [],
+                      mismatched: Array.isArray(info.mismatched) ? info.mismatched : [],
+                    };
+                  }
+                } else if (info && active) {
+                  setPluginStatus({
+                    loaded: false,
+                    missing: Array.isArray(info.missing) ? info.missing : [],
+                    mismatched: Array.isArray(info.mismatched) ? info.mismatched : [],
+                    reason: info.reason || '',
+                  });
+                }
+              }
+            } catch { /* fall back to official data below */ }
+          }
+        }
+      }
+
+      if (loadedPlugin) {
+        data.setContent({ id: `replay:cs:${String(loadedPlugin.cs || 'plugin').slice(0, 16)}`, values: loadedPlugin.loaded });
+        sim = await loadBrowserSim({ data: loadedPlugin.loaded, cs: loadedPlugin.cs, bounds: loadedPlugin.bounds ?? null });
+        config = loadedPlugin.loaded.config;
+        bosses = loadedPlugin.loaded.bosses;
+        if (active) {
+          setPluginStatus({
+            loaded: true,
+            cs: loadedPlugin.cs,
+            matched: loadedPlugin.matched !== false,
+            missing: [],
+            mismatched: loadedPlugin.mismatched || [],
+          });
+        }
+      } else if (!verEntry || verEntry.id === DEFAULT_VERSION || !verEntry.dir) {
         data.setContent(null);
         await Promise.all(files.map((f) => data.load(f)));
         sim = await loadBrowserSim({ reuse: (name) => data.getRaw(name), reuseOwner: () => data.contentId() });
@@ -310,7 +425,7 @@ function ReplayScreen({ pkg, initialIndex }) {
         data.setContent(null);
       }
     };
-  }, [versionId]);
+  }, [versionId, wantCs, wantPluginsKey]);
 
   // Mount Pixi/fallback FieldView once.
   useEffect(() => {
@@ -739,14 +854,18 @@ function ReplayScreen({ pkg, initialIndex }) {
       </div>` : null}
 
       ${((compat.appVersionMismatch && !dismissedBanners.ver)
-        || (compat.missingContentSet && !dismissedBanners.cs)
+        || ((pluginStatus?.missing?.length || pluginStatus?.mismatched?.length || compat.missingContentSet) && !dismissedBanners.cs)
         || (outcomeMismatch && !dismissedBanners.outcome)) ? html`<div class="rp-banners">
         ${compat.appVersionMismatch && !dismissedBanners.ver ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-ver-warn">
           <span>${t('此回放由 {v} 录制，结果可能与原局不同', { v: compat.recordedAppVersion })}</span>
           <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('ver')}>×</button>
         </div>` : null}
-        ${compat.missingContentSet && !dismissedBanners.cs ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-cs-warn">
-          <span>${t('此回放引用了未安装的内容集（{cs}），已尝试以当前数据回放', { cs: compat.missingContentSet.length > 16 ? `${compat.missingContentSet.slice(0, 12)}…` : compat.missingContentSet })}</span>
+        ${(pluginStatus?.missing?.length || pluginStatus?.mismatched?.length || compat.missingContentSet) && !dismissedBanners.cs ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-cs-warn">
+          <span>${pluginStatus?.missing?.length
+            ? t('缺少玩法插件（{list}），已尝试以当前官方数据回放', { list: pluginStatus.missing.join('、') })
+            : pluginStatus?.mismatched?.length
+              ? t('插件版本不一致（{list}），结果可能与原局不同', { list: pluginStatus.mismatched.map((m) => `${m.id} ${m.expected}→${m.actual}`).join('、') })
+              : t('此回放引用了未安装的内容集（{cs}），已尝试以当前数据回放', { cs: compat.missingContentSet.length > 16 ? `${compat.missingContentSet.slice(0, 12)}…` : compat.missingContentSet })}</span>
           <button type="button" class="rp-banner__x" aria-label=${t('关闭')} onClick=${() => dismissBanner('cs')}>×</button>
         </div>` : null}
         ${outcomeMismatch && !dismissedBanners.outcome ? html`<div class="rp-banner rp-banner--warn" data-testid="replay-outcome-warn">

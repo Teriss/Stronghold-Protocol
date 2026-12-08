@@ -15,6 +15,9 @@ export const MAX_TOTAL_REPLAY_BYTES = 64 * 1024 * 1024;
 export const MAX_SAVED_REPLAYS = 50;
 export const MAX_BATTLES_PER_MATCH = 128;
 export const MAX_INPUTS_PER_BATTLE = 20000;
+export const MAX_UNITS_PER_PLAYER = 64;
+export const MAX_SPAWNS_PER_BATTLE = 512;
+export const MAX_ROUTES_PER_BATTLE = 256;
 
 const DB_NAME = 'stronghold_replays_v1';
 const STORE_NAME = 'replays';
@@ -326,7 +329,7 @@ export function sanitizeSpec(raw) {
     if (!isObj(p)) return null;
     if (typeof p.playerId !== 'string' || !p.playerId.trim()) return null;
     if (p.units !== undefined) {
-      if (!Array.isArray(p.units)) return null;
+      if (!Array.isArray(p.units) || p.units.length > MAX_UNITS_PER_PLAYER) return null;
       for (const u of p.units) {
         if (!isObj(u)) return null;
         const uidStr = u.chessId || u.tokenId || u.id;
@@ -339,7 +342,7 @@ export function sanitizeSpec(raw) {
     if (p.bonds !== undefined && !isObj(p.bonds)) return null;
   }
   if (raw.spawns !== undefined) {
-    if (!Array.isArray(raw.spawns)) return null;
+    if (!Array.isArray(raw.spawns) || raw.spawns.length > MAX_SPAWNS_PER_BATTLE) return null;
     for (const sp of raw.spawns) {
       if (!isObj(sp)) return null;
       if (typeof sp.enemyKey !== 'string' || !sp.enemyKey.trim()) return null;
@@ -347,7 +350,7 @@ export function sanitizeSpec(raw) {
     }
   }
   if (raw.routes !== undefined) {
-    if (!Array.isArray(raw.routes)) return null;
+    if (!Array.isArray(raw.routes) || raw.routes.length > MAX_ROUTES_PER_BATTLE) return null;
     for (const rt of raw.routes) {
       if (!isObj(rt)) return null;
     }
@@ -357,10 +360,9 @@ export function sanitizeSpec(raw) {
     if (raw.boss.poolMax !== undefined && !(Number.isFinite(Number(raw.boss.poolMax)) && Number(raw.boss.poolMax) > 0)) return null;
   }
   const cloned = deepClone(raw);
-  delete cloned.scripts;
-  delete cloned.token;
-  delete cloned.roomCode;
-  delete cloned.serverUrl;
+  for (const p of cloned.players) {
+    if (isObj(p.contentInfo)) delete p.contentInfo.funds;
+  }
   return cloned;
 }
 
@@ -388,6 +390,17 @@ function normalizeBattleEntry(raw, idx) {
       bandId: str(p.bandId, 64),
       side: p.side === 'R' || Number(p.colOffset) >= 8 ? 'R' : 'L',
     }));
+  let inputs = [];
+  if (raw.inputs !== undefined) {
+    if (!Array.isArray(raw.inputs) || raw.inputs.length > MAX_INPUTS_PER_BATTLE) return null;
+    inputs = [];
+    for (const rawInp of raw.inputs) {
+      const inp = sanitizeInput(rawInp);
+      if (!inp) return null;
+      inputs.push(inp);
+    }
+    inputs.sort((a, b) => a.tick - b.tick);
+  }
   return {
     battleId: str(raw.battleId || spec.battleId, 96) || `b_${idx + 1}`,
     fieldId: str(raw.fieldId || spec.fieldId, 64),
@@ -400,9 +413,7 @@ function normalizeBattleEntry(raw, idx) {
     playerMeta,
     capturedAt: int(raw.capturedAt, 0),
     spec,
-    inputs: Array.isArray(raw.inputs)
-      ? raw.inputs.slice(0, MAX_INPUTS_PER_BATTLE).map(sanitizeInput).filter(Boolean).sort((a, b) => a.tick - b.tick)
-      : [],
+    inputs,
     expected: sanitizeExpected(raw.expected),
   };
 }
@@ -416,14 +427,22 @@ export function normalizeReplayPackage(raw, { markImported = false } = {}) {
     err.code = 'replay-newer-version';
     throw err;
   }
-  const battlesRaw = Array.isArray(raw.battles) ? raw.battles.slice(0, MAX_BATTLES_PER_MATCH) : [];
+  if (!Array.isArray(raw.battles) || !raw.battles.length) throw new Error('empty-replay');
+  if (raw.battles.length > MAX_BATTLES_PER_MATCH) {
+    const err = new Error('replay-invalid');
+    err.code = 'replay-invalid';
+    throw err;
+  }
   const battles = [];
-  for (let i = 0; i < battlesRaw.length; i++) {
-    const entry = normalizeBattleEntry(battlesRaw[i], i);
-    if (!entry) throw new Error('invalid-replay-spec');
+  for (let i = 0; i < raw.battles.length; i++) {
+    const entry = normalizeBattleEntry(raw.battles[i], i);
+    if (!entry) {
+      const err = new Error('invalid-replay-spec');
+      err.code = 'replay-invalid';
+      throw err;
+    }
     battles.push(entry);
   }
-  if (!battles.length) throw new Error('empty-replay');
 
   const id = str(raw.id, 96) || `imp.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 6)}`;
   const players = (Array.isArray(raw.players) ? raw.players : []).filter(isObj).slice(0, 8).map((p, i) => ({
@@ -502,7 +521,8 @@ export function extractBattleOutcome(battle) {
 
 /** Compare expected original battle outcome against replayed outcome. */
 export function compareReplayOutcome(expected, actual) {
-  if (!isObj(expected) || !isObj(actual)) return { ok: true, diffs: [] };
+  if (!isObj(expected)) return { ok: false, missingExpected: true, diffs: [] };
+  if (!isObj(actual)) return { ok: false, missingActual: true, diffs: [] };
   const diffs = [];
   if (expected.leaked != null && int(expected.leaked, 0) !== int(actual.leaked, 0)) {
     diffs.push({ field: 'leaked', expected: int(expected.leaked, 0), actual: int(actual.leaked, 0) });

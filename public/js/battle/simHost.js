@@ -73,8 +73,13 @@ export class InPageSimHost {
   /** 联防: one helper gave its half up (server `b.surrender`); the local replica drops that side too. */
   surrenderPlayer(pid) { this.battle?.surrenderPlayer?.(pid); }
   forceEnd(reason) {
-    this.battle?.forceEnd(reason);
-    return { tick: this.battle?.tickCount || 0 };
+    const b = this.battle;
+    b?.forceEnd(reason);
+    return {
+      tick: b?.tickCount || 0,
+      get snap() { return b?.snapshot?.() || null; },
+      get ev() { return b?.drainEvents?.() || []; },
+    };
   }
   stop() { this.battle = null; }
 }
@@ -219,7 +224,7 @@ export class WorkerSimHost {
   async surrenderPlayer(pid) { this.accept(await this.rpc('surrender', [pid])); }
   async forceEnd(reason) {
     const pkt = this.accept(await this.rpc('forceEnd', [reason]));
-    return { tick: pkt?.state?.tickCount ?? (this.battle?.tickCount || 0) };
+    return { ...pkt, tick: pkt?.state?.tickCount ?? (this.battle?.tickCount || 0) };
   }
   stop(err = failure('PLUGIN_WORKER_STOPPED', 'simulation worker stopped')) {
     if (this.stopped) return;

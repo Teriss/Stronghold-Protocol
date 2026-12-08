@@ -67,6 +67,7 @@ import { createStudio } from './studio/index.js';
 import { MIME, COMPRESSIBLE, acceptsGzip, pickEncoding, parseRange } from './http/files.js';
 import { BUILD_INPUTS, computeBuildTag, buildTag, resetBuildTag } from './http/buildTag.js';
 import { createRequestHandler } from './http/routes.js';
+import { createReplayContentHandler } from './http/replayContent.js';
 import { createRemoteHost, normalizeRemoteTarget } from './http/remoteHost.js';
 import { createRepoUpdateChecker } from './http/repoUpdate.js';
 import { createTrafficCounter } from './http/traffic.js';
@@ -223,8 +224,9 @@ export async function startServer(opts = {}) {
       ...(opts.repoUpdate && typeof opts.repoUpdate === 'object' ? opts.repoUpdate : {}),
       log,
     });
+  const replayContent = createReplayContentHandler({ registry: packs, contents });
   const traffic = createTrafficCounter();
-  const server = http.createServer(createRequestHandler({ serveStatic, csp: process.env.SP_CSP === 'off' ? null : siteCsp(publicDir), health: { startedAt, network, registry, lobby, content, traffic, assetIndex, views, trusted:trustedRuntime?.health, versions, versionHosts }, log, trustProxy: network.opts.trustProxy, studio, serverEmotes, trustedRuntime, remoteHost, repoUpdate }));
+  const server = http.createServer(createRequestHandler({ serveStatic, csp: process.env.SP_CSP === 'off' ? null : siteCsp(publicDir), health: { startedAt, network, registry, lobby, content, traffic, assetIndex, views, trusted:trustedRuntime?.health, versions, versionHosts }, log, trustProxy: network.opts.trustProxy, studio, serverEmotes, trustedRuntime, remoteHost, repoUpdate, replayContent }));
   server.on('clientError', answerClientError);
   const wss = attachWebSocket(server, { network, log, traffic, remoteHost });
 
